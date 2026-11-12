@@ -19,10 +19,11 @@ import {
 } from "lucide-react";
 
 export const AdminMedicines = ({ onBack }) => {
-  const [activeTab, setActiveTab] = useState("medicines"); // 'medicines' | 'categories' | 'fefo_audit' | 'stock_logs'
+  const [activeTab, setActiveTab] = useState("medicines"); // 'medicines' | 'categories' | 'fefo_audit' | 'expired' | 'stock_logs'
   const [medicines, setMedicines] = useState([]);
   const [categories, setCategories] = useState([]);
   const [stockLogs, setStockLogs] = useState([]);
+  const [expiredBatches, setExpiredBatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -39,7 +40,8 @@ export const AdminMedicines = ({ onBack }) => {
     SKU_code: "",
     status: "in stock",
     desc: "",
-    image: ""
+    image: "",
+    is_non_prescription: true,
   });
 
   // Batch Modal state
@@ -64,14 +66,16 @@ export const AdminMedicines = ({ onBack }) => {
   const loadAll = async () => {
     try {
       setLoading(true);
-      const [medRes, catRes, logRes] = await Promise.allSettled([
-        api.getMedicines(),
+      const [medRes, catRes, logRes, expRes] = await Promise.allSettled([
+        api.getMedicines({ include_all: "true" }),
         api.getCategories(),
         api.getStockLogs(),
+        api.getExpiredBatches(0),
       ]);
       if (medRes.status === "fulfilled" && medRes.value?.data) setMedicines(medRes.value.data);
       if (catRes.status === "fulfilled" && catRes.value?.data) setCategories(catRes.value.data);
       if (logRes.status === "fulfilled" && Array.isArray(logRes.value?.data)) setStockLogs(logRes.value.data);
+      if (expRes.status === "fulfilled" && Array.isArray(expRes.value?.data)) setExpiredBatches(expRes.value.data);
     } catch (err) {
       notify("error", err.message || "Gagal memuat data master");
     } finally {
@@ -119,7 +123,8 @@ export const AdminMedicines = ({ onBack }) => {
       SKU_code: `SKU-${Date.now().toString().slice(-6)}`,
       status: "in stock",
       desc: "",
-      image: ""
+      image: "",
+      is_non_prescription: true,
     });
     setIsMedModalOpen(true);
   };
@@ -133,7 +138,8 @@ export const AdminMedicines = ({ onBack }) => {
       SKU_code: med.SKU_code,
       status: med.status,
       desc: med.desc || "",
-      image: med.image || ""
+      image: med.image || "",
+      is_non_prescription: med.is_non_prescription !== false,
     });
     setIsMedModalOpen(true);
   };
@@ -198,7 +204,8 @@ export const AdminMedicines = ({ onBack }) => {
         SKU_code: medForm.SKU_code,
         status: medForm.status,
         desc: medForm.desc,
-        image: medForm.image
+        image: medForm.image,
+        is_non_prescription: Boolean(medForm.is_non_prescription),
       };
 
       if (editingMedicine) {
@@ -381,7 +388,7 @@ export const AdminMedicines = ({ onBack }) => {
       )}
 
       {/* Sub Tabs */}
-      <div className="auth-tabs" style={{ maxWidth: "780px", marginBottom: "20px", flexWrap: "wrap" }}>
+      <div className="auth-tabs" style={{ maxWidth: "960px", marginBottom: "20px", flexWrap: "wrap" }}>
         <button 
           className={`auth-tab-btn ${activeTab === "medicines" ? "active" : ""}`}
           onClick={() => setActiveTab("medicines")}
@@ -402,6 +409,13 @@ export const AdminMedicines = ({ onBack }) => {
         >
           <ShieldAlert size={15} />
           Urutan FEFO ({allBatches.length})
+        </button>
+        <button 
+          className={`auth-tab-btn ${activeTab === "expired" ? "active" : ""}`}
+          onClick={() => setActiveTab("expired")}
+        >
+          <AlertTriangle size={15} />
+          Inventory Kadaluwarsa ({expiredBatches.length})
         </button>
         <button 
           className={`auth-tab-btn ${activeTab === "stock_logs" ? "active" : ""}`}
@@ -696,6 +710,64 @@ export const AdminMedicines = ({ onBack }) => {
         </div>
       )}
 
+      {/* TAB 3B: INVENTORY KADALUWARSA */}
+      {activeTab === "expired" && (
+        <div>
+          <div className="card" style={{ marginBottom: "16px", background: "var(--color-bg)" }}>
+            <h3 style={{ fontSize: "1rem", color: "var(--color-danger)", marginBottom: "4px" }}>
+              Inventory Kloter Kadaluwarsa (Otomatis Dikeluarkan dari Penjualan Online)
+            </h3>
+            <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
+              Batch di bawah ini telah melewati tanggal kadaluwarsa (&lt; hari ini) sehingga tidak dapat dijual maupun dipotong FEFO. Hapus atau musnahkan batch untuk membersihkan catatan fisik.
+            </p>
+          </div>
+
+          <div className="table-container">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Nama Obat &amp; SKU</th>
+                  <th>Nomor Batch</th>
+                  <th>Tanggal Kadaluwarsa</th>
+                  <th>Sisa Stok Fisik</th>
+                  <th>Stok Tertahan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {expiredBatches.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} style={{ textAlign: "center", padding: "36px", color: "var(--color-text-muted)" }}>
+                      Tidak ada kloter obat kadaluwarsa saat ini.
+                    </td>
+                  </tr>
+                ) : (
+                  expiredBatches.map((b) => (
+                    <tr key={b.id}>
+                      <td>
+                        <strong>{b.Medicine?.name || `Obat #${b.medicine_id}`}</strong>
+                        {b.Medicine?.SKU_code && (
+                          <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>
+                            <code>{b.Medicine.SKU_code}</code>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <code>{b.batch_number}</code>
+                      </td>
+                      <td>
+                        <span className="badge badge-danger">{b.expiry_date}</span>
+                      </td>
+                      <td style={{ fontWeight: 700 }}>{b.stock} unit</td>
+                      <td style={{ color: "var(--color-text-muted)" }}>{b.reserved_stock || 0} unit</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* TAB 4: FEFO STOCK MUTATION AUDIT LOGS */}
       {activeTab === "stock_logs" && (
         <div>
@@ -705,7 +777,7 @@ export const AdminMedicines = ({ onBack }) => {
                 Jejak Audit Mutasi & Pemotongan Kloter FEFO (StockLogs)
               </h3>
               <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-                Merekam otomatis setiap penambahan kloter baru, pemotongan batch FEFO saat checkout online maupun kasir POS, serta pengembalian stok pesanan batal.
+                Merekam otomatis setiap penambahan kloter baru, pemotongan batch FEFO saat checkout online, reservasi Midtrans 30 menit, serta pengembalian stok pesanan batal/kedaluwarsa.
               </p>
             </div>
           </div>
@@ -878,6 +950,17 @@ export const AdminMedicines = ({ onBack }) => {
                     <option value="in stock">In Stock (Tersedia untuk Dijual)</option>
                     <option value="out of stock">Out of Stock (Nonaktifkan)</option>
                   </select>
+                </div>
+
+                <div className="form-group">
+                  <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.86rem", fontWeight: 600, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={medForm.is_non_prescription}
+                      onChange={(e) => setMedForm({ ...medForm, is_non_prescription: e.target.checked })}
+                    />
+                    Obat Non-Resep (Bebas / Bebas Terbatas — tampil di katalog online)
+                  </label>
                 </div>
 
                 <div className="form-group">

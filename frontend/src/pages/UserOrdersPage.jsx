@@ -121,14 +121,14 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
       case "paid":
         return (
           <span className="badge badge-user">
-            <CheckCircle2 size={12} /> Sudah Dibayar
+            <CheckCircle2 size={12} /> Lunas • Menunggu ACC Admin
           </span>
         );
       case "processing":
       case "ready_to_ship":
         return (
           <span className="badge badge-kurir">
-            <Package size={12} /> Disiapkan untuk Kurir
+            <Package size={12} /> Masuk Gelombang Pengiriman
           </span>
         );
       case "shipping":
@@ -141,6 +141,12 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
         return (
           <span className="badge badge-user">
             <CheckCircle2 size={12} /> Selesai
+          </span>
+        );
+      case "expired":
+        return (
+          <span className="badge badge-danger">
+            <Clock size={12} /> Kedaluwarsa (&gt;30 Menit)
           </span>
         );
       case "cancelled":
@@ -317,8 +323,8 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                 })}
               </div>
 
-              {/* Shipping info */}
-              {shipping && (
+              {/* Shipping & Payment Deadline info */}
+              {(shipping || (order.payment_deadline && order.payment_status !== "paid" && order.order_status !== "expired")) && (
                 <div
                   style={{
                     background: "var(--color-bg)",
@@ -327,13 +333,44 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                     fontSize: "0.85rem",
                     color: "var(--color-text-muted)",
                     marginBottom: "14px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "4px",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}>
-                    <Truck size={14} color="var(--color-primary)" />
-                    <strong style={{ color: "var(--color-text-main)" }}>Pengiriman:</strong> {shippingText}
-                  </div>
-                  <div>Alamat: {order.shipping_address || shipping.shipping_address}</div>
+                  {shipping && (
+                    <>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                        <Truck size={14} color="var(--color-primary)" />
+                        <strong style={{ color: "var(--color-text-main)" }}>Pengiriman:</strong> {shippingText}
+                        {shipping.DeliveryBatch && (
+                          <span className="badge badge-kurir" style={{ fontSize: "0.72rem" }}>
+                            Shift {shipping.DeliveryBatch.batch_number} ({shipping.DeliveryBatch.start_time}–{shipping.DeliveryBatch.end_time}) • Gelombang #{shipping.DeliveryBatch.wave_number}
+                            {shipping.route_order ? ` • Rute #${shipping.route_order}` : ""}
+                          </span>
+                        )}
+                      </div>
+                      <div>Alamat: {order.shipping_address || shipping.shipping_address}</div>
+                    </>
+                  )}
+                  {!payInfo.isCod &&
+                    order.payment_deadline &&
+                    order.payment_status !== "paid" &&
+                    ["pending", "pending_payment"].includes(order.order_status) && (
+                      <div style={{ color: "var(--color-warning)", fontWeight: 600 }}>
+                        Batas pembayaran Midtrans (30 menit):{" "}
+                        {new Date(order.payment_deadline).toLocaleTimeString("id-ID", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}{" "}
+                        WIB (lewat batas otomatis kedaluwarsa).
+                      </div>
+                    )}
+                  {(order.payment_status === "paid" || ["processing", "ready_to_ship", "shipping"].includes(order.order_status)) && (
+                    <div style={{ color: "var(--color-text-muted)", fontSize: "0.76rem" }}>
+                      Catatan: Pesanan yang sudah lunas/di-ACC tidak dapat dibatalkan sepihak &amp; tidak tersedia retur.
+                    </div>
+                  )}
                 </div>
               )}
 

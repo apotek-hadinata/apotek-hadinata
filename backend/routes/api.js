@@ -5,11 +5,16 @@ const router = express.Router();
 const { authenticateToken, isAdmin, isCourier } = require("../middleware/authMiddleware");
 const { uploadMedicinePhoto } = require("../middleware/uploadMiddleware");
 
-const { validateRegister, validateLogin } = require("../middleware/validators/authValidator");
+const {
+  validateRegister,
+  validateLogin,
+  validateForgotPassword,
+  validateResetPassword,
+} = require("../middleware/validators/authValidator");
 const { validateCategory } = require("../middleware/validators/categoryValidator");
 const { validateMedicine, validateBatch } = require("../middleware/validators/medicineValidator");
 const { validateCart } = require("../middleware/validators/cartValidator");
-const { validateOnlineCheckout, validateOfflineCheckout } = require("../middleware/validators/orderValidator");
+const { validateOnlineCheckout } = require("../middleware/validators/orderValidator");
 
 const authController = require("../controllers/authController");
 const categoryController = require("../controllers/categoryController");
@@ -25,9 +30,11 @@ const settingController = require("../controllers/settingController");
 const activityLogController = require("../controllers/activityLogController");
 const userController = require("../controllers/userController");
 
-// --- AUTHENTICATION & PROFILE ---
+// --- AUTHENTICATION, PROFILE & LUPA/RESET PASSWORD ---
 router.post("/auth/register", validateRegister, authController.register);
 router.post("/auth/login", validateLogin, authController.login);
+router.post("/auth/forgot-password", validateForgotPassword, authController.forgotPassword);
+router.post("/auth/reset-password", validateResetPassword, authController.resetPassword);
 router.get("/auth/profile", authenticateToken, authController.getProfile);
 router.put("/auth/profile", authenticateToken, authController.updateProfile);
 router.put("/auth/password", authenticateToken, authController.changePassword);
@@ -44,12 +51,12 @@ router.put("/addresses/:id", authenticateToken, addressController.updateAddress)
 router.put("/addresses/:id/default", authenticateToken, addressController.setDefaultAddress);
 router.delete("/addresses/:id", authenticateToken, addressController.deleteAddress);
 
-// --- SYSTEM SETTINGS (PENGATURAN OPERASIONAL & TARIF ONGKIR) ---
+// --- SYSTEM SETTINGS (KUOTA SHIFT, TIMER GELOMBANG & ONGKIR) ---
 router.get("/settings", settingController.getPublicSettings);
 router.get("/settings/admin", authenticateToken, isAdmin, settingController.getAllSettingsAdmin);
 router.put("/settings", authenticateToken, isAdmin, settingController.updateSettings);
 
-// --- AUDIT ACTIVITY LOGS (ADMIN AUDIT TRAIL) ---
+// --- AUDIT ACTIVITY LOGS ---
 router.get("/activity-logs", authenticateToken, isAdmin, activityLogController.getActivityLogs);
 
 // --- CATEGORY (OBAT) ---
@@ -59,9 +66,10 @@ router.post("/categories", authenticateToken, isAdmin, validateCategory, categor
 router.put("/categories/:id", authenticateToken, isAdmin, validateCategory, categoryController.updateCategory);
 router.delete("/categories/:id", authenticateToken, isAdmin, categoryController.deleteCategory);
 
-// --- MEDICINE, PHOTO UPLOAD & BATCH STOK FEFO ---
+// --- MEDICINE, PHOTO UPLOAD, FEFO BATCHES & INVENTORY KADALUWARSA ---
 router.get("/medicines", medicineController.getAllMedicines);
 router.get("/medicines/stock-logs", authenticateToken, isAdmin, medicineController.getStockLogs);
+router.get("/medicines/expired-batches", authenticateToken, isAdmin, medicineController.getExpiredBatches);
 router.post(
   "/medicines/upload-image",
   authenticateToken,
@@ -69,7 +77,6 @@ router.post(
   uploadMedicinePhoto.single("image"),
   medicineController.uploadMedicineImage
 );
-// Batch Stok Obat (diletakkan sebelum /medicines/:id agar tidak tertangkap sebagai parameter :id)
 router.post("/medicines/batches", authenticateToken, isAdmin, validateBatch, medicineController.addMedicineBatch);
 router.put("/medicines/batches/:batchId", authenticateToken, isAdmin, medicineController.updateMedicineBatch);
 router.delete("/medicines/batches/:batchId", authenticateToken, isAdmin, medicineController.deleteMedicineBatch);
@@ -86,22 +93,22 @@ router.put("/cart/:id", authenticateToken, cartController.updateCartQuantity);
 router.delete("/cart/:id", authenticateToken, cartController.removeFromCart);
 router.delete("/cart", authenticateToken, cartController.clearCart);
 
-// --- TRANSACTION & MIDTRANS VERIFICATION / WEBHOOK ---
+// --- ONLINE CHECKOUT, ACC ADMIN & MIDTRANS ---
 router.post("/checkout/online", authenticateToken, validateOnlineCheckout, orderController.createOnlineOrder);
-router.post("/checkout/offline", authenticateToken, isAdmin, validateOfflineCheckout, orderController.createOfflineOrder);
 router.get("/orders", authenticateToken, isAdmin, orderController.getAllOrders);
 router.get("/orders/my-history", authenticateToken, orderController.getMyOrders);
 router.post("/orders/:id/verify-payment", authenticateToken, orderController.verifyOrderPayment);
 router.post("/orders/:id/cancel", authenticateToken, orderController.cancelMyOrder);
 router.get("/orders/:id", authenticateToken, orderController.getOrderById);
 router.put("/orders/:id/status", authenticateToken, isAdmin, orderController.updateOrderStatus);
-// Webhook Midtrans
 router.post("/webhooks/midtrans", webhookController.handleMidtransNotification);
 
-// --- SHIPPING LOGISTICS & DELIVERY BATCHES ---
+// --- SHIPPING LOGISTICS, COURIER TOGGLE & SHIFT WAVES ---
+router.put("/shipping/courier-status", authenticateToken, isCourier, shippingController.updateCourierStatus);
 router.get("/shipping/jobs", authenticateToken, isCourier, shippingController.getAvailableJobs);
 router.get("/shipping/my-shipments", authenticateToken, isCourier, shippingController.getMyShipments);
 router.get("/shipping/delivery-batches", authenticateToken, shippingController.getDeliveryBatches);
+router.put("/shipping/waves/:batchId/claim", authenticateToken, isCourier, shippingController.claimDeliveryWave);
 router.put("/shipping/:id/pickup", authenticateToken, isCourier, shippingController.pickupOrder);
 router.put("/shipping/:id/status", authenticateToken, isCourier, shippingController.updateShippingStatus);
 

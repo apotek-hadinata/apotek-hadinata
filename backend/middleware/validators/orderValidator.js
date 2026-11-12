@@ -9,14 +9,9 @@ exports.validateOnlineCheckout = [
   body("shipping_address").notEmpty().withMessage("Alamat pengiriman wajib diisi"),
   body("latitude").isFloat().withMessage("Koordinat Latitude tidak valid"),
   body("longitude").isFloat().withMessage("Koordinat Longitude tidak valid"),
-  validateResult,
-];
-
-exports.validateOfflineCheckout = [
-  body("customer_name").trim().notEmpty().withMessage("Nama pelanggan offline wajib dicatat"),
-  body("items").isArray({ min: 1 }).withMessage("Item pembelian kasir tidak boleh kosong"),
-  body("items.*.medicine_id").isInt().withMessage("ID Obat harus berupa angka"),
-  body("items.*.quantity").isInt({ min: 1 }).withMessage("Kuantitas minimal 1"),
-  body("amount_paid").isInt().withMessage("Jumlah uang tunai yang dibayarkan wajib diisi"),
+  body("payment_method")
+    .optional()
+    .isIn(["MIDTRANS", "QRIS", "COD"])
+    .withMessage("Metode pembayaran hanya mendukung MIDTRANS (Non-Tunai) atau COD"),
   validateResult,
 ];

@@ -8,17 +8,22 @@ const {
   MedicineBatch,
   Payment,
   Shipping,
+  DeliveryBatch,
   User,
   Notification,
   OrderStatusHistory,
   sequelize,
 } = require("../models");
 const snap = require("../config/midtrans");
-const { restockOrderFefo } = require("../utils/fefoRestock");
+const { restockOrderFefo, finalizeReservedOrderStock } = require("../utils/fefoRestock");
 const { recordActivityLog } = require("../utils/activityLogger");
 const { checkAndNotifyInventoryAlerts } = require("../utils/inventoryAlerts");
+const {
+  loadWaveSettings,
+  assignOrderToDeliveryWave,
+  releaseExpiredMidtransOrders,
+} = require("../utils/deliveryWaveService");
 
-// Helper: normalisasi objek order agar kompatibel di seluruh komponen frontend
 const serializeOrder = (orderInstance) => {
   const plain = orderInstance.toJSON ? orderInstance.toJSON() : orderInstance;
   return {
@@ -28,7 +33,6 @@ const serializeOrder = (orderInstance) => {
   };
 };
 
-// Helper: pastikan hanya kloter aktif yang belum melewati tanggal kedaluwarsa yang boleh dijual (FEFO)
 const isBatchValidForDispense = (batch) => {
   if (!batch || (batch.stock || 0) <= 0) return false;
   const startOfToday = new Date();
@@ -37,7 +41,6 @@ const isBatchValidForDispense = (batch) => {
   return !Number.isNaN(exp.getTime()) && exp >= startOfToday;
 };
 
-// Helper: kirim notifikasi sistem tanpa menggagalkan transaksi utama bila gagal
 const createSafeNotifications = async (records) => {
   try {
     if (Array.isArray(records) && records.length > 0) {
@@ -48,8 +51,13 @@ const createSafeNotifications = async (records) => {
   }
 };
 
-// Helper: simpan jejak audit pemotongan FEFO ke OrderItemBatches & StockLogs
-const recordFefoAuditSafe = async ({ createdItems, batchAllocations, actorId, notePrefix }) => {
+const recordFefoAuditSafe = async ({
+  createdItems,
+  batchAllocations,
+  actorId,
+  notePrefix,
+  activityType = "stock_out",
+}) => {
   try {
     const itemByMedId = {};
     for (const ci of createdItems) {
@@ -71,7 +79,7 @@ const recordFefoAuditSafe = async ({ createdItems, batchAllocations, actorId, no
         medicine_id: alloc.medicineId,
         batch_id: alloc.batchId,
         admin_id: actorId || null,
-        activity_type: "stock_out",
+        activity_type: activityType,
         quantity: alloc.deductedQty,
         stock_before: alloc.stockBefore,
         stock_after: alloc.stockAfter,
@@ -84,9 +92,10 @@ const recordFefoAuditSafe = async ({ createdItems, batchAllocations, actorId, no
 };
 
 // ==========================================
-// 1. ALUR TRANSAKSI: ONLINE CHECKOUT (USER)
+// 1. CHECKOUT ONLINE (NON-TUNAI MIDTRANS 30 MENIT & COD)
 // ==========================================
 exports.createOnlineOrder = async (req, res, next) => {
+  await releaseExpiredMidtransOrders().catch(() => {});
   const t = await sequelize.transaction();
   try {
     const userId = req.user.id;
@@ -102,14 +111,27 @@ exports.createOnlineOrder = async (req, res, next) => {
       payment_method,
     } = req.body;
 
-    const chosenMethod = payment_method === "COD" ? "COD" : "QRIS";
+    if (payment_method === "CASH") {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Metode CASH POS tidak tersedia. Gunakan Non-Tunai Midtrans atau COD.",
+      });
+    }
+
+    const isCod = payment_method === "COD";
+    const chosenMethod = isCod ? "COD" : payment_method === "QRIS" ? "QRIS" : "MIDTRANS";
+
+    const waveCfg = await loadWaveSettings(t);
+    const paymentDeadline = isCod
+      ? null
+      : new Date(Date.now() + waveCfg.midtransDeadlineMinutes * 60 * 1000);
+
     const buyer = await User.findByPk(userId, { transaction: t });
 
     let totalItemsPrice = 0;
     const orderItemsData = [];
     const batchUpdates = [];
 
-    // Validasi stok komoditas & kalkulasi harga riil dari database
     for (const item of items) {
       const medicine = await Medicine.findByPk(item.medicine_id, {
         include: [{ model: MedicineBatch, as: "batches" }],
@@ -119,6 +141,13 @@ exports.createOnlineOrder = async (req, res, next) => {
       if (!medicine) {
         await t.rollback();
         return res.status(404).json({ message: `Obat dengan ID ${item.medicine_id} tidak ditemukan` });
+      }
+
+      if (medicine.is_active === false || medicine.is_non_prescription === false) {
+        await t.rollback();
+        return res.status(400).json({
+          message: `Obat ${medicine.name} tidak tersedia untuk pemesanan online (khusus obat non-resep).`,
+        });
       }
 
       const itemSubtotal = medicine.price * item.quantity;
@@ -133,7 +162,7 @@ exports.createOnlineOrder = async (req, res, next) => {
         subtotal: itemSubtotal,
       });
 
-      // Algoritma Penjualan FEFO (First Expired First Out)
+      // FEFO: potong kloter dengan tanggal kedaluwarsa terdekat lebih dulu
       let remainingQtyToDeduct = item.quantity;
       const sortedBatches = [...(medicine.batches || [])]
         .filter((b) => isBatchValidForDispense(b))
@@ -167,22 +196,26 @@ exports.createOnlineOrder = async (req, res, next) => {
       }
     }
 
-    // Eksekusi pemotongan stok kloter batch obat
+    // Eksekusi pemotongan stok (+ tahan reserved_stock 30 menit bila Midtrans)
     for (const update of batchUpdates) {
-      await update.batch.update({ stock: update.newStock }, { transaction: t });
+      const fields = { stock: update.newStock };
+      if (!isCod) {
+        fields.reserved_stock = (update.batch.reserved_stock || 0) + update.deductedQty;
+      }
+      await update.batch.update(fields, { transaction: t });
     }
 
     const totalPayment = totalItemsPrice + (shipping_cost || 0);
 
-    // Pembuatan Nota Induk (Order)
     const newOrder = await Order.create(
       {
         user_id: userId,
         total_items_price: totalItemsPrice,
         shipping_cost: shipping_cost || 0,
         total_payment: totalPayment,
-        order_status: "pending",
+        order_status: isCod ? "pending" : "pending_payment",
         payment_status: "unpaid",
+        payment_deadline: paymentDeadline,
         recipient_name: recipient_name || buyer?.name || "Pelanggan",
         recipient_phone: recipient_phone || buyer?.phone || "-",
         shipping_address,
@@ -190,33 +223,30 @@ exports.createOnlineOrder = async (req, res, next) => {
       { transaction: t }
     );
 
-    // Pembuatan Rincian Nota (Order Items)
     const createdItems = [];
     for (const item of orderItemsData) {
       const created = await OrderItem.create({ ...item, order_id: newOrder.id }, { transaction: t });
       createdItems.push(created);
     }
 
-    // Pembuatan Data Logistik Pengiriman (Shipping)
     await Shipping.create(
       {
         order_id: newOrder.id,
         distance: distance || 0,
         shipping_address,
-        longitude: longitude ?? 110.3695,
-        latitude: latitude ?? -7.7956,
+        longitude: longitude ?? 112.9561,
+        latitude: latitude ?? -2.5332,
         shipping_status: "pending",
       },
       { transaction: t }
     );
 
-    // Integrasi Midtrans Snap Gateway (jika non-COD)
-    const prefix = chosenMethod === "COD" ? "COD" : "ORDER";
+    const prefix = isCod ? "COD" : "ORDER";
     const transactionId = `${prefix}-${newOrder.id}-${Date.now()}`;
     let redirectUrl = null;
     let snapToken = null;
 
-    if (chosenMethod !== "COD") {
+    if (!isCod) {
       try {
         const midtransParams = {
           transaction_details: {
@@ -227,6 +257,10 @@ exports.createOnlineOrder = async (req, res, next) => {
             first_name: recipient_name || buyer?.name || "Pelanggan",
             email: buyer?.email,
             phone: recipient_phone || buyer?.phone,
+          },
+          expiry: {
+            unit: "minutes",
+            duration: waveCfg.midtransDeadlineMinutes,
           },
           credit_card: { secure: true },
         };
@@ -239,58 +273,70 @@ exports.createOnlineOrder = async (req, res, next) => {
       }
     }
 
-    // Pencatatan Log Pembayaran Awal
     await Payment.create(
       {
         order_id: newOrder.id,
-        payment_method: chosenMethod === "COD" ? "COD" : "QRIS",
+        payment_method: chosenMethod,
         amount: totalPayment,
         payment_status: "pending",
+        payment_deadline: paymentDeadline,
         transaction_reference: transactionId,
         qr_string: redirectUrl,
         raw_response: JSON.stringify({
           method: chosenMethod,
           snap_token: snapToken,
-          channel: chosenMethod === "COD" ? "Bayar di Tempat (COD)" : "Midtrans Snap / QRIS",
+          channel: isCod ? "Bayar di Tempat (COD)" : "Midtrans Non-Tunai / Transfer Bank",
         }),
       },
       { transaction: t }
     );
 
+    await OrderStatusHistory.create(
+      {
+        order_id: newOrder.id,
+        changed_by: userId,
+        old_status: null,
+        new_status: isCod ? "pending" : "pending_payment",
+        notes: isCod
+          ? "Pesanan COD dibuat, menunggu ACC Admin"
+          : `Tagihan Midtrans dibuat (batas bayar ${waveCfg.midtransDeadlineMinutes} menit)`,
+      },
+      { transaction: t }
+    ).catch(() => {});
+
     await t.commit();
 
-    // Simpan jejak audit pemotongan kloter FEFO
     await recordFefoAuditSafe({
       createdItems,
       batchAllocations: batchUpdates,
       actorId: null,
-      notePrefix: `Pemotongan otomatis FEFO Pesanan Online #${newOrder.id}`,
+      activityType: isCod ? "stock_out" : "reservation",
+      notePrefix: isCod
+        ? `Pemotongan FEFO Pesanan COD #${newOrder.id}`
+        : `Penahanan stok FEFO (30 menit) Pesanan Midtrans #${newOrder.id}`,
     });
 
-    // Kirim notifikasi ke semua Admin & Pelanggan
     const admins = await User.findAll({ where: { role: "admin" }, attributes: ["id"] });
     const notifPayloads = [
       {
         user_id: userId,
         title: `Pesanan #${newOrder.id} Berhasil Dibuat`,
-        message:
-          chosenMethod === "COD"
-            ? `Pesanan COD sebesar Rp ${totalPayment.toLocaleString("id-ID")} menunggu konfirmasi (ACC) Admin Apotek.`
-            : `Pesanan sebesar Rp ${totalPayment.toLocaleString("id-ID")} telah tercatat. Silakan selesaikan pembayaran atau klik Cek Status Pembayaran.`,
+        message: isCod
+          ? `Pesanan COD sebesar Rp ${totalPayment.toLocaleString("id-ID")} menunggu persetujuan (ACC) Admin Apotek.`
+          : `Selesaikan pembayaran Non-Tunai Midtrans sebesar Rp ${totalPayment.toLocaleString("id-ID")} dalam ${waveCfg.midtransDeadlineMinutes} menit sebelum stok dilepas.`,
         type: "order_status",
         order_id: newOrder.id,
       },
       ...admins.map((adm) => ({
         user_id: adm.id,
         title: `Pesanan Online Baru #${newOrder.id}`,
-        message: `${recipient_name || buyer?.name || "Pelanggan"} membuat pesanan baru (${chosenMethod}) senilai Rp ${totalPayment.toLocaleString("id-ID")}. Segera lakukan validasi/ACC.`,
+        message: `${recipient_name || buyer?.name || "Pelanggan"} membuat pesanan baru (${chosenMethod}) senilai Rp ${totalPayment.toLocaleString("id-ID")}.`,
         type: "new_order",
         order_id: newOrder.id,
       })),
     ];
     await createSafeNotifications(notifPayloads);
 
-    // Pantau dan berikan peringatan otomatis bila sisa stok menipis
     items.forEach((it) => checkAndNotifyInventoryAlerts(it.medicine_id));
 
     return res.status(201).json({
@@ -298,6 +344,7 @@ exports.createOnlineOrder = async (req, res, next) => {
       message: "Order online berhasil dibuat",
       order_id: newOrder.id,
       payment_method: chosenMethod,
+      payment_deadline: paymentDeadline,
       redirect_url: redirectUrl,
       snap_token: snapToken,
     });
@@ -308,176 +355,14 @@ exports.createOnlineOrder = async (req, res, next) => {
 };
 
 // ==========================================
-// 2. ALUR TRANSAKSI: POS KASIR OFFLINE (ADMIN)
-// ==========================================
-exports.createOfflineOrder = async (req, res, next) => {
-  const t = await sequelize.transaction();
-  try {
-    const adminId = req.user.id;
-    const { customer_name, items, payment_method, amount_paid } = req.body;
-
-    let totalItemsPrice = 0;
-    const orderItemsData = [];
-    const batchUpdates = [];
-
-    for (const item of items) {
-      const medicine = await Medicine.findByPk(item.medicine_id, {
-        include: [{ model: MedicineBatch, as: "batches" }],
-        transaction: t,
-      });
-
-      if (!medicine) {
-        await t.rollback();
-        return res.status(404).json({ message: `Obat dengan ID ${item.medicine_id} tidak ditemukan` });
-      }
-
-      const itemSubtotal = medicine.price * item.quantity;
-      totalItemsPrice += itemSubtotal;
-
-      orderItemsData.push({
-        medicine_id: medicine.id,
-        medicine_name: medicine.name,
-        SKU_code: medicine.SKU_code || `MED-${medicine.id}`,
-        quantity: item.quantity,
-        price_at_purchase: medicine.price,
-        subtotal: itemSubtotal,
-      });
-
-      // Potong stok dengan FEFO
-      let remainingQtyToDeduct = item.quantity;
-      const sortedBatches = [...(medicine.batches || [])]
-        .filter((b) => isBatchValidForDispense(b))
-        .sort((a, b) => new Date(a.expiry_date) - new Date(b.expiry_date));
-
-      for (const batch of sortedBatches) {
-        if (remainingQtyToDeduct <= 0) break;
-
-        const stockBefore = batch.stock;
-        const deductedQty = Math.min(stockBefore, remainingQtyToDeduct);
-        const newStock = stockBefore - deductedQty;
-
-        batchUpdates.push({
-          batch,
-          newStock,
-          medicineId: medicine.id,
-          batchId: batch.id,
-          batchNumber: batch.batch_number,
-          expiryDate: batch.expiry_date,
-          deductedQty,
-          stockBefore,
-          stockAfter: newStock,
-        });
-
-        remainingQtyToDeduct -= deductedQty;
-      }
-
-      if (remainingQtyToDeduct > 0) {
-        await t.rollback();
-        return res.status(400).json({ message: `Stok obat ${medicine.name} tidak mencukupi!` });
-      }
-    }
-
-    if (Number(amount_paid) < totalItemsPrice) {
-      await t.rollback();
-      return res.status(400).json({
-        message: `Nominal pembayaran (Rp ${Number(amount_paid).toLocaleString("id-ID")}) kurang dari total belanja (Rp ${totalItemsPrice.toLocaleString("id-ID")}).`,
-      });
-    }
-
-    for (const update of batchUpdates) {
-      await update.batch.update({ stock: update.newStock }, { transaction: t });
-    }
-
-    // Nota Kasir Offline langsung bertanda Lunas ('paid') & Selesai ('completed')
-    const newOrder = await Order.create(
-      {
-        user_id: adminId,
-        admin_id: adminId,
-        total_items_price: totalItemsPrice,
-        shipping_cost: 0,
-        total_payment: totalItemsPrice,
-        order_status: "completed",
-        payment_status: "paid",
-        recipient_name: `${customer_name} (POS Kasir)`,
-        shipping_address: "Pembelian Langsung di Gerai Apotek Hadinata (POS Offline)",
-      },
-      { transaction: t }
-    );
-
-    const createdItems = [];
-    for (const item of orderItemsData) {
-      const created = await OrderItem.create({ ...item, order_id: newOrder.id }, { transaction: t });
-      createdItems.push(created);
-    }
-
-    const chosenPosMethod = payment_method || "CASH";
-    const change = Number(amount_paid) - totalItemsPrice;
-    await Payment.create(
-      {
-        order_id: newOrder.id,
-        payment_method: chosenPosMethod === "QRIS" ? "QRIS" : "CASH",
-        amount: totalItemsPrice,
-        payment_status: "success",
-        transaction_reference: `POS-${chosenPosMethod}-${newOrder.id}-${Date.now()}`,
-        raw_response: JSON.stringify({
-          method: chosenPosMethod,
-          source: "POS_OFFLINE",
-          customer_name,
-          amount_paid: Number(amount_paid),
-          change,
-        }),
-      },
-      { transaction: t }
-    );
-
-    await t.commit();
-
-    // Simpan jejak audit pemotongan kloter FEFO
-    await recordFefoAuditSafe({
-      createdItems,
-      batchAllocations: batchUpdates,
-      actorId: adminId,
-      notePrefix: `Pemotongan otomatis FEFO Kasir POS #${newOrder.id}`,
-    });
-
-    items.forEach((it) => checkAndNotifyInventoryAlerts(it.medicine_id));
-
-    await recordActivityLog({
-      admin_id: adminId,
-      action: "POS_OFFLINE_TRANSACTION",
-      description: `Kasir POS mencatat transaksi offline #${newOrder.id} untuk ${customer_name} (Total: Rp ${totalItemsPrice.toLocaleString("id-ID")}, Bayar: Rp ${Number(amount_paid).toLocaleString("id-ID")})`,
-      entity_type: "Order",
-      entity_id: newOrder.id,
-      req,
-    });
-
-    return res.status(201).json({
-      status: "success",
-      message: "Transaksi kasir offline berhasil disimpan",
-      order_id: newOrder.id,
-      total_payment: totalItemsPrice,
-      amount_paid: Number(amount_paid),
-      change: change >= 0 ? change : 0,
-      fefo_batches: batchUpdates.map((b) => ({
-        medicine_id: b.medicineId,
-        batch_number: b.batchNumber,
-        expiry_date: b.expiryDate,
-        quantity: b.deductedQty,
-      })),
-    });
-  } catch (error) {
-    await t.rollback();
-    next(error);
-  }
-};
-
-// ==========================================
-// 3. VERIFIKASI PEMBAYARAN MIDTRANS LOKAL (TANPA NGROK)
+// 2. VERIFIKASI PEMBAYARAN MIDTRANS (DAN CEK BATAS 30 MENIT)
 // ==========================================
 exports.verifyOrderPayment = async (req, res, next) => {
   try {
     const { id } = req.params;
     const simulateSandbox = Boolean(req.body?.simulate_sandbox);
+
+    await releaseExpiredMidtransOrders().catch(() => {});
 
     const order = await Order.findByPk(id, {
       include: [{ model: Payment }],
@@ -489,6 +374,15 @@ exports.verifyOrderPayment = async (req, res, next) => {
 
     if (req.user.role !== "admin" && order.user_id !== req.user.id) {
       return res.status(403).json({ message: "Anda tidak memiliki akses ke pesanan ini" });
+    }
+
+    if (order.order_status === "expired" || order.payment_status === "expired") {
+      return res.status(200).json({
+        status: "expired",
+        payment_status: "expired",
+        order_status: "expired",
+        message: "Batas waktu pembayaran Midtrans (30 menit) telah habis. Stok telah dikembalikan ke apotek.",
+      });
     }
 
     if (order.payment_status === "paid") {
@@ -518,7 +412,6 @@ exports.verifyOrderPayment = async (req, res, next) => {
     let midtransStatusLabel = "pending";
     let rawStatusPayload = null;
 
-    // 1. Cek langsung ke Midtrans Transaction Status API
     try {
       const statusResponse = await snap.transaction.status(payment.transaction_reference);
       rawStatusPayload = statusResponse;
@@ -534,30 +427,38 @@ exports.verifyOrderPayment = async (req, res, next) => {
         statusResponse.transaction_status === "deny" ||
         statusResponse.transaction_status === "expire"
       ) {
-        const wasActive = order.order_status !== "cancelled" && order.order_status !== "completed";
-        await order.update({ payment_status: "failed", order_status: "cancelled" });
+        const wasActive =
+          order.order_status !== "cancelled" &&
+          order.order_status !== "expired" &&
+          order.order_status !== "completed";
+        const isExpire = statusResponse.transaction_status === "expire";
+
+        await order.update({
+          payment_status: isExpire ? "expired" : "failed",
+          order_status: isExpire ? "expired" : "cancelled",
+        });
         await payment.update({
-          payment_status: "failed",
+          payment_status: isExpire ? "expired" : "failed",
           raw_response: JSON.stringify(statusResponse),
         });
 
         if (wasActive) {
           await restockOrderFefo({
             orderId: order.id,
+            releaseReserved: true,
             notePrefix: `Restock verifikasi Midtrans (${midtransStatusLabel})`,
           });
         }
 
         return res.status(200).json({
-          status: "failed",
-          payment_status: "failed",
-          order_status: "cancelled",
+          status: isExpire ? "expired" : "failed",
+          payment_status: isExpire ? "expired" : "failed",
+          order_status: isExpire ? "expired" : "cancelled",
           midtrans_status: midtransStatusLabel,
-          message: `Transaksi Midtrans berstatus ${midtransStatusLabel} (dibatalkan/kedaluwarsa). Alokasi stok obat telah dikembalikan ke gerai.`,
+          message: `Transaksi Midtrans berstatus ${midtransStatusLabel}. Alokasi stok tertahan telah dikembalikan.`,
         });
       }
     } catch (midErr) {
-      // Apabila URL adalah fallback simulasi sandbox atau mode simulasi lokal diaktifkan saat development
       const isSimulatedOrder = payment.qr_string?.includes("simulated-order-");
       if ((isSimulatedOrder || simulateSandbox) && process.env.NODE_ENV !== "production") {
         settled = true;
@@ -570,7 +471,6 @@ exports.verifyOrderPayment = async (req, res, next) => {
       }
     }
 
-    // Dukungan tombol Simulasi Lunas Sandbox saat presentasi/demo lokal jika Midtrans masih pending
     if (!settled && simulateSandbox && process.env.NODE_ENV !== "production") {
       settled = true;
       midtransStatusLabel = "sandbox_settlement";
@@ -581,9 +481,12 @@ exports.verifyOrderPayment = async (req, res, next) => {
     }
 
     if (settled) {
+      const prevStatus = order.order_status;
+      await finalizeReservedOrderStock({ orderId: order.id });
+
       const nextOrderStatus =
         order.order_status === "pending" || order.order_status === "pending_payment"
-          ? "processing"
+          ? "paid"
           : order.order_status;
 
       await order.update({
@@ -596,28 +499,27 @@ exports.verifyOrderPayment = async (req, res, next) => {
         raw_response: JSON.stringify(rawStatusPayload || { status: midtransStatusLabel }),
       });
 
-      // Beritahu pelanggan, admin, dan kurir
-      const couriers = await User.findAll({ where: { role: "kurir" }, attributes: ["id"] });
+      await OrderStatusHistory.create({
+        order_id: order.id,
+        changed_by: req.user.id,
+        old_status: prevStatus,
+        new_status: nextOrderStatus,
+        notes: "Pembayaran Non-Tunai Midtrans terverifikasi lunas; masuk antrean ACC Admin",
+      }).catch(() => {});
+
       const admins = await User.findAll({ where: { role: "admin" }, attributes: ["id"] });
       await createSafeNotifications([
         {
           user_id: order.user_id,
           title: `Pembayaran Pesanan #${order.id} Lunas`,
-          message: `Pembayaran pesanan #${order.id} telah terverifikasi LUNAS dan sedang disiapkan untuk kurir.`,
+          message: `Pembayaran pesanan #${order.id} telah lunas dan masuk antrean validasi (ACC) Admin.`,
           type: "order_status",
           order_id: order.id,
         },
         ...admins.map((a) => ({
           user_id: a.id,
-          title: `Pembayaran Lunas #${order.id}`,
-          message: `Pesanan #${order.id} telah lunas terverifikasi via Midtrans.`,
-          type: "order_status",
-          order_id: order.id,
-        })),
-        ...couriers.map((c) => ({
-          user_id: c.id,
-          title: `Tugas Antar Baru #${order.id}`,
-          message: `Pesanan #${order.id} sudah lunas dan siap diambil di Apotek.`,
+          title: `Pembayaran Lunas #${order.id} Siap ACC`,
+          message: `Pesanan #${order.id} telah lunas via Midtrans dan menunggu ACC Admin untuk masuk gelombang pengantaran.`,
           type: "order_status",
           order_id: order.id,
         })),
@@ -628,7 +530,7 @@ exports.verifyOrderPayment = async (req, res, next) => {
         payment_status: "paid",
         order_status: nextOrderStatus,
         midtrans_status: midtransStatusLabel,
-        message: "Pembayaran terverifikasi LUNAS! Pesanan otomatis diteruskan ke antrean pengiriman.",
+        message: "Pembayaran terverifikasi LUNAS! Pesanan masuk antrean ACC Admin untuk gelombang pengantaran.",
       });
     }
 
@@ -637,7 +539,7 @@ exports.verifyOrderPayment = async (req, res, next) => {
       payment_status: order.payment_status,
       order_status: order.order_status,
       midtrans_status: midtransStatusLabel,
-      message: "Status Midtrans masih menunggu pembayaran (pending). Selesaikan pembayaran di halaman Snap terlebih dahulu.",
+      message: "Status Midtrans masih menunggu pembayaran sebelum batas waktu 30 menit berakhir.",
     });
   } catch (error) {
     next(error);
@@ -645,9 +547,8 @@ exports.verifyOrderPayment = async (req, res, next) => {
 };
 
 // ==========================================
-// 4. MONITORING DATA & DAFTAR RIWAYAT
+// 3. MONITORING DATA & DAFTAR RIWAYAT
 // ==========================================
-
 const orderIncludes = [
   { model: User, as: "customer", attributes: ["id", "name", "email", "phone", "address"] },
   { model: User, as: "handled_by", attributes: ["id", "name", "email"] },
@@ -664,14 +565,18 @@ const orderIncludes = [
   },
   {
     model: Shipping,
-    include: [{ model: User, as: "admin", attributes: ["id", "name", "phone", "role"] }],
+    include: [
+      { model: User, as: "admin", attributes: ["id", "name", "phone", "role", "courier_status"] },
+      { model: DeliveryBatch, as: "deliveryBatch" },
+    ],
   },
   { model: Payment },
+  { model: OrderStatusHistory },
 ];
 
-// Mengambil Semua Orderan (Sisi Dashboard Admin)
 exports.getAllOrders = async (req, res, next) => {
   try {
+    await releaseExpiredMidtransOrders().catch(() => {});
     const orders = await Order.findAll({
       include: orderIncludes,
       order: [["createdAt", "DESC"]],
@@ -686,9 +591,9 @@ exports.getAllOrders = async (req, res, next) => {
   }
 };
 
-// Mengambil Riwayat Belanja User Tertentu (Sisi Mobile/Web Pembeli)
 exports.getMyOrders = async (req, res, next) => {
   try {
+    await releaseExpiredMidtransOrders().catch(() => {});
     const userId = req.user.id;
     const orders = await Order.findAll({
       where: { user_id: userId },
@@ -705,9 +610,9 @@ exports.getMyOrders = async (req, res, next) => {
   }
 };
 
-// Mengambil Detail Satu Order
 exports.getOrderById = async (req, res, next) => {
   try {
+    await releaseExpiredMidtransOrders().catch(() => {});
     const { id } = req.params;
     const order = await Order.findByPk(id, {
       include: orderIncludes,
@@ -726,12 +631,14 @@ exports.getOrderById = async (req, res, next) => {
   }
 };
 
-// Mengubah Status Pesanan (Sisi Admin: ACC / proses kurir / selesaikan / batalkan)
+// ==========================================
+// 4. ACC / TOLAK PESANAN OLEH ADMIN (+ MASUK GELOMBANG SHIFT SAMPIT)
+// ==========================================
 exports.updateOrderStatus = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
     const { id } = req.params;
-    const { order_status, payment_status } = req.body;
+    const { order_status, payment_status, notes } = req.body;
 
     const order = await Order.findByPk(id, {
       include: [
@@ -748,17 +655,18 @@ exports.updateOrderStatus = async (req, res, next) => {
 
     const oldStatus = order.order_status;
 
-    // Kembalikan stok ke kloter asal apabila pesanan dibatalkan/ditolak
     if (
       (order_status === "cancelled" || order_status === "rejected") &&
       oldStatus !== "cancelled" &&
       oldStatus !== "rejected" &&
+      oldStatus !== "expired" &&
       oldStatus !== "completed"
     ) {
       await restockOrderFefo({
         orderId: order.id,
         actorId: req.user.id,
-        notePrefix: `Pengembalian stok pembatalan Admin`,
+        releaseReserved: order.payment_status !== "paid",
+        notePrefix: `Pengembalian stok pembatalan/penolakan Admin`,
         transaction: t,
       });
     }
@@ -777,11 +685,35 @@ exports.updateOrderStatus = async (req, res, next) => {
     await order.update(updatePayload, { transaction: t });
 
     if (updatePayload.payment_status === "paid" && order.Payments && order.Payments.length > 0) {
+      await finalizeReservedOrderStock({ orderId: order.id, transaction: t });
       await Payment.update(
         { payment_status: "success" },
         { where: { order_id: order.id }, transaction: t }
       );
     }
+
+    let assignedWave = null;
+    if (order_status === "processing" || order_status === "ready_to_ship") {
+      assignedWave = await assignOrderToDeliveryWave({
+        orderId: order.id,
+        transaction: t,
+      });
+    }
+
+    await OrderStatusHistory.create(
+      {
+        order_id: order.id,
+        changed_by: req.user.id,
+        old_status: oldStatus,
+        new_status: order_status,
+        notes:
+          notes ||
+          (assignedWave
+            ? `Di-ACC Admin & masuk Gelombang #${assignedWave.wave_number} Shift ${assignedWave.batch_number} (${assignedWave.start_time}-${assignedWave.end_time})`
+            : `Diperbarui oleh Admin (#${req.user.id})`),
+      },
+      { transaction: t }
+    ).catch(() => {});
 
     await t.commit();
 
@@ -794,23 +726,13 @@ exports.updateOrderStatus = async (req, res, next) => {
       req,
     });
 
-    // Catat riwayat perubahan status (best-effort)
-    try {
-      await OrderStatusHistory.create({
-        order_id: order.id,
-        changed_by: req.user.id,
-        old_status: oldStatus,
-        new_status: order_status,
-        notes: `Diperbarui oleh Admin (#${req.user.id})`,
-      });
-    } catch {
-      // Abaikan jika nama tabel history berbeda antar environment
-    }
+    const shiftInfo = assignedWave
+      ? ` (Gelombang #${assignedWave.wave_number} Shift ${assignedWave.batch_number}: ${assignedWave.start_time}-${assignedWave.end_time})`
+      : "";
 
-    // Kirim notifikasi ke pelanggan & kurir
     const statusLabels = {
-      processing: "telah disetujui (ACC) oleh Apotek dan sedang disiapkan untuk kurir",
-      ready_to_ship: "siap diserahkan ke kurir pengantar",
+      processing: `telah disetujui (ACC) Admin dan masuk antrean pengantaran${shiftInfo}`,
+      ready_to_ship: `siap diberangkatkan pada gelombang pengantaran${shiftInfo}`,
       shipping: "sedang dalam pengantaran menuju alamat Anda",
       completed: "telah selesai. Terima kasih telah berbelanja di Apotek Hadinata",
       cancelled: "telah dibatalkan oleh pihak Apotek",
@@ -827,13 +749,13 @@ exports.updateOrderStatus = async (req, res, next) => {
       },
     ];
 
-    if (order_status === "processing") {
+    if (order_status === "processing" || order_status === "ready_to_ship") {
       const couriers = await User.findAll({ where: { role: "kurir" }, attributes: ["id"] });
       couriers.forEach((c) => {
         notifs.push({
           user_id: c.id,
-          title: `Tugas Antar Baru #${order.id}`,
-          message: `Pesanan #${order.id} tujuan ${order.shipping_address || "pelanggan"} siap diambil di Apotek.`,
+          title: `Antrean Gelombang Baru #${order.id}`,
+          message: `Pesanan #${order.id} masuk antrean Shift ${assignedWave?.batch_number || 1}${shiftInfo}.`,
           type: "order_status",
           order_id: order.id,
         });
@@ -846,6 +768,7 @@ exports.updateOrderStatus = async (req, res, next) => {
       status: "success",
       message: `Status pesanan berhasil diubah menjadi ${order_status}`,
       data: order,
+      delivery_batch: assignedWave,
     });
   } catch (error) {
     await t.rollback();
@@ -854,7 +777,7 @@ exports.updateOrderStatus = async (req, res, next) => {
 };
 
 // ==========================================
-// 5. PEMBATALAN PESANAN MANDIRI OLEH PELANGGAN
+// 5. PEMBATALAN MANDIRI (HANYA SEBELUM LUNAS & SEBELUM ACC)
 // ==========================================
 exports.cancelMyOrder = async (req, res, next) => {
   const t = await sequelize.transaction();
@@ -873,20 +796,22 @@ exports.cancelMyOrder = async (req, res, next) => {
       return res.status(404).json({ message: "Pesanan tidak ditemukan atau bukan milik Anda." });
     }
 
-    if (order.order_status !== "pending" && order.order_status !== "pending_payment") {
-      await t.rollback();
-      return res.status(400).json({
-        message: `Pesanan berstatus '${order.order_status}' dan tidak dapat dibatalkan secara mandiri. Silakan hubungi CS Apotek.`,
-      });
-    }
-
     if (order.payment_status === "paid") {
       await t.rollback();
       return res.status(400).json({
-        message: "Pesanan sudah terbayar lunas. Pembatalan harus diproses melalui CS Apotek.",
+        message:
+          "Pesanan yang sudah lunas tidak dapat dibatalkan sepihak dan tidak tersedia fitur pengembalian (retur). Hubungi Admin via Chat jika butuh bantuan.",
       });
     }
 
+    if (order.order_status !== "pending" && order.order_status !== "pending_payment") {
+      await t.rollback();
+      return res.status(400).json({
+        message: `Pesanan berstatus '${order.order_status}' tidak dapat dibatalkan secara mandiri. Silakan hubungi Admin via Chat.`,
+      });
+    }
+
+    const prevStatus = order.order_status;
     await order.update({ order_status: "cancelled" }, { transaction: t });
 
     if (order.Payments && order.Payments.length > 0) {
@@ -896,22 +821,32 @@ exports.cancelMyOrder = async (req, res, next) => {
       );
     }
 
+    await OrderStatusHistory.create(
+      {
+        order_id: order.id,
+        changed_by: userId,
+        old_status: prevStatus,
+        new_status: "cancelled",
+        notes: req.body?.reason || "Pembatalan mandiri sebelum pembayaran / ACC",
+      },
+      { transaction: t }
+    ).catch(() => {});
+
     await t.commit();
 
-    // Kembalikan alokasi kloter FEFO
     await restockOrderFefo({
       orderId: order.id,
       actorId: null,
-      notePrefix: "Pembatalan mandiri oleh Pelanggan",
+      releaseReserved: true,
+      notePrefix: "Pembatalan mandiri oleh Pelanggan sebelum lunas",
     });
 
-    // Beritahukan Admin
     const admins = await User.findAll({ where: { role: "admin" }, attributes: ["id"] });
     await createSafeNotifications(
       admins.map((adm) => ({
         user_id: adm.id,
         title: `Pesanan #${order.id} Dibatalkan Pelanggan`,
-        message: `Pelanggan telah membatalkan pesanan #${order.id}. Stok obat telah otomatis dikembalikan ke kloter FEFO gerai.`,
+        message: `Pelanggan membatalkan pesanan #${order.id} sebelum pembayaran/ACC. Stok dikembalikan ke kloter FEFO.`,
         type: "order_status",
         order_id: order.id,
       }))
@@ -919,7 +854,7 @@ exports.cancelMyOrder = async (req, res, next) => {
 
     return res.status(200).json({
       status: "success",
-      message: "Pesanan Anda berhasil dibatalkan dan alokasi stok telah dikembalikan ke gerai.",
+      message: "Pesanan berhasil dibatalkan dan alokasi stok telah dikembalikan ke apotek.",
       data: {
         id: order.id,
         order_status: "cancelled",

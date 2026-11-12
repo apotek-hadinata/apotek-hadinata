@@ -1,20 +1,20 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
-import { 
-  ShoppingBag, 
-  Trash2, 
-  Plus, 
-  Minus, 
-  ArrowRight, 
-  ArrowLeft, 
-  CheckCircle2, 
-  MapPin, 
-  Phone, 
-  User, 
-  ShieldCheck, 
-  Truck, 
-  CreditCard, 
+import {
+  ShoppingBag,
+  Trash2,
+  Plus,
+  Minus,
+  ArrowRight,
+  ArrowLeft,
+  CheckCircle2,
+  MapPin,
+  Phone,
+  User,
+  ShieldCheck,
+  Truck,
+  CreditCard,
   AlertCircle,
   ExternalLink,
   ReceiptText,
@@ -22,7 +22,7 @@ import {
   Navigation
 } from "lucide-react";
 
-const APOTEK_COORDS = { lat: -7.7956, lng: 110.3695 };
+const APOTEK_COORDS = { lat: -2.5332, lng: 112.9561 }; // Sampit, Kalimantan Tengah
 
 const getValidStockFromBatches = (batches) => {
   if (!Array.isArray(batches)) return null;
@@ -53,7 +53,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
-  
+
   // Dynamic Pharmacy Operational Settings & Saved Address Book
   const [storeSettings, setStoreSettings] = useState({
     shipping_cost_default: 10000,
@@ -75,7 +75,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
     recipient_phone: user?.phone || "",
     shipping_address: user?.address || "",
     delivery_notes: "",
-    payment_method: "QRIS", // 'QRIS' | 'COD'
+    payment_method: "MIDTRANS", // 'MIDTRANS' | 'COD'
   });
 
   useEffect(() => {
@@ -330,9 +330,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
         recipient_phone: formData.recipient_phone,
         payment_method: formData.payment_method,
         shipping_cost: shippingCost,
-        shipping_address: `${formData.shipping_address}${
-          formData.delivery_notes ? ` (Catatan: ${formData.delivery_notes})` : ""
-        }`,
+        shipping_address: `${formData.shipping_address}${formData.delivery_notes ? ` (Catatan: ${formData.delivery_notes})` : ""
+          }`,
         latitude: gpsState.latitude,
         longitude: gpsState.longitude,
         distance: gpsState.distance,
@@ -348,6 +347,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
         order_id: res.order_id,
         redirect_url: res.redirect_url,
         payment_method: formData.payment_method,
+        payment_deadline: res.payment_deadline,
+        warning: res.warning,
         total: totalPayment,
         itemsCount: cartItems.length,
         recipient: formData.recipient_name,
@@ -375,15 +376,15 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
   if (step === "success" && lastOrder) {
     return (
       <div className="card animate-fade-in" style={{ maxWidth: "640px", margin: "0 auto", padding: "36px 32px", textAlign: "center" }}>
-        <div style={{ 
-          width: "48px", 
-          height: "48px", 
-          borderRadius: "var(--radius-md)", 
-          background: "var(--color-primary-light)", 
+        <div style={{
+          width: "48px",
+          height: "48px",
+          borderRadius: "var(--radius-md)",
+          background: "var(--color-primary-light)",
           border: "1px solid var(--color-primary-border)",
-          display: "flex", 
-          alignItems: "center", 
-          justifyContent: "center", 
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
           margin: "0 auto 16px",
           color: "var(--color-primary)"
         }}>
@@ -395,11 +396,11 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
           Nomor Pesanan: <strong>#{lastOrder.order_id}</strong>. Stok obat telah diamankan dengan algoritma FEFO.
         </p>
 
-        <div style={{ 
-          background: "var(--color-bg)", 
-          border: "1px solid var(--color-border)", 
-          borderRadius: "var(--radius-md)", 
-          padding: "20px", 
+        <div style={{
+          background: "var(--color-bg)",
+          border: "1px solid var(--color-border)",
+          borderRadius: "var(--radius-md)",
+          padding: "20px",
           textAlign: "left",
           marginBottom: "28px"
         }}>
@@ -414,9 +415,21 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
             <span style={{ color: "var(--color-text-muted)" }}>Metode Pembayaran:</span>
             <span style={{ fontWeight: 700 }}>
-              {lastOrder.payment_method === "COD" ? "Bayar di Tempat (COD)" : "Midtrans Snap / QRIS"}
+              {lastOrder.payment_method === "COD" ? "Bayar di Tempat (COD)" : "Midtrans Non-Tunai"}
             </span>
           </div>
+          {lastOrder.payment_deadline && (
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
+              <span style={{ color: "var(--color-text-muted)" }}>Batas Pembayaran (30 Menit):</span>
+              <span style={{ fontWeight: 700, color: "var(--color-warning)" }}>
+                {new Date(lastOrder.payment_deadline).toLocaleTimeString("id-ID", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}{" "}
+                WIB
+              </span>
+            </div>
+          )}
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
             <span style={{ color: "var(--color-text-muted)" }}>Total Tagihan:</span>
             <span style={{ fontWeight: 700, color: "var(--color-primary)", fontSize: "1.1rem" }}>
@@ -424,6 +437,13 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
             </span>
           </div>
         </div>
+
+        {lastOrder.warning && (
+          <div className="alert alert-warning" style={{ textAlign: "left", marginBottom: "14px", fontSize: "0.82rem" }}>
+            <AlertCircle size={16} />
+            <span>{lastOrder.warning}</span>
+          </div>
+        )}
 
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {lastOrder.payment_method === "COD" && (
@@ -435,9 +455,9 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
             </div>
           )}
           {lastOrder.redirect_url && (
-            <a 
-              href={lastOrder.redirect_url} 
-              target="_blank" 
+            <a
+              href={lastOrder.redirect_url}
+              target="_blank"
               rel="noopener noreferrer"
               className="btn btn-primary"
               style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
@@ -449,15 +469,15 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
           )}
 
           <div style={{ display: "flex", gap: "12px", justifyContent: "center" }}>
-            <button 
-              className="btn btn-secondary" 
+            <button
+              className="btn btn-secondary"
               style={{ flex: 1 }}
               onClick={onBackToCatalog}
             >
               Belanja Obat Lain
             </button>
-            <button 
-              className="btn btn-primary" 
+            <button
+              className="btn btn-primary"
               style={{ flex: 1 }}
               onClick={onNavigateToOrders}
             >
@@ -474,15 +494,15 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
   if (cartItems.length === 0 && step === "cart") {
     return (
       <div className="card animate-fade-in" style={{ padding: "52px 24px", textAlign: "center", maxWidth: "560px", margin: "0 auto" }}>
-        <div style={{ 
-          width: "48px", 
-          height: "48px", 
-          borderRadius: "var(--radius-md)", 
-          background: "var(--color-bg)", 
+        <div style={{
+          width: "48px",
+          height: "48px",
+          borderRadius: "var(--radius-md)",
+          background: "var(--color-bg)",
           border: "1px solid var(--color-border)",
-          display: "flex", 
-          alignItems: "center", 
-          justifyContent: "center", 
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
           margin: "0 auto 16px",
           color: "var(--color-text-muted)"
         }}>
@@ -505,8 +525,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
       {/* Top Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px", flexWrap: "wrap", gap: "12px" }}>
         <div>
-          <button 
-            className="btn btn-secondary btn-sm" 
+          <button
+            className="btn btn-secondary btn-sm"
             onClick={step === "checkout" ? () => setStep("cart") : onBackToCatalog}
             style={{ marginBottom: "8px" }}
           >
@@ -581,8 +601,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
                     {/* Quantity Selector Pill */}
                     <div className="qty-control-pill">
-                      <button 
-                        className="qty-btn" 
+                      <button
+                        className="qty-btn"
                         onClick={() => handleUpdateQty(item.id, item.quantity, -1, availableStock)}
                         disabled={isUpdating}
                         title="Kurangi kuantitas"
@@ -590,8 +610,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                         <Minus size={14} />
                       </button>
                       <span className="qty-value">{item.quantity}</span>
-                      <button 
-                        className="qty-btn" 
+                      <button
+                        className="qty-btn"
                         onClick={() => handleUpdateQty(item.id, item.quantity, 1, availableStock)}
                         disabled={isUpdating || isAtMaxStock}
                         title={isAtMaxStock ? `Batas maksimum stok aktif (${availableStock} unit)` : "Tambah kuantitas"}
@@ -606,7 +626,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                       <div style={{ fontWeight: 700, color: "var(--color-text-main)", fontSize: "1.05rem" }}>
                         Rp {itemTotal.toLocaleString("id-ID")}
                       </div>
-                      <button 
+                      <button
                         onClick={() => handleRemoveItem(item.id)}
                         disabled={isUpdating}
                         className="btn-icon-danger"
@@ -696,8 +716,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                       {gpsState.detecting
                         ? "Mendeteksi GPS..."
                         : gpsState.detected
-                        ? "Titik GPS Tersimpan"
-                        : "Gunakan Lokasi GPS Saya"}
+                          ? "Titik GPS Tersimpan"
+                          : "Gunakan Lokasi GPS Saya"}
                     </span>
                   </button>
                 </div>
@@ -734,47 +754,75 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                 </h3>
 
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                  <label 
-                    className={`payment-radio-card ${formData.payment_method === "QRIS" ? "active" : ""}`}
-                    onClick={() => setFormData({ ...formData, payment_method: "QRIS" })}
+                  <label
+                    className={`payment-radio-card ${formData.payment_method === "MIDTRANS" ? "active" : ""}`}
+                    onClick={() => setFormData({ ...formData, payment_method: "MIDTRANS" })}
                   >
-                    <input 
-                      type="radio" 
-                      name="payment_method" 
-                      value="QRIS" 
-                      checked={formData.payment_method === "QRIS"} 
-                      onChange={() => {}} 
+                    <input
+                      type="radio"
+                      name="payment_method"
+                      value="MIDTRANS"
+                      checked={formData.payment_method === "MIDTRANS"}
+                      onChange={() => { }}
                       style={{ display: "none" }}
                     />
                     <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                       <div className="pay-icon-box"><CreditCard size={17} /></div>
                       <div>
-                        <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>Midtrans Payment</div>
-                        <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>QRIS, GoPay, Virtual Account</div>
+                        <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>Midtrans Non-Tunai</div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+                          QRIS, GoPay, VA (Batas bayar 30 menit)
+                        </div>
                       </div>
                     </div>
                   </label>
 
-                  <label 
+                  <label
                     className={`payment-radio-card ${formData.payment_method === "COD" ? "active" : ""}`}
                     onClick={() => setFormData({ ...formData, payment_method: "COD" })}
                   >
-                    <input 
-                      type="radio" 
-                      name="payment_method" 
-                      value="COD" 
-                      checked={formData.payment_method === "COD"} 
-                      onChange={() => {}} 
+                    <input
+                      type="radio"
+                      name="payment_method"
+                      value="COD"
+                      checked={formData.payment_method === "COD"}
+                      onChange={() => { }}
                       style={{ display: "none" }}
                     />
                     <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                       <div className="pay-icon-box"><Banknote size={17} /></div>
                       <div>
                         <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>Bayar di Tempat (COD)</div>
-                        <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>Bayar tunai saat kurir tiba</div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+                          Tunai ke kurir saat obat tiba
+                        </div>
                       </div>
                     </div>
                   </label>
+                </div>
+
+                <div
+                  className="alert alert-warning"
+                  style={{ marginTop: "14px", fontSize: "0.8rem", alignItems: "flex-start" }}
+                >
+                  <AlertCircle size={16} style={{ flexShrink: 0, marginTop: "2px" }} />
+                  <div>
+                    <strong>Ketentuan Pemesanan Apotek Hadinata:</strong>
+                    <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
+                      <li>
+                        <strong>Tanpa Pembatalan Setelah Lunas & Tanpa Retur:</strong> Pesanan yang sudah dibayar
+                        lunas (Midtrans) atau telah di-ACC Admin tidak dapat dibatalkan sepihak maupun diretur.
+                      </li>
+                      <li>
+                        <strong>Batas Bayar Midtrans 30 Menit:</strong> Tagihan Midtrans yang melewati 30 menit otomatis
+                        kedaluwarsa dan stok obat dilepas kembali ke apotek.
+                      </li>
+                      <li>
+                        <strong>Jam Pengantaran (Area Sampit):</strong> Shift 1 (07.00–11.00 WIB) &amp; Shift 2
+                        (13.00–16.00 WIB). Pesanan di luar jam operasional masuk jadwal shift berikutnya.
+                      </li>
+                    </ul>
+                  </div>
                 </div>
               </div>
             </form>
@@ -830,8 +878,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
             </div>
 
             {step === "cart" ? (
-              <button 
-                className="btn btn-primary" 
+              <button
+                className="btn btn-primary"
                 style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
                 onClick={() => setStep("checkout")}
               >
@@ -839,10 +887,10 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                 <ArrowRight size={18} />
               </button>
             ) : (
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 form="checkout-form"
-                className="btn btn-primary" 
+                className="btn btn-primary"
                 disabled={submittingOrder}
                 style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
               >

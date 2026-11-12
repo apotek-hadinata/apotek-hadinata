@@ -296,17 +296,17 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     const onlineOrderId = checkoutRes.data.order_id;
     createdOrderIds.push(onlineOrderId);
 
-    // Verifikasi hasil pemotongan FEFO di database:
+    // Verifikasi hasil reservasi FEFO di database untuk pembayaran Midtrans:
     // - Batch Expired tetap 40 (tidak tersentuh)
-    // - Batch Near turun dari 3 -> 0 (habis terpotong 3)
-    // - Batch Far turun dari 10 -> 8 (terpotong sisa 2)
+    // - Batch Near: stok reservasi 3
+    // - Batch Far: stok reservasi 2
     const bExpDb = await MedicineBatch.findByPk(batchExpiredId);
     const bNearDb = await MedicineBatch.findByPk(batchNearId);
     const bFarDb = await MedicineBatch.findByPk(batchFarId);
 
     assert.equal(bExpDb.stock, 40);
-    assert.equal(bNearDb.stock, 0);
-    assert.equal(bFarDb.stock, 8);
+    assert.equal(bNearDb.reserved_stock, 3);
+    assert.equal(bFarDb.reserved_stock, 2);
 
     // Verifikasi OrderItemBatches mencatat alokasi ke 2 kloter tersebut
     const orderDetail = await apiCall(`/orders/${onlineOrderId}`, { token: tempUserToken });
@@ -314,7 +314,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     const allocated = orderDetail.data.data.OrderItems[0].OrderItemBatches;
     assert.equal(allocated.length, 2);
 
-    // Verifikasi pembayaran lokal tanpa ngrok (simulate_sandbox: true)
+    // Verifikasi pembayaran lokal tanpa ngrok (simulate_sandbox: true) -> status menjadi 'paid' & masuk antrean ACC Admin
     const verifyPay = await apiCall(`/orders/${onlineOrderId}/verify-payment`, {
       method: "POST",
       token: tempUserToken,
@@ -322,7 +322,24 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     });
     assert.equal(verifyPay.status, 200);
     assert.equal(verifyPay.data.payment_status, "paid");
-    assert.equal(verifyPay.data.order_status, "processing");
+    assert.equal(verifyPay.data.order_status, "paid");
+
+    // Kunci pembatalan sepihak setelah pesanan lunas
+    const blockedCancel = await apiCall(`/orders/${onlineOrderId}/cancel`, {
+      method: "POST",
+      token: tempUserToken,
+      body: { cancel_reason: "Coba batal setelah lunas" },
+    });
+    assert.equal(blockedCancel.status, 400);
+
+    // Admin ACC pesanan lunas -> masuk gelombang pengantaran ('processing')
+    const adminAccPaid = await apiCall(`/orders/${onlineOrderId}/status`, {
+      method: "PUT",
+      token: adminToken,
+      body: { order_status: "processing" },
+    });
+    assert.equal(adminAccPaid.status, 200);
+    assert.equal(adminAccPaid.data.data.order_status, "processing");
   });
 
   it("Modul 5: Logistik Kurir Internal (Pickup -> Delivered) & Restock Otomatis bila Gagal Antar (Failed)", async () => {
@@ -401,24 +418,35 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     assert.equal(bFarRestored.stock, 8);
   });
 
-  it("Modul 4B & Modul 6: Kasir POS Offline & Live Chat Konsultasi Apoteker", async () => {
-    // 1. Transaksi Kasir POS Offline oleh Admin (beli 2 unit @15.000 = Rp 30.000, bayar Rp 50.000 -> kembalian Rp 20.000)
-    const posRes = await apiCall("/checkout/offline", {
+  it("Modul 1B, 2B & Modul 6: Lupa/Reset Password, Inventory Kadaluwarsa, Penghapusan POS, & Live Chat", async () => {
+    // 1. Pastikan endpoint POS offline sudah dihapus (404)
+    const posRemoved = await apiCall("/checkout/offline", {
       method: "POST",
       token: adminToken,
-      body: {
-        customer_name: "Pasien Walk-in Uji POS",
-        items: [{ medicine_id: testMedicineId, quantity: 2 }],
-        payment_method: "CASH",
-        amount_paid: 50000,
-      },
+      body: { customer_name: "Test", items: [] },
     });
-    assert.equal(posRes.status, 201);
-    assert.equal(posRes.data.total_payment, 30000);
-    assert.equal(posRes.data.change, 20000);
-    createdOrderIds.push(posRes.data.order_id);
+    assert.equal(posRemoved.status, 404);
 
-    // 2. Konsultasi Live Chat dua arah Pelanggan <-> Admin Apoteker
+    // 2. Endpoint Inventory Kadaluwarsa khusus Admin
+    const expBatchesRes = await apiCall("/medicines/expired-batches", { token: adminToken });
+    assert.equal(expBatchesRes.status, 200);
+    assert.ok(expBatchesRes.data.data.some((b) => b.id === batchExpiredId));
+
+    // 3. Lupa & Reset Password pelanggan sementara
+    const forgotRes = await apiCall("/auth/forgot-password", {
+      method: "POST",
+      body: { email: tempUserEmail },
+    });
+    assert.equal(forgotRes.status, 200);
+    if (forgotRes.data.reset_token) {
+      const resetRes = await apiCall("/auth/reset-password", {
+        method: "POST",
+        body: { token: forgotRes.data.reset_token, new_password: "passwordReset999" },
+      });
+      assert.equal(resetRes.status, 200);
+    }
+
+    // 4. Konsultasi Live Chat dua arah Pelanggan <-> Admin Apoteker
     const userMsg = await apiCall("/chats/message", {
       method: "POST",
       token: tempUserToken,

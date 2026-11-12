@@ -2,7 +2,7 @@
 
 const crypto = require("crypto");
 const { Order, Payment } = require("../models");
-const { restockOrderFefo } = require("../utils/fefoRestock");
+const { restockOrderFefo, finalizeReservedOrderStock } = require("../utils/fefoRestock");
 
 exports.handleMidtransNotification = async (req, res, next) => {
   try {
@@ -12,7 +12,7 @@ exports.handleMidtransNotification = async (req, res, next) => {
     const fraudStatus = statusResponse.fraud_status;
     const midtransOrderId = statusResponse.order_id; // Format: ORDER-{id}-{timestamp}
 
-    // 1. Validasi SHA-512 Signature Key Resmi Midtrans (bila Server Key tersedia di konfigurasi)
+    // 1. Validasi SHA-512 Signature Key Resmi Midtrans
     const serverKey = process.env.MIDTRANS_SERVER_KEY;
     if (serverKey && statusResponse.signature_key && statusResponse.status_code && statusResponse.gross_amount) {
       const payloadString = `${midtransOrderId}${statusResponse.status_code}${statusResponse.gross_amount}${serverKey}`;
@@ -23,7 +23,6 @@ exports.handleMidtransNotification = async (req, res, next) => {
       }
     }
 
-    // Ekstrak ID asli dari database MySQL
     const dbOrderId = midtransOrderId?.split("-")?.[1];
     if (!dbOrderId) {
       return res.status(400).json({ message: "Format Order ID Midtrans tidak valid." });
@@ -36,13 +35,13 @@ exports.handleMidtransNotification = async (req, res, next) => {
       return res.status(404).json({ message: "Data transaksi tidak ditemukan di sistem internal." });
     }
 
-    // 2. Logika Penentuan Status dari Payment Gateway Midtrans
+    // 2. Penentuan Status Pembayaran Midtrans
     if (transactionStatus === "settlement" || transactionStatus === "capture") {
-      // Pembayaran Sukses / Lunas
       if (fraudStatus === "challenge") {
         await order.update({ payment_status: "unpaid", order_status: "pending_payment" });
       } else {
-        await order.update({ payment_status: "paid", order_status: "processing" });
+        await finalizeReservedOrderStock({ orderId: order.id });
+        await order.update({ payment_status: "paid", order_status: "paid" });
         await payment.update({ payment_status: "success", raw_response: JSON.stringify(statusResponse) });
       }
     } else if (
@@ -50,15 +49,25 @@ exports.handleMidtransNotification = async (req, res, next) => {
       transactionStatus === "deny" ||
       transactionStatus === "expire"
     ) {
-      // Pembayaran Gagal / Kedaluwarsa -> Batalkan dan kembalikan stok obat ke kloter FEFO
-      const wasActive = order.order_status !== "cancelled" && order.order_status !== "completed";
+      const wasActive =
+        order.order_status !== "cancelled" &&
+        order.order_status !== "expired" &&
+        order.order_status !== "completed";
 
-      await order.update({ payment_status: "failed", order_status: "cancelled" });
-      await payment.update({ payment_status: "failed", raw_response: JSON.stringify(statusResponse) });
+      const isExpire = transactionStatus === "expire";
+      await order.update({
+        payment_status: isExpire ? "expired" : "failed",
+        order_status: isExpire ? "expired" : "cancelled",
+      });
+      await payment.update({
+        payment_status: isExpire ? "expired" : "failed",
+        raw_response: JSON.stringify(statusResponse),
+      });
 
       if (wasActive) {
         await restockOrderFefo({
           orderId: order.id,
+          releaseReserved: true,
           notePrefix: `Restock otomatis webhook Midtrans (${transactionStatus})`,
         });
       }

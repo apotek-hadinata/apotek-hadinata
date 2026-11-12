@@ -1,0 +1,323 @@
+"use strict";
+
+const { Op } = require("sequelize");
+const {
+  Order,
+  Payment,
+  Shipping,
+  DeliveryBatch,
+  SystemSetting,
+  User,
+  Notification,
+  OrderStatusHistory,
+  sequelize,
+} = require("../models");
+const { restockOrderFefo } = require("./fefoRestock");
+
+const parseTimeMinutes = (hhmm, fallback) => {
+  if (!hhmm || typeof hhmm !== "string" || !hhmm.includes(":")) return fallback;
+  const [h, m] = hhmm.split(":").map((n) => parseInt(n, 10));
+  if (Number.isNaN(h) || Number.isNaN(m)) return fallback;
+  return h * 60 + m;
+};
+
+const formatDateLocal = (d) => {
+  const yr = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const dy = String(d.getDate()).padStart(2, "0");
+  return `${yr}-${mo}-${dy}`;
+};
+
+const loadWaveSettings = async (transaction = null) => {
+  const rows = await SystemSetting.findAll({ transaction });
+  const map = {};
+  for (const r of rows) {
+    map[r.setting_key] = r.setting_value;
+  }
+
+  return {
+    maxQuota: Math.max(1, parseInt(map.delivery_batch_max_quota || "15", 10) || 15),
+    waitMinutes: Math.max(1, parseInt(map.delivery_wave_wait_minutes || "30", 10) || 30),
+    shift1Start: map.shift_1_start || "07:00",
+    shift1End: map.shift_1_end || "11:00",
+    shift2Start: map.shift_2_start || "13:00",
+    shift2End: map.shift_2_end || "16:00",
+    midtransDeadlineMinutes: Math.max(
+      1,
+      parseInt(map.midtrans_payment_deadline_minutes || "30", 10) || 30
+    ),
+  };
+};
+
+/**
+ * Menentukan target Shift & Tanggal Pengantaran di Sampit:
+ * - Shift 1 (07:00–11:00)
+ * - Jeda 11:00–13:00 -> otomatis masuk Shift 2 hari ini (13:00–16:00)
+ * - Shift 2 (13:00–16:00)
+ * - Lewat 16:00 -> otomatis masuk Shift 1 keesokan hari (07:00–11:00)
+ */
+const determineTargetShift = (now = new Date(), cfg = {}) => {
+  const s1Start = cfg.shift1Start || "07:00";
+  const s1End = cfg.shift1End || "11:00";
+  const s2Start = cfg.shift2Start || "13:00";
+  const s2End = cfg.shift2End || "16:00";
+
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const s1EndMins = parseTimeMinutes(s1End, 11 * 60);
+  const s2EndMins = parseTimeMinutes(s2End, 16 * 60);
+
+  if (nowMins < s1EndMins) {
+    return {
+      deliveryDate: formatDateLocal(now),
+      batchNumber: 1,
+      startTime: s1Start,
+      endTime: s1End,
+    };
+  }
+  if (nowMins < s2EndMins) {
+    return {
+      deliveryDate: formatDateLocal(now),
+      batchNumber: 2,
+      startTime: s2Start,
+      endTime: s2End,
+    };
+  }
+
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return {
+    deliveryDate: formatDateLocal(tomorrow),
+    batchNumber: 1,
+    startTime: s1Start,
+    endTime: s1End,
+  };
+};
+
+/**
+ * Mengurutkan rute pengantaran dalam 1 gelombang dari jarak terdekat ke terjauh.
+ */
+const recalculateWaveRouteOrder = async (deliveryBatchId, transaction = null) => {
+  const shippings = await Shipping.findAll({
+    where: { delivery_batch_id: deliveryBatchId },
+    order: [
+      ["distance", "ASC"],
+      ["id", "ASC"],
+    ],
+    transaction,
+  });
+
+  for (let i = 0; i < shippings.length; i++) {
+    const orderNum = i + 1;
+    if (shippings[i].route_order !== orderNum) {
+      await shippings[i].update({ route_order: orderNum }, { transaction });
+    }
+  }
+};
+
+const hasAvailableCourier = async (transaction = null) => {
+  const couriers = await User.findAll({
+    where: { role: "kurir" },
+    attributes: ["id", "courier_status"],
+    transaction,
+  });
+  return couriers.some((c) => !c.courier_status || c.courier_status === "available");
+};
+
+/**
+ * Mengevaluasi pemicu keberangkatan pada semua gelombang collecting/waiting_courier:
+ * 1) timer_30m tercapai sejak wave_started_at
+ * 2) quota_full tercapai (>= capacity)
+ * 3) shift_close tercapai (>= end_time pada delivery_date)
+ */
+const evaluateWavesDispatchState = async ({ transaction = null } = {}) => {
+  const cfg = await loadWaveSettings(transaction);
+  const now = new Date();
+  const courierStandby = await hasAvailableCourier(transaction);
+
+  const openWaves = await DeliveryBatch.findAll({
+    where: { status: ["collecting", "waiting_courier", "ready"] },
+    include: [{ model: Shipping, as: "shippings" }],
+    transaction,
+  });
+
+  for (const wave of openWaves) {
+    const count = (wave.shippings || []).length;
+    if (count === 0) continue;
+
+    let trigger = wave.dispatch_trigger || null;
+
+    if (!trigger) {
+      if (count >= wave.capacity) {
+        trigger = "quota_full";
+      } else if (wave.wave_started_at) {
+        const deadlineMs = new Date(wave.wave_started_at).getTime() + cfg.waitMinutes * 60 * 1000;
+        if (now.getTime() >= deadlineMs) {
+          trigger = "timer_30m";
+        }
+      }
+
+      if (!trigger && wave.end_time) {
+        const todayStr = formatDateLocal(now);
+        const nowMins = now.getHours() * 60 + now.getMinutes();
+        const endMins = parseTimeMinutes(wave.end_time, 16 * 60);
+        if (wave.delivery_date < todayStr || (wave.delivery_date === todayStr && nowMins >= endMins)) {
+          trigger = "shift_close";
+        }
+      }
+    }
+
+    if (trigger) {
+      const nextStatus = courierStandby ? "ready" : "waiting_courier";
+      if (wave.dispatch_trigger !== trigger || wave.status !== nextStatus) {
+        await wave.update({ dispatch_trigger: trigger, status: nextStatus }, { transaction });
+      }
+    }
+  }
+};
+
+/**
+ * Menambahkan pesanan yang baru di-ACC Admin ke gelombang aktif pada Shift Sampit.
+ */
+const assignOrderToDeliveryWave = async ({ orderId, transaction = null }) => {
+  const shipping = await Shipping.findOne({ where: { order_id: orderId }, transaction });
+  if (!shipping) return null;
+
+  const cfg = await loadWaveSettings(transaction);
+  const now = new Date();
+  const target = determineTargetShift(now, cfg);
+
+  const existingWaves = await DeliveryBatch.findAll({
+    where: {
+      delivery_date: target.deliveryDate,
+      batch_number: target.batchNumber,
+    },
+    include: [{ model: Shipping, as: "shippings" }],
+    order: [["wave_number", "ASC"]],
+    transaction,
+  });
+
+  let batch = existingWaves.find(
+    (w) => w.status === "collecting" && (w.shippings || []).length < (w.capacity || cfg.maxQuota)
+  );
+
+  if (!batch) {
+    const nextWaveNum = existingWaves.reduce((max, w) => Math.max(max, w.wave_number || 1), 0) + 1;
+    batch = await DeliveryBatch.create(
+      {
+        delivery_date: target.deliveryDate,
+        batch_number: target.batchNumber,
+        wave_number: nextWaveNum,
+        start_time: target.startTime,
+        end_time: target.endTime,
+        capacity: cfg.maxQuota,
+        wave_started_at: now,
+        status: "collecting",
+      },
+      { transaction }
+    );
+  } else if (!batch.wave_started_at) {
+    await batch.update({ wave_started_at: now }, { transaction });
+  }
+
+  await shipping.update(
+    {
+      delivery_batch_id: batch.id,
+      delivery_date: target.deliveryDate,
+    },
+    { transaction }
+  );
+
+  await recalculateWaveRouteOrder(batch.id, transaction);
+  await evaluateWavesDispatchState({ transaction });
+
+  return batch;
+};
+
+/**
+ * Melepaskan otomatis pesanan Midtrans yang melewati batas pembayaran 30 menit:
+ * - status order & payment -> 'expired'
+ * - reserved_stock dikurangi dan stock dikembalikan ke kloter batch asal
+ */
+const releaseExpiredMidtransOrders = async () => {
+  const now = new Date();
+  const expiredOrders = await Order.findAll({
+    where: {
+      payment_status: "unpaid",
+      order_status: ["pending", "pending_payment"],
+      payment_deadline: { [Op.ne]: null, [Op.lte]: now },
+    },
+    include: [{ model: Payment }],
+  });
+
+  for (const ord of expiredOrders) {
+    const t = await sequelize.transaction();
+    try {
+      const freshOrder = await Order.findByPk(ord.id, { transaction: t });
+      if (
+        !freshOrder ||
+        freshOrder.payment_status !== "unpaid" ||
+        !["pending", "pending_payment"].includes(freshOrder.order_status)
+      ) {
+        await t.rollback();
+        continue;
+      }
+
+      const oldStatus = freshOrder.order_status;
+      await freshOrder.update(
+        { order_status: "expired", payment_status: "expired" },
+        { transaction: t }
+      );
+      await Payment.update(
+        { payment_status: "expired" },
+        { where: { order_id: freshOrder.id }, transaction: t }
+      );
+
+      await restockOrderFefo({
+        orderId: freshOrder.id,
+        actorId: null,
+        notePrefix: "Pembatalan otomatis melewati batas bayar Midtrans 30 menit",
+        releaseReserved: true,
+        transaction: t,
+      });
+
+      await OrderStatusHistory.create(
+        {
+          order_id: freshOrder.id,
+          changed_by: null,
+          old_status: oldStatus,
+          new_status: "expired",
+          notes: "Melewati batas waktu pembayaran Midtrans 30 menit",
+        },
+        { transaction: t }
+      ).catch(() => {});
+
+      await Notification.create(
+        {
+          user_id: freshOrder.user_id,
+          title: `Pesanan #${freshOrder.id} Kedaluwarsa`,
+          message: `Batas waktu pembayaran Midtrans 30 menit untuk pesanan #${freshOrder.id} telah berakhir. Stok obat telah dikembalikan ke apotek.`,
+          type: "order_status",
+          order_id: freshOrder.id,
+        },
+        { transaction: t }
+      ).catch(() => {});
+
+      await t.commit();
+    } catch (err) {
+      await t.rollback();
+      console.warn("Expired Midtrans cleanup warning:", err.message);
+    }
+  }
+
+  return expiredOrders.length;
+};
+
+module.exports = {
+  loadWaveSettings,
+  determineTargetShift,
+  recalculateWaveRouteOrder,
+  evaluateWavesDispatchState,
+  assignOrderToDeliveryWave,
+  releaseExpiredMidtransOrders,
+};
+

@@ -142,6 +142,13 @@ export const AdminSettings = ({ onBack }) => {
         "apotek_longitude",
         "shipping_cost_default",
         "free_shipping_min_order",
+        "delivery_batch_max_quota",
+        "delivery_wave_wait_minutes",
+        "shift_1_start",
+        "shift_1_end",
+        "shift_2_start",
+        "shift_2_end",
+        "midtrans_payment_deadline_minutes",
       ];
 
       const payload = {};
@@ -422,7 +429,7 @@ export const AdminSettings = ({ onBack }) => {
                         type="text"
                         required
                         className="form-input"
-                        value={settings.apotek_latitude || "-7.7956"}
+                        value={settings.apotek_latitude || "-2.5332"}
                         onChange={(e) => setSettings({ ...settings, apotek_latitude: e.target.value })}
                       />
                     </div>
@@ -432,14 +439,86 @@ export const AdminSettings = ({ onBack }) => {
                         type="text"
                         required
                         className="form-input"
-                        value={settings.apotek_longitude || "110.3695"}
+                        value={settings.apotek_longitude || "112.9561"}
                         onChange={(e) => setSettings({ ...settings, apotek_longitude: e.target.value })}
                       />
                     </div>
                   </div>
                   <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", display: "block", marginTop: "6px" }}>
-                    Digunakan untuk kalkulasi jarak pengantaran kurir internal apotek via rumus Haversine.
+                    Koordinat Sampit untuk kalkulasi rute terdekat (`route_order`) kurir via rumus Haversine.
                   </span>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginTop: "14px" }}>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label">Maks Kuota Gelombang *</label>
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        className="form-input"
+                        value={settings.delivery_batch_max_quota || "15"}
+                        onChange={(e) => setSettings({ ...settings, delivery_batch_max_quota: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label">Tunggu Gelombang (Menit) *</label>
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        className="form-input"
+                        value={settings.delivery_wave_wait_minutes || "30"}
+                        onChange={(e) => setSettings({ ...settings, delivery_wave_wait_minutes: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label">Shift 1 (Mulai – Tutup)</label>
+                      <div style={{ display: "flex", gap: "6px" }}>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={settings.shift_1_start || "07:00"}
+                          onChange={(e) => setSettings({ ...settings, shift_1_start: e.target.value })}
+                        />
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={settings.shift_1_end || "11:00"}
+                          onChange={(e) => setSettings({ ...settings, shift_1_end: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label">Shift 2 (Mulai – Tutup)</label>
+                      <div style={{ display: "flex", gap: "6px" }}>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={settings.shift_2_start || "13:00"}
+                          onChange={(e) => setSettings({ ...settings, shift_2_start: e.target.value })}
+                        />
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={settings.shift_2_end || "16:00"}
+                          onChange={(e) => setSettings({ ...settings, shift_2_end: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div className="form-group" style={{ margin: 0, gridColumn: "1 / -1" }}>
+                      <label className="form-label">Batas Bayar Midtrans (Menit) *</label>
+                      <input
+                        type="number"
+                        min={5}
+                        required
+                        className="form-input"
+                        value={settings.midtrans_payment_deadline_minutes || "30"}
+                        onChange={(e) =>
+                          setSettings({ ...settings, midtrans_payment_deadline_minutes: e.target.value })
+                        }
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -552,9 +631,9 @@ export const AdminSettings = ({ onBack }) => {
       {/* TAB 3: COURIER DELIVERY BATCHES */}
       {activeTab === "batches" && (
         <div className="card" style={{ padding: "20px" }}>
-          <h3 style={{ fontSize: "1.1rem", marginBottom: "8px" }}>Gelombang Pengantaran Harian Kurir (Shift Logistik)</h3>
+          <h3 style={{ fontSize: "1.1rem", marginBottom: "8px" }}>Gelombang Pengantaran Harian Kurir (Shift Logistik Sampit)</h3>
           <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", marginBottom: "16px" }}>
-            Sistem membagi tugas antar kurir internal menjadi dua gelombang harian (Shift 1 &lt;14.00 WIB, Shift 2 &gt;=14.00 WIB) untuk efisiensi rute.
+            Sistem menjadwalkan pesanan ke Shift 1 (07.00–11.00 WIB) &amp; Shift 2 (13.00–16.00 WIB). Gelombang terbuka selama 30 menit atau hingga kuota 15 pesanan tercapai.
           </p>
 
           {batchesLoading ? (
@@ -571,11 +650,12 @@ export const AdminSettings = ({ onBack }) => {
               <table className="table">
                 <thead>
                   <tr>
-                    <th>ID Gelombang</th>
-                    <th>Tanggal Pengantaran</th>
-                    <th>Shift / Gelombang</th>
-                    <th>Kapasitas Kloter</th>
-                    <th>Jumlah Pengantaran</th>
+                    <th>ID</th>
+                    <th>Tanggal</th>
+                    <th>Shift &amp; Gelombang</th>
+                    <th>Status Gelombang</th>
+                    <th>Pemicu</th>
+                    <th>Kapasitas / Paket</th>
                     <th>Dibuat Pada</th>
                   </tr>
                 </thead>
@@ -586,11 +666,16 @@ export const AdminSettings = ({ onBack }) => {
                       <td>{b.delivery_date}</td>
                       <td>
                         <span className={`badge ${b.batch_number === 1 ? "badge-kurir" : "badge-admin"}`}>
-                          {b.batch_number === 1 ? "Shift 1 (Pagi - Siang)" : "Shift 2 (Sore - Malam)"}
+                          Shift {b.batch_number} ({b.start_time || "07:00"}–{b.end_time || "11:00"}) • Wave #{b.wave_number || 1}
                         </span>
                       </td>
-                      <td style={{ fontFamily: "var(--font-mono)" }}>{b.capacity} pesanan</td>
-                      <td style={{ fontWeight: 600 }}>{b.shippings?.length || 0} paket teralokasi</td>
+                      <td>
+                        <span className="badge badge-user">{b.status || "collecting"}</span>
+                      </td>
+                      <td style={{ fontSize: "0.8rem" }}>{b.dispatch_trigger || "-"}</td>
+                      <td style={{ fontWeight: 600 }}>
+                        {b.shippings?.length || 0} / {b.capacity || 15} paket
+                      </td>
                       <td style={{ fontSize: "0.82rem", color: "var(--color-text-muted)" }}>
                         {formatDateTime(b.createdAt)}
                       </td>
@@ -617,7 +702,6 @@ export const AdminSettings = ({ onBack }) => {
               }}
             >
               <option value="">Semua Jenis Aksi</option>
-              <option value="POS_OFFLINE_TRANSACTION">Transaksi POS Offline</option>
               <option value="UPDATE_ORDER_STATUS">Perubahan Status Pesanan</option>
               <option value="CREATE_MEDICINE">Tambah Obat</option>
               <option value="UPDATE_MEDICINE">Ubah Data Obat</option>

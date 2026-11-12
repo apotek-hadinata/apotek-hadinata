@@ -60,6 +60,7 @@ exports.createUserByAdmin = async (req, res, next) => {
       password: hashedPassword,
       address: address ? String(address).trim() : null,
       role: targetRole,
+      courier_status: targetRole === "kurir" ? "available" : null,
     });
 
     await recordActivityLog({
@@ -109,7 +110,10 @@ exports.updateUserRole = async (req, res, next) => {
     }
 
     const oldRole = user.role;
-    await user.update({ role });
+    await user.update({
+      role,
+      courier_status: role === "kurir" ? user.courier_status || "available" : null,
+    });
 
     await recordActivityLog({
       admin_id: req.user.id,

@@ -5,6 +5,41 @@ const { recordActivityLog } = require("../utils/activityLogger");
 
 const DEFAULT_SETTINGS = [
   {
+    setting_key: "delivery_batch_max_quota",
+    setting_value: "15",
+    description: "Kuota maksimal pesanan per gelombang pengantaran Sampit (bawaan 15)",
+  },
+  {
+    setting_key: "delivery_wave_wait_minutes",
+    setting_value: "30",
+    description: "Timer tunggu gelombang pengantaran setelah pesanan pertama ACC (menit)",
+  },
+  {
+    setting_key: "shift_1_start",
+    setting_value: "07:00",
+    description: "Jam mulai Shift 1 Pagi pengantaran kurir internal",
+  },
+  {
+    setting_key: "shift_1_end",
+    setting_value: "11:00",
+    description: "Jam tutup Shift 1 Pagi pengantaran kurir internal",
+  },
+  {
+    setting_key: "shift_2_start",
+    setting_value: "13:00",
+    description: "Jam mulai Shift 2 Siang pengantaran kurir internal",
+  },
+  {
+    setting_key: "shift_2_end",
+    setting_value: "16:00",
+    description: "Jam tutup Shift 2 Siang pengantaran kurir internal",
+  },
+  {
+    setting_key: "midtrans_payment_deadline_minutes",
+    setting_value: "30",
+    description: "Batas waktu pembayaran Non-Tunai Midtrans sebelum stok tertahan dilepas (menit)",
+  },
+  {
     setting_key: "shipping_cost_default",
     setting_value: "10000",
     description: "Tarif standar ongkos kirim kurir internal apotek (Rupiah)",
@@ -16,13 +51,13 @@ const DEFAULT_SETTINGS = [
   },
   {
     setting_key: "apotek_latitude",
-    setting_value: "-7.7956",
-    description: "Titik koordinat Latitude gerai fisik Apotek Hadinata",
+    setting_value: "-2.5332",
+    description: "Titik koordinat Latitude gerai fisik Apotek Hadinata (Sampit)",
   },
   {
     setting_key: "apotek_longitude",
-    setting_value: "110.3695",
-    description: "Titik koordinat Longitude gerai fisik Apotek Hadinata",
+    setting_value: "112.9561",
+    description: "Titik koordinat Longitude gerai fisik Apotek Hadinata (Sampit)",
   },
   {
     setting_key: "sipa_number",
@@ -31,8 +66,8 @@ const DEFAULT_SETTINGS = [
   },
   {
     setting_key: "operational_hours",
-    setting_value: "07.00 - 22.00 WIB",
-    description: "Jam operasional gerai farmasi dan layanan kurir",
+    setting_value: "Shift 1: 07.00 - 11.00 | Shift 2: 13.00 - 16.00 WIB",
+    description: "Jam pengantaran kurir internal Apotek Hadinata Sampit",
   },
   {
     setting_key: "store_phone",
@@ -41,7 +76,7 @@ const DEFAULT_SETTINGS = [
   },
   {
     setting_key: "store_address",
-    setting_value: "Gerai Utama Apotek Hadinata, Jl. Kaliurang Km 5.5, Yogyakarta",
+    setting_value: "Apotek Hadinata, Jl. Ahmad Yani No. 42, Mentawa Baru Hilir, Sampit",
     description: "Alamat gerai fisik farmasi pusat",
   },
 ];

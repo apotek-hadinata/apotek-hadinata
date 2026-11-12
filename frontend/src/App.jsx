@@ -110,14 +110,6 @@ function AppContent() {
             {currentTab === "admin_orders" && (
               <AdminOrders
                 key="online_orders"
-                initialMode="online_orders"
-                onBack={() => setCurrentTab("admin_dashboard")}
-              />
-            )}
-            {currentTab === "admin_pos" && (
-              <AdminOrders
-                key="pos_cashier"
-                initialMode="pos_cashier"
                 onBack={() => setCurrentTab("admin_dashboard")}
               />
             )}
@@ -235,22 +227,20 @@ function AppContent() {
               </div>
 
               <div>
-                <h4>Layanan Gerai</h4>
+                <h4>Layanan Pengantaran</h4>
                 <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  <span>Pengantaran Kurir Internal Apotek</span>
-                  <span>Jaminan Produk Resmi BPOM RI</span>
-                  <span>Jam Buka: 07.00 – 22.00 WIB</span>
-                  <span>Telp/WA: (+62) 812-7878-5387</span>
+                  <span>Kurir Internal Apotek (Area Sampit)</span>
+                  <span>Shift 1: 07.00 – 11.00 WIB</span>
+                  <span>Shift 2: 13.00 – 16.00 WIB</span>
+                  <span>Jaminan Produk Non-Resep BPOM RI</span>
                 </div>
               </div>
 
               <div>
                 <h4>Metode Pembayaran</h4>
                 <div className="k24-pay-pills">
-                  <span className="k24-pay-pill">QRIS</span>
-                  <span className="k24-pay-pill">GOPAY</span>
-                  <span className="k24-pay-pill">VIRTUAL ACCOUNT</span>
-                  <span className="k24-pay-pill">COD TUNAI</span>
+                  <span className="k24-pay-pill">MIDTRANS NON-TUNAI</span>
+                  <span className="k24-pay-pill">COD TUNAI KURIR</span>
                 </div>
               </div>
             </div>

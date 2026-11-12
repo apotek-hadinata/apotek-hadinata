@@ -27,14 +27,44 @@ module.exports = (sequelize, DataTypes) => {
           isInt: true,
         },
       },
-      capacity: {
+      wave_number: {
         type: DataTypes.INTEGER,
         allowNull: false,
-        defaultValue: 10,
+        defaultValue: 1,
         validate: {
           min: 1,
           isInt: true,
         },
+      },
+      start_time: {
+        type: DataTypes.STRING(10),
+        allowNull: true,
+      },
+      end_time: {
+        type: DataTypes.STRING(10),
+        allowNull: true,
+      },
+      capacity: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 15,
+        validate: {
+          min: 1,
+          isInt: true,
+        },
+      },
+      wave_started_at: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
+      dispatch_trigger: {
+        type: DataTypes.ENUM("timer_30m", "quota_full", "shift_close"),
+        allowNull: true,
+      },
+      status: {
+        type: DataTypes.ENUM("collecting", "ready", "waiting_courier", "dispatching", "done"),
+        allowNull: false,
+        defaultValue: "collecting",
       },
     },
     {

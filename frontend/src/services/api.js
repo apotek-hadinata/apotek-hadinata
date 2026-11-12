@@ -48,6 +48,8 @@ export const api = {
   // Auth
   register: (body) => request("/auth/register", { method: "POST", body: JSON.stringify(body) }),
   login: (body) => request("/auth/login", { method: "POST", body: JSON.stringify(body) }),
+  forgotPassword: (body) => request("/auth/forgot-password", { method: "POST", body: JSON.stringify(body) }),
+  resetPassword: (body) => request("/auth/reset-password", { method: "POST", body: JSON.stringify(body) }),
   getProfile: () => request("/auth/profile"),
   updateProfile: (body) => request("/auth/profile", { method: "PUT", body: JSON.stringify(body) }),
   changePassword: (body) => request("/auth/password", { method: "PUT", body: JSON.stringify(body) }),
@@ -75,6 +77,7 @@ export const api = {
   deleteMedicine: (id) => request(`/medicines/${id}`, { method: "DELETE" }),
 
   getStockLogs: () => request("/medicines/stock-logs"),
+  getExpiredBatches: (withinDays = 0) => request(`/medicines/expired-batches?within_days=${withinDays}`),
   addMedicineBatch: (body) => request("/medicines/batches", { method: "POST", body: JSON.stringify(body) }),
   updateMedicineBatch: (batchId, body) => request(`/medicines/batches/${batchId}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteMedicineBatch: (batchId) => request(`/medicines/batches/${batchId}`, { method: "DELETE" }),
@@ -88,7 +91,6 @@ export const api = {
 
   // Orders & Midtrans Verification
   checkoutOnline: (body) => request("/checkout/online", { method: "POST", body: JSON.stringify(body) }),
-  checkoutOffline: (body) => request("/checkout/offline", { method: "POST", body: JSON.stringify(body) }),
   getMyOrders: () => request("/orders/my-history"),
   getAllOrders: () => request("/orders"),
   getOrderById: (id) => request(`/orders/${id}`),
@@ -109,10 +111,17 @@ export const api = {
     }),
 
   // Shipping & Delivery Batches
+  updateCourierStatus: (courier_status) =>
+    request("/shipping/courier-status", { method: "PUT", body: JSON.stringify({ courier_status }) }),
   getAvailableJobs: () => request("/shipping/jobs"),
   getMyShipments: () => request("/shipping/my-shipments"),
+  claimDeliveryWave: (batchId) => request(`/shipping/waves/${batchId}/claim`, { method: "PUT" }),
   pickupShipping: (id) => request(`/shipping/${id}/pickup`, { method: "PUT" }),
-  updateShippingStatus: (id, shipping_status) => request(`/shipping/${id}/status`, { method: "PUT", body: JSON.stringify({ shipping_status }) }),
+  updateShippingStatus: (id, shipping_status, failure_reason) =>
+    request(`/shipping/${id}/status`, {
+      method: "PUT",
+      body: JSON.stringify(failure_reason ? { shipping_status, failure_reason } : { shipping_status }),
+    }),
   getDeliveryBatches: (params = {}) => {
     const query = new URLSearchParams(params).toString();
     return request(`/shipping/delivery-batches${query ? `?${query}` : ""}`);

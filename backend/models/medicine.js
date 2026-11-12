@@ -60,6 +60,11 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.ENUM("in stock", "low", "out of stock"),
         defaultValue: "in stock",
       },
+      is_non_prescription: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: true,
+      },
       is_active: {
         type: DataTypes.BOOLEAN,
         allowNull: false,

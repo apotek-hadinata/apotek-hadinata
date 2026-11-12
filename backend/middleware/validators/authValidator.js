@@ -10,4 +10,21 @@ exports.validateRegister = [
   validateResult,
 ];
 
-exports.validateLogin = [body("email").isEmail().withMessage("Email wajib diisi dengan benar"), body("password").notEmpty().withMessage("Password tidak boleh kosong"), validateResult];
+exports.validateLogin = [
+  body("email").isEmail().withMessage("Email wajib diisi dengan benar"),
+  body("password").notEmpty().withMessage("Password tidak boleh kosong"),
+  validateResult,
+];
+
+exports.validateForgotPassword = [
+  body("email").isEmail().withMessage("Email terdaftar wajib diisi dengan benar").normalizeEmail(),
+  validateResult,
+];
+
+exports.validateResetPassword = [
+  body("token").trim().notEmpty().withMessage("Token reset kata sandi wajib diisi"),
+  body("new_password")
+    .isLength({ min: 6 })
+    .withMessage("Kata sandi baru minimal harus 6 karakter"),
+  validateResult,
+];

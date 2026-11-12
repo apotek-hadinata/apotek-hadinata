@@ -41,6 +41,11 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: "admin_id",
         as: "activity_logs",
       });
+
+      this.hasMany(models.PasswordResetToken, {
+        foreignKey: "user_id",
+        as: "reset_tokens",
+      });
     }
   }
 
@@ -64,9 +69,14 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
       },
       role: {
-        type: DataTypes.ENUM("admin", "user", "kurir", "pelanggan"),
+        type: DataTypes.ENUM("admin", "user", "kurir"),
         allowNull: false,
         defaultValue: "user",
+      },
+      courier_status: {
+        type: DataTypes.ENUM("available", "on_delivery"),
+        allowNull: true,
+        defaultValue: null,
       },
       address: {
         type: DataTypes.TEXT,

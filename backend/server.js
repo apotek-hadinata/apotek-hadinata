@@ -7,6 +7,10 @@ const express = require("express");
 const cors = require("cors");
 const { sequelize } = require("./models");
 const apiRouter = require("./routes/api");
+const {
+  releaseExpiredMidtransOrders,
+  evaluateWavesDispatchState,
+} = require("./utils/deliveryWaveService");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -52,6 +56,12 @@ const startServer = async () => {
 
     await sequelize.sync({ alter: false });
     console.log("Seluruh struktur model database berhasil disinkronkan.");
+
+    // Worker berkala (tiap 60 detik): cek batas bayar Midtrans 30 menit & pemicu gelombang Shift 1/2
+    setInterval(() => {
+      releaseExpiredMidtransOrders().catch(() => {});
+      evaluateWavesDispatchState().catch(() => {});
+    }, 60 * 1000).unref();
 
     app.listen(PORT, () => {
       console.log(`Server berjalan lancar di http://localhost:${PORT}`);

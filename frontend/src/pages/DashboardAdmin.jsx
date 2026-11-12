@@ -6,7 +6,6 @@ import {
   Clock,
   Plus,
   ArrowRight,
-  Calculator,
   MessageSquare,
   Package,
   Banknote,
@@ -131,9 +130,6 @@ export const DashboardAdmin = ({ onNavigate }) => {
           <button className="btn btn-secondary btn-sm" onClick={() => onNavigate("admin_settings")}>
             <SlidersHorizontal size={15} /> Pengaturan & Staf
           </button>
-          <button className="btn btn-secondary btn-sm" onClick={() => onNavigate("admin_pos")}>
-            <Calculator size={15} /> Kasir POS
-          </button>
           <button className="btn btn-secondary btn-sm" onClick={() => onNavigate("admin_orders")}>
             <Package size={15} /> Validasi Pesanan
           </button>
@@ -164,17 +160,17 @@ export const DashboardAdmin = ({ onNavigate }) => {
           <div className="stat-val" style={{ fontSize: "1.45rem", color: "var(--color-primary)" }}>
             Rp {totalRevenue.toLocaleString("id-ID")}
           </div>
-          <div className="stat-lbl">{paidOrders.length} transaksi lunas (Online & POS Kasir)</div>
+          <div className="stat-lbl">{paidOrders.length} transaksi online lunas</div>
         </div>
 
         <div
           className="stat-card"
           style={{ cursor: "pointer", borderLeft: "4px solid var(--ink-forest)" }}
-          onClick={() => onNavigate("admin_pos")}
+          onClick={() => onNavigate("admin_orders")}
         >
           <div className="stat-card-top">
             <span>Pendapatan Hari Ini</span>
-            <Calculator size={15} />
+            <Banknote size={15} />
           </div>
           <div className="stat-val" style={{ fontSize: "1.45rem" }}>
             Rp {todayRevenue.toLocaleString("id-ID")}
@@ -305,15 +301,14 @@ export const DashboardAdmin = ({ onNavigate }) => {
                       <td>{ord.recipient_name || ord.customer?.name || "Pelanggan"}</td>
                       <td>
                         <span
-                          className={`badge ${
-                            ord.order_status === "completed"
+                          className={`badge ${ord.order_status === "completed"
                               ? "badge-user"
                               : ["pending", "pending_payment"].includes(ord.order_status)
-                              ? "badge-admin"
-                              : ord.order_status === "cancelled"
-                              ? "badge-danger"
-                              : "badge-kurir"
-                          }`}
+                                ? "badge-admin"
+                                : ord.order_status === "cancelled"
+                                  ? "badge-danger"
+                                  : "badge-kurir"
+                            }`}
                         >
                           {ord.order_status}
                         </span>

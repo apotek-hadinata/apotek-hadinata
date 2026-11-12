@@ -18,8 +18,9 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
       },
       payment_method: {
-        type: DataTypes.ENUM("QRIS", "COD", "CASH"),
+        type: DataTypes.ENUM("MIDTRANS", "QRIS", "COD"),
         allowNull: false,
+        defaultValue: "MIDTRANS",
       },
       amount: {
         type: DataTypes.INTEGER,

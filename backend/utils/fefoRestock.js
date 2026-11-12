@@ -3,9 +3,16 @@
 const { Order, OrderItem, OrderItemBatch, MedicineBatch, StockLog } = require("../models");
 
 /**
- * Kembalikan stok obat yang telah terpotong pada pesanan kembali ke kloter batch asal (FEFO)
+ * Kembalikan stok obat yang telah terpotong/ditahan pada pesanan kembali ke kloter batch asal (FEFO).
+ * Bila releaseReserved = true (pembatalan/expired sebelum bayar), reserved_stock ikut dikurangi.
  */
-const restockOrderFefo = async ({ orderId, actorId = null, notePrefix = "Pengembalian stok", transaction = null }) => {
+const restockOrderFefo = async ({
+  orderId,
+  actorId = null,
+  notePrefix = "Pengembalian stok",
+  releaseReserved = false,
+  transaction = null,
+}) => {
   const order = await Order.findByPk(orderId, {
     include: [
       {
@@ -32,7 +39,11 @@ const restockOrderFefo = async ({ orderId, actorId = null, notePrefix = "Pengemb
         if (batch) {
           const prevStock = batch.stock;
           const nextStock = prevStock + alloc.quantity;
-          await batch.update({ stock: nextStock }, { transaction });
+          const updateFields = { stock: nextStock };
+          if (releaseReserved) {
+            updateFields.reserved_stock = Math.max(0, (batch.reserved_stock || 0) - alloc.quantity);
+          }
+          await batch.update(updateFields, { transaction });
 
           restockLogs.push({
             medicine_id: item.medicine_id,
@@ -56,7 +67,14 @@ const restockOrderFefo = async ({ orderId, actorId = null, notePrefix = "Pengemb
       if (fallbackBatches.length > 0) {
         const prevStock = fallbackBatches[0].stock;
         const nextStock = prevStock + item.quantity;
-        await fallbackBatches[0].update({ stock: nextStock }, { transaction });
+        const updateFields = { stock: nextStock };
+        if (releaseReserved) {
+          updateFields.reserved_stock = Math.max(
+            0,
+            (fallbackBatches[0].reserved_stock || 0) - item.quantity
+          );
+        }
+        await fallbackBatches[0].update(updateFields, { transaction });
 
         restockLogs.push({
           medicine_id: item.medicine_id,
@@ -83,5 +101,35 @@ const restockOrderFefo = async ({ orderId, actorId = null, notePrefix = "Pengemb
   return restockLogs;
 };
 
-module.exports = { restockOrderFefo };
+/**
+ * Kurangi reserved_stock saat pesanan Midtrans terkonfirmasi LUNAS (reserved menjadi sold final).
+ */
+const finalizeReservedOrderStock = async ({ orderId, transaction = null }) => {
+  const order = await Order.findByPk(orderId, {
+    include: [
+      {
+        model: OrderItem,
+        as: "items",
+        include: [{ model: OrderItemBatch }],
+      },
+    ],
+    transaction,
+  });
 
+  if (!order || !order.items) return;
+
+  for (const item of order.items) {
+    const allocatedBatches = item.OrderItemBatches || [];
+    for (const alloc of allocatedBatches) {
+      const batch = await MedicineBatch.findByPk(alloc.batch_id, { transaction });
+      if (batch && (batch.reserved_stock || 0) > 0) {
+        await batch.update(
+          { reserved_stock: Math.max(0, batch.reserved_stock - alloc.quantity) },
+          { transaction }
+        );
+      }
+    }
+  }
+};
+
+module.exports = { restockOrderFefo, finalizeReservedOrderStock };

@@ -1,4 +1,4 @@
-﻿"use strict";
+"use strict";
 
 const { Model } = require("sequelize");
 
@@ -44,6 +44,11 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.FLOAT,
         allowNull: false,
         defaultValue: 0,
+      },
+      route_order: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 1,
       },
       shipping_address: {
         type: DataTypes.TEXT,

@@ -1,5 +1,7 @@
 "use strict";
-const { User } = require("../models");
+const crypto = require("crypto");
+const { Op } = require("sequelize");
+const { User, PasswordResetToken, sequelize } = require("../models");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 
@@ -10,6 +12,7 @@ const serializeUserSafe = (user) => ({
   phone: user.phone,
   address: user.address,
   role: user.role,
+  courier_status: user.courier_status || (user.role === "kurir" ? "available" : null),
 });
 
 // 1. Register
@@ -162,6 +165,97 @@ exports.changePassword = async (req, res, next) => {
       message: "Password akun Anda berhasil diperbarui.",
     });
   } catch (error) {
+    next(error);
+  }
+};
+
+// 6. Forgot Password (Buat Token Reset Kata Sandi berlaku 30 Menit)
+exports.forgotPassword = async (req, res, next) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const user = await User.findOne({ where: { email } });
+
+    if (!user) {
+      return res.status(404).json({
+        status: "error",
+        message: "Email tidak terdaftar di sistem Apotek Hadinata.",
+      });
+    }
+
+    const token = crypto.randomBytes(24).toString("hex");
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+
+    // Nonaktifkan token lama yang belum digunakan
+    await PasswordResetToken.update(
+      { used_at: new Date() },
+      { where: { user_id: user.id, used_at: null } }
+    );
+
+    await PasswordResetToken.create({
+      user_id: user.id,
+      token,
+      expires_at: expiresAt,
+      used_at: null,
+    });
+
+    const responsePayload = {
+      status: "success",
+      message: "Tautan / token reset kata sandi berhasil dibuat (berlaku 30 menit).",
+      expires_at: expiresAt,
+    };
+
+    if (process.env.NODE_ENV !== "production") {
+      responsePayload.reset_token = token;
+    }
+
+    return res.status(200).json(responsePayload);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// 7. Reset Password (Verifikasi Token Sekali Pakai & Perbarui Sandi)
+exports.resetPassword = async (req, res, next) => {
+  const t = await sequelize.transaction();
+  try {
+    const token = String(req.body.token || "").trim();
+    const newPassword = String(req.body.new_password || "");
+
+    const resetRecord = await PasswordResetToken.findOne({
+      where: {
+        token,
+        used_at: null,
+        expires_at: { [Op.gt]: new Date() },
+      },
+      transaction: t,
+    });
+
+    if (!resetRecord) {
+      await t.rollback();
+      return res.status(400).json({
+        status: "error",
+        message: "Token reset kata sandi tidak valid atau sudah kedaluwarsa.",
+      });
+    }
+
+    const user = await User.findByPk(resetRecord.user_id, { transaction: t });
+    if (!user) {
+      await t.rollback();
+      return res.status(404).json({ message: "Akun pengguna tidak ditemukan." });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await user.update({ password: hashedPassword }, { transaction: t });
+    await resetRecord.update({ used_at: new Date() }, { transaction: t });
+
+    await t.commit();
+
+    return res.status(200).json({
+      status: "success",
+      message: "Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda.",
+    });
+  } catch (error) {
+    await t.rollback();
     next(error);
   }
 };

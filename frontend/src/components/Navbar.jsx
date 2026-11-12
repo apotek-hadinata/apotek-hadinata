@@ -12,7 +12,6 @@ import {
   MessageSquare,
   Bell,
   LayoutDashboard,
-  Calculator,
   CheckCheck,
   Trash2,
   X,
@@ -467,18 +466,6 @@ export const Navbar = ({
                           <span className="nav-btn-label">Pesanan</span>
                         </button>
                         <div className="nav-tooltip">Validasi Pesanan</div>
-                      </div>
-
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "admin_pos" ? "active" : ""}`}
-                          onClick={() => onSelectTab("admin_pos")}
-                          aria-label="Kasir POS"
-                        >
-                          <Calculator size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Kasir POS</span>
-                        </button>
-                        <div className="nav-tooltip">Kasir POS Gerai</div>
                       </div>
 
                       <div className="nav-item-wrapper">

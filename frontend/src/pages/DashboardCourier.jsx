@@ -56,6 +56,8 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
   const { user } = useAuth();
   // 3 tabs matching PRD Modul 5: 'jobs' | 'active' | 'history'
   const [activeTab, setActiveTab] = useState("jobs");
+  const [courierStatus, setCourierStatus] = useState(user?.courier_status || "available");
+  const [waves, setWaves] = useState([]);
   const [availableJobs, setAvailableJobs] = useState([]);
   const [myShipments, setMyShipments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -85,8 +87,12 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
         api.getMyShipments(),
       ]);
 
-      if (jobsRes.status === "fulfilled" && jobsRes.value?.data) {
-        setAvailableJobs(jobsRes.value.data);
+      if (jobsRes.status === "fulfilled" && jobsRes.value) {
+        if (jobsRes.value.courier_status) {
+          setCourierStatus(jobsRes.value.courier_status);
+        }
+        setWaves(Array.isArray(jobsRes.value.waves) ? jobsRes.value.waves : []);
+        setAvailableJobs(Array.isArray(jobsRes.value.data) ? jobsRes.value.data : []);
       }
       if (shipRes.status === "fulfilled" && shipRes.value?.data) {
         setMyShipments(shipRes.value.data);
@@ -101,6 +107,39 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
   useEffect(() => {
     loadData();
   }, []);
+
+  const handleToggleCourierStatus = async () => {
+    const nextStatus = courierStatus === "available" ? "on_delivery" : "available";
+    const label = nextStatus === "available" ? "Sudah di Apotek" : "Sedang di Jalan";
+    try {
+      setActionLoading(true);
+      await api.updateCourierStatus(nextStatus);
+      setCourierStatus(nextStatus);
+      setMessage(`Status kehadiran diperbarui menjadi: ${label}`);
+      await loadData();
+      setTimeout(() => setMessage(""), 3500);
+    } catch (err) {
+      alert(err.message || "Gagal memperbarui status kehadiran kurir");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleClaimWave = async (batchId) => {
+    if (!window.confirm("Ambil seluruh paket pada gelombang pengantaran ini dan mulai keberangkatan?")) return;
+    try {
+      setActionLoading(true);
+      const res = await api.claimDeliveryWave(batchId);
+      setMessage(res?.message || "Seluruh paket gelombang berhasil diambil! Status kurir menjadi Sedang di Jalan.");
+      await loadData();
+      switchTab("active");
+      setTimeout(() => setMessage(""), 4000);
+    } catch (err) {
+      alert(err.message || "Gagal mengambil gelombang pengantaran");
+    } finally {
+      setActionLoading(false);
+    }
+  };
 
   const handlePickup = async (shippingId) => {
     try {
@@ -117,14 +156,36 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
     }
   };
 
-  const handleUpdateStatus = async (shippingId, status) => {
-    const label = status === "delivered" ? "Selesai Diantar (Delivered)" : "Gagal Antar (Failed)";
-    if (!window.confirm(`Konfirmasi ubah status pengantaran menjadi "${label}"?`)) return;
+  const handleUpdateStatus = async (ship, status) => {
+    const isCod = checkIsCod(ship.Order);
+    let failureReason = undefined;
+    if (status === "delivered") {
+      const codNotice =
+        isCod && ship.Order?.payment_status !== "paid"
+          ? `\n\nPENTING (COD): Pastikan Anda telah menerima uang tunai sebesar Rp ${Number(
+              ship.Order?.total_payment || 0
+            ).toLocaleString("id-ID")} sebelum menandai selesai.`
+          : "";
+      if (!window.confirm(`Konfirmasi Pesanan #${ship.order_id} sudah tiba & diserahkan ke pelanggan?${codNotice}`)) {
+        return;
+      }
+    } else {
+      const reasonInput = window.prompt(
+        `Masukkan alasan gagal antar untuk Pesanan #${ship.order_id} (stok akan otomatis direstok FEFO):`,
+        "Pelanggan tidak berada di lokasi"
+      );
+      if (reasonInput === null) return;
+      failureReason = reasonInput.trim() || "Gagal pengantaran";
+    }
 
     try {
       setActionLoading(true);
-      await api.updateShippingStatus(shippingId, status);
-      setMessage(`Status pengiriman berhasil diubah menjadi: ${label}`);
+      await api.updateShippingStatus(ship.id, status, failureReason);
+      setMessage(
+        status === "delivered"
+          ? `Pengantaran #${ship.order_id} selesai!`
+          : `Pengantaran #${ship.order_id} ditandai gagal & stok obat otomatis dikembalikan ke apotek.`
+      );
       await loadData();
       if (status === "delivered" || status === "failed") {
         setActiveTab("history");
@@ -137,9 +198,11 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
     }
   };
 
-  const activeDeliveries = myShipments.filter(
-    (s) => s.shipping_status === "shipping" || s.shipping_status === "in_transit" || s.shipping_status === "assigned"
-  );
+  const activeDeliveries = myShipments
+    .filter(
+      (s) => s.shipping_status === "shipping" || s.shipping_status === "in_transit" || s.shipping_status === "assigned"
+    )
+    .sort((a, b) => (a.route_order || 999) - (b.route_order || 999));
   const historyDeliveries = myShipments.filter(
     (s) => s.shipping_status === "delivered" || s.shipping_status === "failed"
   );
@@ -157,9 +220,20 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
           </p>
         </div>
 
-        <button className="btn btn-secondary btn-sm" onClick={loadData} disabled={loading}>
-          <RefreshCw size={14} /> Segarkan Tugas
-        </button>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            className={`btn btn-sm ${courierStatus === "available" ? "btn-primary" : "btn-secondary"}`}
+            onClick={handleToggleCourierStatus}
+            disabled={actionLoading}
+            title="Ubah status kehadiran kurir antara Sudah di Apotek dan Sedang di Jalan"
+          >
+            <Truck size={14} />
+            {courierStatus === "available" ? "Status: Sudah di Apotek" : "Status: Sedang di Jalan"}
+          </button>
+          <button className="btn btn-secondary btn-sm" onClick={loadData} disabled={loading}>
+            <RefreshCw size={14} /> Segarkan Tugas
+          </button>
+        </div>
       </div>
 
       {message && (
@@ -200,14 +274,51 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
           <p>Memuat data tugas pengantaran...</p>
         </div>
       ) : activeTab === "jobs" ? (
-        /* TAB 1: TUGAS TERSEDIA */
+        /* TAB 1: TUGAS TERSEDIA (GELOMBANG SHIFT 1 / SHIFT 2 & URUTAN RUTE TERDEKAT) */
         <div>
+          {waves.length > 0 && (
+            <div style={{ marginBottom: "20px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))", gap: "12px" }}>
+              {waves.map((wave) => {
+                const waveStatusMap = {
+                  collecting: { label: "Mengumpulkan Pesanan (Timer 30m)", cls: "badge-admin" },
+                  ready: { label: "Siap Diantar Kurir", cls: "badge-user" },
+                  waiting_courier: { label: "Menunggu Kurir Kembali", cls: "badge-danger" },
+                  dispatching: { label: "Sedang Dikirim", cls: "badge-kurir" },
+                };
+                const st = waveStatusMap[wave.status] || { label: wave.status, cls: "badge-kurir" };
+
+                return (
+                  <div key={wave.id} className="card" style={{ borderLeft: "4px solid var(--color-primary)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", gap: "8px", flexWrap: "wrap" }}>
+                      <strong>
+                        Shift {wave.batch_number} ({wave.start_time}–{wave.end_time}) • Gelombang #{wave.wave_number}
+                      </strong>
+                      <span className={`badge ${st.cls}`}>{st.label}</span>
+                    </div>
+                    <div style={{ fontSize: "0.82rem", color: "var(--color-text-muted)", marginBottom: "10px" }}>
+                      Tanggal: {wave.delivery_date} • Paket: <strong>{wave.shippings?.length || 0}/{wave.capacity}</strong>
+                      {wave.dispatch_trigger ? ` • Pemicu: ${wave.dispatch_trigger}` : ""}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={actionLoading || (wave.shippings?.length || 0) === 0}
+                      onClick={() => handleClaimWave(wave.id)}
+                    >
+                      <Truck size={14} /> Ambil Semua Paket Gelombang Ini
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {availableJobs.length === 0 ? (
             <div className="card" style={{ textAlign: "center", padding: "48px 24px" }}>
               <CheckCircle2 size={40} color="var(--color-success)" style={{ margin: "0 auto 12px" }} />
               <h3>Belum Ada Tugas Antar Baru</h3>
               <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem", marginTop: "4px" }}>
-                Pesanan online akan muncul di sini segera setelah disetujui (ACC) oleh Admin Apotek.
+                Pesanan online akan muncul di sini sesuai gelombang Shift 1/2 setelah disetujui (ACC) oleh Admin.
               </p>
             </div>
           ) : (
@@ -219,13 +330,20 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                 const isCod = checkIsCod(ord);
                 const items = ord.items || ord.OrderItems || [];
                 const waUrl = formatWhatsAppUrl(recipientPhone, recipientName, job.order_id);
+                const batch = job.DeliveryBatch || null;
 
                 return (
                   <div key={job.id} className="card">
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-                      <span style={{ fontWeight: 800, fontSize: "1.05rem", color: "var(--color-text-main)" }}>
-                        Pesanan #{job.order_id}
-                      </span>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", gap: "6px", flexWrap: "wrap" }}>
+                      <div>
+                        <span style={{ fontWeight: 800, fontSize: "1.05rem", color: "var(--color-text-main)" }}>
+                          Pesanan #{job.order_id}
+                        </span>
+                        <div style={{ fontSize: "0.75rem", color: "var(--color-primary)", fontWeight: 700 }}>
+                          Rute #{job.route_order || 1}
+                          {batch ? ` • Shift ${batch.batch_number} Gelombang #${batch.wave_number}` : ""}
+                        </div>
+                      </div>
                       <div style={{ display: "flex", gap: "6px" }}>
                         {isCod && ord.payment_status !== "paid" && (
                           <span className="badge badge-admin">
@@ -317,7 +435,15 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                 return (
                   <div key={ship.id} className="card" style={{ borderColor: "var(--color-primary)" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-                      <span style={{ fontWeight: 800, fontSize: "1.05rem" }}>Pesanan #{ship.order_id}</span>
+                      <div>
+                        <span style={{ fontWeight: 800, fontSize: "1.05rem" }}>Pesanan #{ship.order_id}</span>
+                        {ship.route_order && (
+                          <div style={{ fontSize: "0.75rem", color: "var(--color-primary)", fontWeight: 700 }}>
+                            Urutan Antar Terdekat: Rute #{ship.route_order}
+                            {ship.distance ? ` (${ship.distance} KM)` : ""}
+                          </div>
+                        )}
+                      </div>
                       <span className="badge badge-kurir">SEDANG DIANTAR</span>
                     </div>
 
@@ -369,14 +495,14 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                       <button
                         className="btn btn-sm btn-primary"
                         style={{ flex: 1 }}
-                        onClick={() => handleUpdateStatus(ship.id, "delivered")}
+                        onClick={() => handleUpdateStatus(ship, "delivered")}
                         disabled={actionLoading}
                       >
-                        <CheckCircle2 size={15} /> Selesaikan Pengantaran
+                        <CheckCircle2 size={15} /> {isCod && ord.payment_status !== "paid" ? "Terima COD & Selesai" : "Selesaikan Pengantaran"}
                       </button>
                       <button
                         className="btn btn-sm btn-danger"
-                        onClick={() => handleUpdateStatus(ship.id, "failed")}
+                        onClick={() => handleUpdateStatus(ship, "failed")}
                         disabled={actionLoading}
                       >
                         <XCircle size={15} /> Gagal

@@ -45,7 +45,7 @@ exports.uploadMedicineImage = async (req, res, next) => {
 exports.createMedicine = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
-    const { category_id, name, desc, price, SKU_code, status, image } = req.body;
+    const { category_id, name, desc, price, SKU_code, status, image, is_non_prescription } = req.body;
 
     const newMedicine = await Medicine.create(
       {
@@ -55,6 +55,7 @@ exports.createMedicine = async (req, res, next) => {
         price,
         SKU_code,
         status: status || "in stock",
+        is_non_prescription: is_non_prescription !== undefined ? Boolean(is_non_prescription) : true,
         image: image || null,
       },
       { transaction: t }
@@ -82,11 +83,16 @@ exports.createMedicine = async (req, res, next) => {
   }
 };
 
-// Read All Medicines
+// Read All Medicines (hanya obat non-resep aktif untuk publik; admin bisa filter include_all=1)
 exports.getAllMedicines = async (req, res, next) => {
   try {
-    const { search, category_id } = req.query;
+    const { search, category_id, include_all } = req.query;
     const whereClause = {};
+
+    if (!include_all) {
+      whereClause.is_non_prescription = true;
+      whereClause.is_active = true;
+    }
 
     if (search) {
       whereClause.name = { [Op.like]: `%${search}%` };
@@ -104,6 +110,38 @@ exports.getAllMedicines = async (req, res, next) => {
     return res.status(200).json({
       status: "success",
       data: medicines,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Read Expired & Near-Expiry Inventory Batches (Daftar Inventory Kadaluwarsa Admin)
+exports.getExpiredBatches = async (req, res, next) => {
+  try {
+    const daysParam = Math.max(0, parseInt(req.query.within_days || "0", 10) || 0);
+    const cutoff = new Date();
+    cutoff.setHours(0, 0, 0, 0);
+    cutoff.setDate(cutoff.getDate() + daysParam);
+    const cutoffStr = cutoff.toISOString().slice(0, 10);
+
+    const batches = await MedicineBatch.findAll({
+      where: {
+        expiry_date: { [Op.lte]: cutoffStr },
+      },
+      include: [
+        {
+          model: Medicine,
+          include: [{ model: Category }],
+        },
+      ],
+      order: [["expiry_date", "ASC"]],
+    });
+
+    return res.status(200).json({
+      status: "success",
+      total: batches.length,
+      data: batches,
     });
   } catch (error) {
     next(error);
@@ -137,7 +175,7 @@ exports.updateMedicine = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
     const { id } = req.params;
-    const { category_id, name, desc, price, SKU_code, status, image } = req.body;
+    const { category_id, name, desc, price, SKU_code, status, image, is_non_prescription } = req.body;
 
     const medicine = await Medicine.findByPk(id, { transaction: t });
     if (!medicine) {
@@ -153,6 +191,8 @@ exports.updateMedicine = async (req, res, next) => {
         price: price || medicine.price,
         SKU_code: SKU_code || medicine.SKU_code,
         status: status || medicine.status,
+        is_non_prescription:
+          is_non_prescription !== undefined ? Boolean(is_non_prescription) : medicine.is_non_prescription,
         image: image !== undefined ? image : medicine.image,
       },
       { transaction: t }
