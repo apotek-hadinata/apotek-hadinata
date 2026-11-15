@@ -742,14 +742,14 @@ export const Navbar = ({
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    onClick={() => onSelectTab("auth")}
+                    onClick={() => onSelectTab("login")}
                   >
                     Masuk
                   </button>
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => onSelectTab("auth")}
+                    onClick={() => onSelectTab("register")}
                   >
                     <User size={14} /> Daftar
                   </button>

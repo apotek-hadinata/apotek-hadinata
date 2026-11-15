@@ -1,4 +1,5 @@
-require('dotenv').config(); 
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') }); 
 
 module.exports = {
   development: {
@@ -7,7 +8,7 @@ module.exports = {
     database: process.env.DB_NAME,
     host: process.env.DB_HOST,
     port: process.env.DB_PORT,
-    dialect: process.env.DB_DIALECT
+    dialect: process.env.DB_DIALECT || "mysql"
   },
   test: {
     username: process.env.DB_USERNAME,
@@ -15,7 +16,7 @@ module.exports = {
     database: process.env.DB_NAME,
     host: process.env.DB_HOST,
     port: process.env.DB_PORT,
-    dialect: process.env.DB_DIALECT
+    dialect: process.env.DB_DIALECT || "mysql"
   },
   production: {
     username: process.env.DB_USERNAME,
@@ -23,6 +24,6 @@ module.exports = {
     database: process.env.DB_NAME,
     host: process.env.DB_HOST,
     port: process.env.DB_PORT,
-    dialect: process.env.DB_DIALECT
+    dialect: process.env.DB_DIALECT || "mysql"
   }
 };

@@ -32,7 +32,7 @@ module.exports = {
         phone: "081278785387",
         password: hashedPassword,
         role: "admin",
-        address: "Gerai Utama Apotek Hadinata, Jl. Kaliurang Km 5.5, Yogyakarta",
+        address: "Gerai Utama Apotek Hadinata, Jl. Jenderal Sudirman No. 12, Sampit, Kotawaringin Timur",
       },
       {
         name: "Budi Santoso",
@@ -40,7 +40,7 @@ module.exports = {
         phone: "081328901122",
         password: hashedPassword,
         role: "user",
-        address: "Jl. Mawar No. 45, Pogung Kidul, Sleman, DI Yogyakarta",
+        address: "Jl. Ahmad Yani No. 42, Mentawa Baru Hilir, Sampit, Kotawaringin Timur",
       },
       {
         name: "Rizky Pratama",
@@ -48,7 +48,7 @@ module.exports = {
         phone: "085729443310",
         password: hashedPassword,
         role: "kurir",
-        address: "Pool Logistik Internal Apotek Hadinata, Yogyakarta",
+        address: "Pool Logistik Internal Apotek Hadinata, Jl. Jenderal Sudirman, Sampit",
       },
     ];
 
@@ -360,7 +360,7 @@ module.exports = {
       },
       {
         setting_key: "store_address",
-        setting_value: "Gerai Utama Apotek Hadinata, Jl. Kaliurang Km 5.5, Yogyakarta",
+        setting_value: "Gerai Utama Apotek Hadinata, Jl. Jenderal Sudirman No. 12, Sampit, Kotawaringin Timur",
         description: "Alamat gerai fisik farmasi pusat",
       },
     ];
@@ -383,9 +383,9 @@ module.exports = {
           label: "Rumah",
           recipient_name: "Budi Santoso",
           recipient_phone: "081328901122",
-          address: "Jl. Mawar No. 45, Pogung Kidul, RT 03/RW 49, Sleman, DI Yogyakarta 55284 (Pagar hitam)",
-          latitude: -7.7569,
-          longitude: 110.3831,
+          address: "Jl. Ahmad Yani No. 42, Mentawa Baru Hilir, Sampit, Kotawaringin Timur 74322 (Pagar hitam)",
+          latitude: -2.5358,
+          longitude: 112.9560,
           is_default: true,
         },
         {
@@ -393,9 +393,9 @@ module.exports = {
           label: "Kantor",
           recipient_name: "Budi Santoso",
           recipient_phone: "081328901122",
-          address: "Gedung Grha Sabha Pramana Lt. 2, Bulaksumur, Sleman, DI Yogyakarta 55281",
-          latitude: -7.7702,
-          longitude: 110.3778,
+          address: "Jl. Tjilik Riwut Km. 3, Sawahan, Mentawa Baru Ketapang, Sampit 74325",
+          latitude: -2.5280,
+          longitude: 112.9420,
           is_default: false,
         },
       ];

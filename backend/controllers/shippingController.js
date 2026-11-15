@@ -467,6 +467,21 @@ exports.updateShippingStatus = async (req, res, next) => {
       }
     }
 
+    // Jika seluruh tugas pengantaran yang dipegang kurir telah selesai/gagal, pulihkan kesiapan kurir
+    const activeShipmentsCount = await Shipping.count({
+      where: {
+        admin_id: courierId,
+        shipping_status: "shipping",
+      },
+      transaction: t,
+    });
+    if (activeShipmentsCount === 0) {
+      await User.update(
+        { courier_status: "available" },
+        { where: { id: courierId }, transaction: t }
+      );
+    }
+
     await t.commit();
 
     if (shipping.Order?.user_id) {

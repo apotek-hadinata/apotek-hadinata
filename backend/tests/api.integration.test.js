@@ -61,6 +61,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
 
   before(async () => {
     await sequelize.authenticate();
+    await User.update({ courier_status: "available" }, { where: { role: "kurir" } });
     await new Promise((resolve) => {
       server = app.listen(0, "127.0.0.1", () => {
         const { port } = server.address();
@@ -103,6 +104,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
         await Notification.destroy({ where: { user_id: tempUserId } });
         await User.destroy({ where: { id: tempUserId } });
       }
+      await User.update({ courier_status: "available" }, { where: { role: "kurir" } });
     } finally {
       if (server) {
         await new Promise((resolve) => server.close(resolve));
@@ -368,6 +370,14 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
 
     const completedOrd = await Order.findByPk(firstOrderId);
     assert.equal(completedOrd.order_status, "completed");
+
+    // Kurir memastikan/memperbarui status kesiapan kembali ke Apotek ('available')
+    const toggleRes = await apiCall("/shipping/courier-status", {
+      method: "PUT",
+      token: courierToken,
+      body: { courier_status: "available" },
+    });
+    assert.equal(toggleRes.status, 200);
 
     // 4. Uji skenario GAGAL ANTAR ('failed') -> stok wajib kembali dari 8-2=6 menjadi 8!
     const secondCheckout = await apiCall("/checkout/online", {
