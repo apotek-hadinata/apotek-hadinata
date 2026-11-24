@@ -20,9 +20,9 @@ Sistem Digital Terintegrasi Apotek Hadinata untuk manajemen sediaan obat berbasi
 ├── frontend/                 # Web Application Client (React 19, Vite, Custom CSS Marketplace)
 │   ├── src/components/       # Komponen antarmuka (Navbar K24-style, Notifikasi, Navigasi Peran)
 │   ├── src/context/          # State management autentikasi JWT (AuthContext)
-│   ├── src/pages/            # Katalog Pelanggan, Keranjang+GPS, Pesanan, Admin FEFO, Kasir POS, Kurir
+│   ├── src/pages/            # Katalog Pelanggan, Keranjang+GPS, Pesanan, Admin FEFO, Manajemen Inventory, Kurir Shift
 │   ├── src/services/         # Klien HTTP API terpusat
-│   └── src/utils/            # Utilitas cetak Nota Invoice A5 & Struk Thermal POS 80mm
+│   └── src/utils/            # Utilitas cetak Nota Invoice A5, ringkasan rute pengantaran & ekspor log audit
 ├── PRD_APOTEK_HADINATA.md    # Product Requirement Document (Spesifikasi Lengkap)
 └── README.md                 # Panduan utama proyek
 ```
@@ -41,11 +41,13 @@ Sistem Digital Terintegrasi Apotek Hadinata untuk manajemen sediaan obat berbasi
 3. **Pembayaran Midtrans Snap, COD & Verifikasi Lokal Tanpa `ngrok`:**
    - Mendukung pembayaran digital (Midtrans Snap QRIS / Virtual Account) maupun Bayar di Tempat (*Cash on Delivery*).
    - Dilengkapi endpoint `POST /api/orders/:id/verify-payment` (*Cek Status Bayar* & *Simulasi Lunas Sandbox*) sehingga pengujian di `localhost` berjalan penuh tanpa tunnel eksternal.
-4. **Kasir Gerai Offline (*Point of Sale*) & Cetak Nota:**
-   - Antarmuka kasir cepat untuk transaksi *walk-in*, kalkulasi kembalian tunai otomatis, pemotongan kloter FEFO langsung, serta cetak **Struk Thermal 80mm** & **Faktur Pembelian**.
-5. **Logistik Kurir Internal & Konsultasi Live Chat Apoteker:**
-   - Portal khusus Kurir untuk *pickup* antrean paket siap antar, navigasi peta Google Maps berdasarkan titik GPS pelanggan, konfirmasi *delivered*, serta pengembalian stok FEFO otomatis bila pengantaran gagal (*failed*).
-   - Ruang konsultasi dua arah antara pelanggan dan Apoteker Jaga untuk tanya jawab dosis dan keluhan.
+4. **Pengiriman Gelombang Kurir Internal (Shift 1 & Shift 2 Sampit):**
+   - Penjadwalan pengantaran internal apotek: Shift 1 (07:00–11:00 WIB) dan Shift 2 (13:00–16:00 WIB) dengan kuota maksimal 15 pesanan per gelombang dan timer pelepasan 30 menit.
+   - Portal khusus Kurir untuk *pickup* antrean paket siap antar berdasarkan urutan rute terdekat, navigasi Google Maps, pelunasan COD/Midtrans, serta pengembalian stok FEFO otomatis bila pengantaran gagal (*failed*).
+5. **Halaman Khusus & Akses Mandiri (Multi-Portal):**
+   - Halaman Login (`/login`) & Register (`/register`) terpisah rapi dengan tombol akses demo instan.
+   - Portal Admin (`/admin`) dan Portal Kurir (`/kurir`) dengan navigasi dan tata letak khusus tanpa tercampur menu belanja pelanggan.
+   - Ruang konsultasi dua arah (Live Chat) antara pelanggan dan Apoteker Jaga untuk tanya jawab obat non-resep.
 
 ---
 
@@ -89,6 +91,6 @@ Buka browser dan akses `http://localhost:5173`.
 
 | Peran Sistem | Email Login | Password | Hak Akses Utama |
 | :--- | :--- | :--- | :--- |
-| **Admin / Apoteker** | `admin@apotekhadinata.com` | `password123` | Dashboard omzet, master obat & batch FEFO, upload foto, Kasir POS, ACC pesanan, balas chat, export CSV |
+| **Admin / Apoteker** | `admin@apotekhadinata.com` | `password123` | Dashboard omzet online, master obat & batch FEFO, upload foto, ACC pesanan masuk shift, balas chat, export CSV |
 | **Pelanggan** | `budi@gmail.com` | `password123` | Belanja katalog obat, keranjang + GPS checkout, bayar Midtrans / COD, cetak nota, chat apoteker |
 | **Kurir Internal** | `kurir@apotekhadinata.com` | `password123` | Ambil tugas pengantaran (*pickup*), buka rute GPS Maps, update status *delivered* / *failed* |

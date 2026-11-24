@@ -55,10 +55,20 @@ module.exports = {
     let adminUser = null;
     let budiUser = null;
     for (const u of demoUsers) {
-      const [userRecord] = await User.findOrCreate({
+      const [userRecord, created] = await User.findOrCreate({
         where: { email: u.email },
         defaults: u,
       });
+      if (!created) {
+        // Jika user sudah ada, pastikan password direset kembali ke password123
+        await userRecord.update({
+          password: hashedPassword,
+          name: u.name,
+          phone: u.phone,
+          role: u.role,
+          address: u.address,
+        });
+      }
       if (u.role === "admin") adminUser = userRecord;
       if (u.email === "budi@gmail.com") budiUser = userRecord;
     }

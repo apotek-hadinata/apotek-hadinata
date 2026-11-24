@@ -50,8 +50,9 @@ exports.register = async (req, res, next) => {
 exports.login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
+    const normalizedEmail = String(email || "").trim().toLowerCase();
 
-    const user = await User.findOne({ where: { email } });
+    const user = await User.findOne({ where: { email: normalizedEmail } });
     if (!user) {
       return res.status(401).json({ message: "Email atau password salah" });
     }
@@ -63,7 +64,7 @@ exports.login = async (req, res, next) => {
 
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role },
-      process.env.JWT_SECRET,
+      process.env.JWT_SECRET || "apotek_hadinata_capstone_secret_key_2026",
       { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
     );
 

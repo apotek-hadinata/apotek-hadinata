@@ -15,8 +15,8 @@ Dokumentasi ini mencakup seluruh spesifikasi teknis endpoint API, struktur reque
 Sistem memiliki tiga level hak akses:
 1.  **Public:** Dapat diakses tanpa token.
 2.  **User:** Pelanggan/pembeli umum. Memerlukan autentikasi.
-3.  **Admin:** Pengelola apotek & kasir POS. Memiliki hak penuh untuk mengelola master data obat, stok, kategori, dan pesanan offline.
-4.  **Kurir:** Petugas logistik pengiriman obat. Memiliki akses khusus untuk mengambil pekerjaan pengiriman (*shipping jobs*) dan memperbarui status antar.
+3.  **Admin:** Pengelola apotek digital. Memiliki hak penuh untuk mengelola master data obat, stok online FEFO, kategori, persetujuan (ACC) pesanan, gelombang shift, dan akun kurir.
+4.  **Kurir:** Petugas logistik pengiriman obat internal. Memiliki akses untuk mengatur kesiapan (Sudah di Apotek), mengambil tugas pengantaran gelombang Shift 1/2 Sampit, rute terdekat, dan konfirmasi pelunasan COD.
 
 ---
 
@@ -25,7 +25,7 @@ Sistem memiliki tiga level hak akses:
 2. [Manajemen Kategori Obat (`/api/categories`)](#2-manajemen-kategori-obat-apicategories)
 3. [Manajemen Obat & Batch Stok (`/api/medicines`)](#3-manajemen-obat--batch-stok-apimedicines)
 4. [Keranjang Belanja (`/api/cart`)](#4-keranjang-belanja-apicart)
-5. [Transaksi & POS Kasir (`/api/checkout` & `/api/orders`)](#5-transaksi--pos-kasir-apicheckout--apiorders)
+5. [Pemesanan, Checkout & Pembayaran (`/api/checkout` & `/api/orders`)](#5-pemesanan-checkout--pembayaran-apicheckout--apiorders)
 6. [Webhook Midtrans (`/api/webhooks/midtrans`)](#6-webhook-midtrans-apiwebhooksmidtrans)
 7. [Logistik Pengiriman (`/api/shipping`)](#7-logistik-pengiriman-apishipping)
 8. [Layanan Chat CS (`/api/chats`)](#8-layanan-chat-cs-apichats)
@@ -632,9 +632,9 @@ Jika obat sudah ada di keranjang, kuantitas akan otomatis dijumlahkan (*update a
 
 ---
 
-## 5. Transaksi & POS Kasir (`/api/checkout` & `/api/orders`)
+## 5. Pemesanan, Checkout & Pembayaran (`/api/checkout` & `/api/orders`)
 
-Sistem mendukung transaksi **Online** (menggunakan Midtrans Payment Gateway + Pengiriman Kurir) dan transaksi **Offline** (dicatat oleh Admin/Kasir di toko secara cash). Pengurangan stok otomatis menggunakan algoritma **FEFO** (First Expired First Out).
+Sistem mendukung transaksi **Online** dengan dua pilihan metode pembayaran: Non-Tunai Midtrans (batas waktu 30 menit) dan COD (Bayar di Tempat area Sampit), serta pengantaran kurir internal terjadwal Shift 1 & 2. Pengurangan stok otomatis menggunakan algoritma **FEFO** (First Expired First Out) pada kloter online.
 
 ### Transaksi Checkout Online
 Dipakai oleh pelanggan (Mobile App/Web) untuk membeli obat secara online.

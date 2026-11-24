@@ -1,167 +1,93 @@
-# 📋 Product Requirement Document (PRD): Sistem Apotek Hadinata Digital
+# Product Requirement Document (PRD) — Apotek Hadinata Web App (Update 2026)
 
-* **Project Name:** Pengembangan Sistem Apotek Digital Terintegrasi pada Apotek Hadinata
-* **Tech Stack Backend:** Node.js (Express v5), MySQL (Sequelize ORM), JWT Auth, Midtrans Snap SDK
-* **Target Frontend Architecture:** Single Page Application (React / Next.js / Vite SPA) dengan Tailwind CSS / Vanilla CSS, REST API Client, State Management, Role-Based Access Control.
-* **Document Version:** 1.0.0
-* **Date:** Oktober 2026
+Dokumen ini menjadi acuan sinkronisasi penuh antara **Frontend (React + Vite)**, **Backend API (Express + Sequelize/MySQL)**, dan rancangan sistem (**ERD 20 Tabel**, **Use Case Diagram**, **Activity Diagram**, serta **Wireframe**).
 
 ---
 
-## 1. Executive Summary & Goals
+## 1. Visi & Tujuan Produk
+Aplikasi **Apotek Hadinata Digital** memfasilitasi pemesanan **obat non-resep** secara online untuk area **Sampit, Kalimantan Tengah**, lengkap dengan manajemen stok kloter **FEFO (First-Expired, First-Out)**, pengawasan **Inventory Kadaluwarsa**, pembayaran non-tunai **Midtrans (batas 30 menit)** maupun **COD (bayar di tempat via Kurir)**, konsultasi **Live Chat Apoteker**, serta penjadwalan pengantaran **Kurir Internal berbasis Shift 1 & Shift 2 per gelombang rute terdekat (`route_order`)**.
 
-Aplikasi ini bertujuan untuk mendigitalkan proses bisnis Apotek Hadinata yang sebelumnya sepenuhnya manual/offline. Sistem ini memfasilitasi tiga aktor utama:
-1. **Pelanggan (User):** Menjelajahi katalog obat non-resep, melihat kepastian stok online, mengelola keranjang, melakukan checkout (Midtrans / COD), berkonsultasi via live chat CS, dan memantau status pesanan.
-2. **Admin (Owner / Apoteker / Kasir):** Mengelola master data obat & kategori, mengontrol stok kloter batch dengan algoritma **FEFO (*First Expire First Out*)**, menjalankan kasir POS transaksi offline langsung, memproses pesanan online, dan melayani chat konsultasi.
-3. **Kurir Internal:** Mengambil tugas pengiriman (*pickup job*), mengantar obat ke alamat pelanggan, dan memperbarui status pengantaran (*in_transit*, *delivered*, *failed*).
-
----
-
-## 2. User Roles & Permission Matrix
-
-| Modul / Fitur | Public / Guest | Pelanggan (`user`) | Admin (`admin`) | Kurir (`kurir`) |
-| :--- | :---: | :---: | :---: | :---: |
-| Katalog & Pencarian Obat | ✅ | ✅ | ✅ | ❌ |
-| Registrasi & Login | ✅ | ✅ | ✅ | ✅ |
-| Keranjang Belanja | ❌ | ✅ | ❌ | ❌ |
-| Checkout Pemesanan Online | ❌ | ✅ | ❌ | ❌ |
-| Riwayat Pesanan Saya | ❌ | ✅ | ❌ | ❌ |
-| Live Chat CS / Konsultasi | ❌ | ✅ (Chat ke CS) | ✅ (Balas Pelanggan) | ❌ |
-| Manajemen Obat & Kategori | ❌ | ❌ | ✅ | ❌ |
-| Manajemen Batch Stok Online (FEFO) | ❌ | ❌ | ✅ | ❌ |
-| Manajemen & ACC Pesanan Online | ❌ | ❌ | ✅ | ❌ |
-| Pool Tugas Pengiriman (*Jobs*) | ❌ | ❌ | ❌ | ✅ |
-| Update Status Pengiriman | ❌ | ❌ | ❌ | ✅ |
-| Notifikasi Sistem | ❌ | ✅ | ✅ | ✅ |
+> **Batasan Ruang Lingkup:**
+> * Sistem kasir POS offline (`iPos 4.0`) berjalan terpisah di gerai fisik dan **tidak** disediakan modul kasir POS di aplikasi web.
+> * Aplikasi web hanya menjual **obat non-resep** (`is_non_prescription = true`).
+> * Tidak tersedia fitur **retur barang**; pesanan yang sudah dibayar lunas (Midtrans) atau telah di-ACC Admin **tidak dapat dibatalkan sepihak**.
 
 ---
 
-## 3. Rencana Pengembangan Bertahap (Sprint Roadmap)
-
-* **Sprint 1: Foundation, Auth & Layout Shell**
-* **Sprint 2: Master Data Obat & Manajemen Batch FEFO Online (Admin)**
-* **Sprint 3: Katalog, Filter, & Keranjang Belanja (Pelanggan)**
-* **Sprint 4: Checkout Pemesanan Online & Manajemen ACC Pesanan (Admin & Pelanggan)**
-* **Sprint 5: Logistik Pengiriman & Portal Kurir**
-* **Sprint 6: Live Chat CS & Notifikasi Sistem**
+## 2. Profil Pengguna & Akses (RBAC 3 Role)
+1. **Pelanggan (`user`):** Mengakses katalog obat non-resep, mendaftar & mengelola profil/buku alamat, fitur Lupa & Reset Password, belanja via keranjang FEFO, checkout Midtrans/COD, memantau status & melacak pengantaran, membatalkan pesanan sebelum lunas/ACC, dan Live Chat dengan Apoteker.
+2. **Admin / Apoteker (`admin`):** Mengelola katalog obat non-resep, kategori, kloter batch FEFO, tab **Inventory Kadaluwarsa**, memvalidasi & ACC pesanan masuk (Midtrans lunas & COD), mengatur tarif ongkir & parameter gelombang Shift 1/2 Sampit, mengelola akun Staf/Kurir, memantau Log Aktivitas & Log Mutasi Stok, serta menjawab Live Chat pelanggan.
+3. **Kurir Internal (`kurir`):** Mengubah status kehadiran (`available` = **Sudah di Apotek** ↔ `on_delivery` = **Sedang di Jalan**), melihat & mengambil gelombang pengantaran atau tugas individu terurut jarak terdekat (`route_order`), memandu rute ke Google Maps / WhatsApp pelanggan, mengonfirmasi pelunasan tunai COD saat `delivered`, atau menandai `failed` (yang otomatis merestok kloter FEFO).
 
 ---
 
-## 4. Rincian Spesifikasi Fitur per Modul
-
-### 📌 Modul 1: Autentikasi, Profil & Layout Shell (Sprint 1)
-* **Tujuan:** Pondasi sistem, penanganan JWT token, proteksi rute halaman (*route guard*), dan navigasi antarmuka berdasarkan role.
-* **Backend Endpoint Terkait:**
-  * `POST /api/auth/register` (Registrasi akun baru)
-  * `POST /api/auth/login` (Login & perolehan JWT)
-  * `GET /api/auth/profile` (Ambil identitas profil)
-  * `PUT /api/auth/profile` (Update nama, nomor HP, alamat)
-* **Kebutuhan Frontend:**
-  * Halaman Login & Register responsif (validasi email & minimal 6 karakter password).
-  * Storage Service: Penyimpanan token JWT di `localStorage` dengan auto header inject pada request API.
-  * Role-based Redirect:
-    * `user` ➔ Halaman Home / Katalog Obat
-    * `admin` ➔ Dashboard Penjualan & Inventory
-    * `kurir` ➔ Antrean Pengiriman (*Job Board*)
-  * Halaman Profil & Edit Alamat / Nomor Telepon.
-
----
-
-### 📌 Modul 2: Master Data Obat & Manajemen Batch FEFO (Sprint 2 - Admin)
-* **Tujuan:** Admin dapat mengelola kategori obat, produk obat, dan batch masa kedaluwarsa sesuai logika FEFO backend.
-* **Backend Endpoint Terkait:**
-  * `GET /api/categories`, `POST /api/categories`, `PUT /api/categories/:id`, `DELETE /api/categories/:id`
-  * `GET /api/medicines`, `GET /api/medicines/:id`, `POST /api/medicines`, `PUT /api/medicines/:id`, `DELETE /api/medicines/:id`
-  * `POST /api/medicines/batches` (Tambah batch: nomor kloter, tanggal kedaluwarsa, kuantitas stok)
-  * `PUT /api/medicines/batches/:batchId`, `DELETE /api/medicines/batches/:batchId`
-* **Kebutuhan Frontend:**
-  * **Halaman Kategori Obat:** Tabel kategori dengan modal Tambah/Edit.
-  * **Halaman Master Obat:**
-    * Daftar obat (foto, nama obat, kategori, SKU, harga, status ketersediaan, total stok akumulatif dari seluruh batch).
-    * Modal/Form Tambah & Edit Obat (upload file gambar produk).
-  * **Sub-Halaman / Detail Batch & Kadaluwarsa:**
-    * Menampilkan daftar kloter stok per obat: Nomor Batch, Tanggal Expired, Sisa Stok.
-    * Indikator warna / badge status kadaluwarsa (Merah: < 30 hari / sudah lewat, Kuning: < 90 hari, Hijau: Aman).
-    * Menambah batch baru dan mengedit stok batch.
+## 3. Arsitektur Database & Aturan Inti (20 Tabel ERD)
+Backend Sequelize/MySQL memetakan **20 tabel relasional (`snake_case`)**:
+1. `Users` (`role`: `admin`, `user`, `kurir`; `courier_status`: `available`, `on_delivery`)
+2. `PasswordResetTokens` (tabel ke-20 untuk token pemulihan sandi berbatas waktu & satu kali pakai)
+3. `CustomerAddresses` (buku alamat tersimpan + koordinat lat/lng)
+4. `SystemSettings` (parameter dinamis apotek & gelombang Sampit)
+5. `Categories`
+6. `Medicines` (`is_non_prescription`, `is_active`, harga, SKU)
+7. `MedicineBatches` (`batch_number`, `expiry_date`, `stock`, `reserved_stock`)
+8. `CartItems`
+9. `Orders` (`order_status`: `pending`, `pending_payment`, `paid`, `processing`, `ready_to_ship`, `shipping`, `completed`, `cancelled`, `rejected`, `expired`; `payment_deadline`)
+10. `OrderItems`
+11. `OrderItemBatches` (jejak alokasi batch FEFO per item pesanan)
+12. `Payments` (`payment_method`: `MIDTRANS`, `QRIS`, `COD` — tanpa `CASH`)
+13. `Shippings` (`route_order`, `distance`, `shipping_status`, koordinat tujuan)
+14. `DeliveryBatches` (`batch_number` Shift `1`/`2`, `wave_number`, `start_time`, `end_time`, `wave_started_at`, `capacity` default `15`, `dispatch_trigger`: `timer_30m`/`quota_full`/`shift_close`, `status`: `collecting`/`ready`/`waiting_courier`/`dispatching`/`done`)
+15. `OrderStatusHistories`
+16. `StockLogs` (`stock_in`, `stock_out`, `adjustment`, `reservation`, `release_reservation`)
+17. `ActivityLogs`
+18. `ChatRooms`
+19. `ChatMessages`
+20. `Notifications`
 
 ---
 
-### 📌 Modul 3: Katalog, Pencarian & Keranjang Belanja (Sprint 3 - Pelanggan)
-* **Tujuan:** Pengalaman belanja pengguna yang intuitif untuk mencari dan mengumpulkan obat non-resep ke keranjang.
-* **Backend Endpoint Terkait:**
-  * `GET /api/medicines?search=&category_id=`
-  * `GET /api/medicines/:id`
-  * `POST /api/cart` (Tambah obat ke keranjang)
-  * `GET /api/cart` (Ambil isi keranjang aktif)
-  * `PUT /api/cart/:id` (Ubah kuantitas beli)
-  * `DELETE /api/cart/:id` (Hapus item dari keranjang)
-  * `DELETE /api/cart` (Kosongkan keranjang)
-* **Kebutuhan Frontend:**
-  * **Halaman Katalog:** Grid obat dengan thumbnail, nama, kategori, harga, dan badge stok realtime.
-  * **Filter & Search Bar:** Filter kategori instan, pencarian nama obat secara langsung (*debounced input*).
-  * **Modal / Drawer Detail Obat:** Deskripsi khasiat, aturan pakai, dan tombol "Tambah ke Keranjang".
-  * **Halaman / Drawer Keranjang:**
-    * Counter kuantitas (+/-) dengan validasi otomatis terhadap sisa stok obat di backend.
-    * Perhitungan subtotal harga produk otomatis.
-    * Tombol navigasi menuju Checkout.
+## 4. Rincian Modul & Endpoint Aplikasi
 
----
+### Modul 1: Autentikasi, Profil, & Lupa/Reset Password
+* `POST /api/auth/register` — Registrasi publik dikunci ke `role: 'user'`.
+* `POST /api/auth/login` — Login berbasis JWT, mengembalikan profil + `courier_status`.
+* `POST /api/auth/forgot-password` — Membuat token reset pada tabel `PasswordResetTokens` (berlaku 30 menit).
+* `POST /api/auth/reset-password` — Validasi token + update sandi bcrypt + tandai token `used_at`.
+* `GET/PUT /api/auth/profile`, `PUT /api/auth/password`, `/api/addresses/*`.
 
-### 📌 Modul 4: Checkout Pemesanan Online & Manajemen Pesanan (Sprint 4)
-* **Tujuan:** Eksekusi transaksi pemesanan online pelanggan (dengan metode COD / Transfer Midtrans) yang memicu pemotongan stok berdasar algoritma FEFO di backend, serta pengelolaan persetujuan (approval/ACC) pesanan oleh Admin.
-* **Backend Endpoint Terkait:**
-  * `POST /api/checkout/online` (Items, ongkir, alamat, koordinat lat/long ➔ Response Midtrans Snap `redirect_url` / Order dibuat)
-  * `GET /api/orders/my-history` (Riwayat pesanan pelanggan)
-  * `GET /api/orders` (Semua pesanan untuk admin)
-  * `GET /api/orders/:id` (Detail nota pesanan)
-  * `PUT /api/orders/:id/status` (Admin mengubah status pesanan: `processing`, `completed`, `cancelled`)
-* **Kebutuhan Frontend:**
-  * **A. Alur Checkout Online (Pelanggan):**
-    * Konfirmasi alamat kirim & input rincian catatan pengantaran.
-    * Pemilihan metode pembayaran (COD / Transfer Payment Gateway Midtrans).
-    * Ringkasan biaya obat + ongkir pengantaran kurir internal.
-    * Halaman Berhasil / Status Pembayaran (`pending`, `paid`).
-  * **B. Manajemen & Persetujuan Pesanan (Admin):**
-    * Dashboard antrean pesanan online masuk (tab status: `pending`, `processing`, `completed`, `cancelled`).
-    * Tombol aksi Admin: "Persetujuan / ACC Pesanan", "Siapkan untuk Dikirim", atau "Batalkan Pesanan".
-    * Detail nota pesanan (data pelanggan, alamat antar, rincian obat, dan status bayar).
+### Modul 2: Master Data Obat Non-Resep, FEFO, & Inventory Kadaluwarsa
+* `GET /api/medicines` — Publik menampilkan obat non-resep aktif & stok valid (`expiry_date >= hari ini`). Admin dapat memakai `?include_all=true`.
+* `GET /api/medicines/expired-batches` — Khusus Admin: menampilkan daftar batch kadaluwarsa (`expiry_date < hari ini`) atau mendekati kadaluwarsa (`?within_days=N`) pada tab **Inventory Kadaluwarsa**.
+* `POST/PUT/DELETE /api/medicines/batches/*` & `GET /api/medicines/stock-logs`.
 
----
+### Modul 3: Checkout Online, Reservasi Midtrans 30 Menit, & Aturan Pembatalan
+* `POST /api/checkout/online`:
+  * **Metode `MIDTRANS` (atau `QRIS`):** Membuat pesanan (`order_status: "pending_payment"`), memindahkan stok FEFO ke `reserved_stock` dengan `payment_deadline = +30 menit`. Jika melewati 30 menit belum dibayar, penjadwal otomatis (dan pengecekan lazy saat query) mengubah status menjadi `expired` dan mengembalikan `reserved_stock` ke batch asal. Setelah dibayar (via `/verify-payment` atau webhook Midtrans), status menjadi `paid` dan masuk antrean ACC Admin.
+  * **Metode `COD`:** Langsung memotong stok fisik FEFO, `payment_deadline = null`, status `pending` (menunggu ACC Admin), dan pelunasan tunai ditandai oleh Kurir saat `delivered`.
+  * **Peringatan Checkout:** API & UI menampilkan peringatan bahwa pesanan yang sudah lunas tidak dapat dibatalkan sepihak dan tidak tersedia fitur retur.
+* `POST /api/orders/:id/cancel` — Menolak pembatalan sepihak oleh pelanggan apabila `payment_status === 'paid'` atau `order_status` sudah `processing` ke atas.
 
-### 📌 Modul 5: Logistik Pengiriman & Portal Kurir (Sprint 5)
-* **Tujuan:** Memfasilitasi kurir internal apotek dalam mengambil tugas pengiriman dan mengabari status antar kepada pembeli.
-* **Backend Endpoint Terkait:**
-  * `GET /api/shipping/jobs` (Melihat pesanan yang siap diantar: status shipping `pending` & order `processing`)
-  * `GET /api/shipping/my-shipments` (Daftar kiriman aktif & riwayat kurir)
-  * `PUT /api/shipping/:id/pickup` (Kurir mengambil pekerjaan antar)
-  * `PUT /api/shipping/:id/status` (Update status: `in_transit`, `delivered`, `failed`)
-* **Kebutuhan Frontend:**
-  * **Dashboard Kurir (Mobile-friendly layout):**
-    * Tab "Tugas Tersedia": Kartu alamat penerima, nama pelanggan, kontak telepon (link langsung ke WhatsApp / telp), dan tombol "Ambil Tugas".
-    * Tab "Sedang Diantar": Tombol "Buka di Google Maps" (navigasi koordinat), tombol "Selesaikan Pengantaran (Delivered)", atau "Pengantaran Gagal (Failed)".
-    * Tab "Riwayat Antar": Rekap seluruh paket yang telah sukses dikirim.
+### Modul 4: ACC Admin & Penjadwalan Gelombang Shift 1 / Shift 2 (Area Sampit)
+* `PUT /api/orders/:id/status`: Saat Admin ACC (`order_status: 'processing'`), backend memanggil `assignOrderToDeliveryWave`:
+  * Jam operasional Sampit: **Shift 1 (`07:00–11:00`)** & **Shift 2 (`13:00–16:00`)**.
+  * Pesanan pada jam istirahat (`11:00–13:00`) dijadwalkan ke Shift 2 hari yang sama; pesanan setelah `16:00` dijadwalkan ke Shift 1 hari berikutnya.
+  * Gelombang terbuka selama **30 menit** (`delivery_wave_wait_minutes`) atau hingga mencapai **kuota maksimal 15 pesanan** (`delivery_batch_max_quota`), atau saat jam shift berakhir (`shift_close`).
+  * Jika tidak ada kurir berstatus `available` (**Sudah di Apotek**), status gelombang menjadi `waiting_courier` (**Menunggu Kurir Kembali**).
+  * Setiap penambahan/perubahan pesanan dalam gelombang menghitung ulang `route_order` berdasarkan jarak Haversine terdekat dari apotek (`-2.5332, 112.9561`).
 
----
+### Modul 5: Portal Kurir Internal & Pengantaran Rute Terdekat
+* `PUT /api/shipping/courier-status` — Toggle status kurir (`available` = Sudah di Apotek ↔ `on_delivery` = Sedang di Jalan).
+* `GET /api/shipping/jobs` — Mengembalikan `courier_status`, ringkasan `waves`, dan daftar `Shipping` siap antar terurut `route_order ASC`.
+* `PUT /api/shipping/waves/:batchId/claim` — Kurir mengklaim seluruh paket pada gelombang siap antar sekaligus dan mengubah status kurir ke `on_delivery`.
+* `PUT /api/shipping/:id/pickup` — Klaim per paket pengantaran.
+* `PUT /api/shipping/:id/status` — `delivered` (menutup pesanan ke `completed` + melunaskan COD; gelombang ditandai `done` jika seluruh paket selesai) atau `failed` (otomatis memanggil `fefoRestock` untuk memulihkan stok ke batch asal).
 
-### 📌 Modul 6: Layanan Live Chat CS & Notifikasi Realtime (Sprint 6)
-* **Tujuan:** Saluran komunikasi langsung antara pelanggan dan apoteker untuk konsultasi obat non-resep serta pusat informasi status pesanan.
-* **Backend Endpoint Terkait:**
-  * `POST /api/chats/message` (Kirim pesan)
-  * `GET /api/chats/history` (Riwayat chat pelanggan)
-  * `GET /api/chats/admin/rooms` (Daftar room chat pelanggan untuk admin)
-  * `GET /api/chats/admin/history/:roomId` (Admin membuka room chat spesifik)
-  * `GET /api/notifications` (Daftar notifikasi akun)
-  * `PUT /api/notifications/:id/read` & `PUT /api/notifications/read-all`
-* **Kebutuhan Frontend:**
-  * **Widget / Halaman Chat Pelanggan:** Bubble chat interaktif, auto-scroll ke pesan terbaru, indikator pengirim (*Pelanggan vs CS*).
-  * **Chat Console Admin:** Panel daftar percakapan aktif di sebelah kiri dan jendela chat aktif di sebelah kanan.
-  * **Dropdown / Lonceng Notifikasi:** Badge merah angka belum dibaca, list notifikasi (misal: "Pesanan #123 sedang diantar oleh kurir"), dan tombol "Tandai Semua Telah Dibaca".
+### Modul 6: Live Chat, Notifikasi, Pengaturan Sampit, & Audit Logs
+* `/api/chats/*`, `/api/notifications/*`, `/api/settings/*`, `/api/users/*`, `/api/activity-logs`.
 
 ---
 
 ## 5. Non-Functional Requirements (NFR)
-
-1. **Responsiveness:** Tampilan harus optimal pada layar Smartphone (360px+) untuk Pelanggan & Kurir, serta nyaman di Tablet/Desktop untuk Admin & Kasir POS.
-2. **Error Handling & Feedback:** Notifikasi toast / popup interaktif untuk setiap respon sukses/gagal dari backend.
-3. **Data Integrity & FEFO Compliance:** Tidak memperbolehkan kuantitas melebihi stok total obat yang valid.
-4. **Security:** Token JWT disimpan dengan aman; rute terproteksi menolak akses pengguna tanpa otorisasi role yang sesuai.
+1. **Responsiveness:** Tampilan optimal di Smartphone (360px+) untuk Pelanggan & Kurir, serta Desktop/Tablet untuk Admin/Apoteker.
+2. **Transaksional & FEFO Compliance:** Seluruh checkout, pembatalan, auto-expire 30 menit, dan restock gagal antar berjalan di dalam transaksi database (`sequelize.transaction`) dengan penguncian baris (`LOCK.UPDATE`).
+3. **Security:** Token JWT RBAC (`admin`, `user`, `kurir`), password di-hash `bcrypt`, dan webhook Midtrans divalidasi SHA-512.

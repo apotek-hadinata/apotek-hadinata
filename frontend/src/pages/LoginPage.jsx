@@ -49,7 +49,12 @@ export const LoginPage = () => {
         navigate("/");
       }
     } catch (err) {
-      setError(err.message || "Email atau kata sandi tidak sesuai.");
+      const msg = err.message || "";
+      if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
+        setError("Gagal terhubung ke server backend! Pastikan server backend sudah dinyalakan di port 3000 (jalankan: npm run dev di folder backend).");
+      } else {
+        setError(msg || "Email atau kata sandi tidak sesuai. Pastikan database sudah diisi (jalankan: npm run db:seed di folder backend).");
+      }
     } finally {
       setLoading(false);
     }
@@ -70,7 +75,12 @@ export const LoginPage = () => {
         navigate("/");
       }
     } catch (err) {
-      setError(err.message || "Gagal masuk dengan akun demo.");
+      const msg = err.message || "";
+      if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
+        setError("Gagal terhubung ke server backend! Pastikan server backend sudah dinyalakan di port 3000 (jalankan: npm run dev di folder backend).");
+      } else {
+        setError(msg || "Gagal masuk dengan akun demo. Pastikan database sudah di-seed (jalankan: npm run db:seed di folder backend).");
+      }
     } finally {
       setLoading(false);
     }

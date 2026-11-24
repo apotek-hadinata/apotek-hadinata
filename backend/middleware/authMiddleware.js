@@ -16,8 +16,8 @@ exports.authenticateToken = async (req, res, next) => {
       });
     }
 
-    // Verifikasi token menggunakan JWT_SECRET dari .env
-    jwt.verify(token, process.env.JWT_SECRET, async (err, decoded) => {
+    // Verifikasi token menggunakan JWT_SECRET dari .env (dengan fallback aman)
+    jwt.verify(token, process.env.JWT_SECRET || "apotek_hadinata_capstone_secret_key_2026", async (err, decoded) => {
       if (err) {
         return res.status(403).json({
           status: "error",
