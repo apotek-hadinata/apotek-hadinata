@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
 import {
   MessageSquare,
@@ -15,14 +16,17 @@ import {
 // =========================================================
 export const UserChatPage = ({ onBackToCatalog }) => {
   const { user } = useAuth();
+  const { showToast } = useDialog();
   const [messages, setMessages] = useState([]);
+  const [welcomeBanner, setWelcomeBanner] = useState("");
+  const [isServiceHours, setIsServiceHours] = useState(true);
   const [inputText, setInputText] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const bottomRef = useRef(null);
 
   const quickPrompts = [
-    "Halo Apoteker, saya ingin konsultasi obat demam & flu yang aman.",
+    "Halo Admin Apotek, saya ingin konsultasi obat demam & flu non-resep.",
     "Bagaimana aturan pakai obat sebelum/sesudah makan?",
     "Mohon info status pesanan online saya hari ini.",
     "Apakah stok vitamin daya tahan tubuh masih tersedia?",
@@ -34,6 +38,12 @@ export const UserChatPage = ({ onBackToCatalog }) => {
       const res = await api.getChatHistory();
       if (res?.data && Array.isArray(res.data)) {
         setMessages(res.data);
+      }
+      if (res?.welcome_message) {
+        setWelcomeBanner(res.welcome_message);
+      }
+      if (typeof res?.is_service_hours === "boolean") {
+        setIsServiceHours(res.is_service_hours);
       }
     } catch (err) {
       if (!silent) console.error("Gagal memuat riwayat chat:", err);
@@ -65,7 +75,7 @@ export const UserChatPage = ({ onBackToCatalog }) => {
       await api.sendMessage({ message: text });
       await fetchHistory(true);
     } catch (err) {
-      alert(err.message || "Gagal mengirim pesan konsultasi");
+      showToast(err.message || "Gagal mengirim pesan konsultasi", "error");
     } finally {
       setSending(false);
     }
@@ -82,9 +92,9 @@ export const UserChatPage = ({ onBackToCatalog }) => {
           >
             <ArrowLeft size={14} /> Kembali ke Katalog
           </button>
-          <h1 style={{ fontSize: "1.55rem" }}>Konsultasi Apoteker & Layanan Farmasi</h1>
+          <h1 style={{ fontSize: "1.55rem" }}>Konsultasi Admin &amp; Layanan Obat Non-Resep</h1>
           <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem" }}>
-            Tanyakan dosis, indikasi obat non-resep, atau konfirmasi pesanan langsung ke tim farmasi Apotek Hadinata.
+            Tanyakan dosis, indikasi obat non-resep, atau konfirmasi pesanan langsung ke Admin Apotek Hadinata.
           </p>
         </div>
 
@@ -122,10 +132,14 @@ export const UserChatPage = ({ onBackToCatalog }) => {
               <ShieldCheck size={18} />
             </div>
             <div>
-              <div style={{ fontWeight: 700, fontSize: "0.94rem", color: "#ffffff" }}>Apoteker Jaga — Apotek Hadinata</div>
+              <div style={{ fontWeight: 700, fontSize: "0.94rem", color: "#ffffff" }}>Admin Apotek Hadinata</div>
               <div style={{ fontSize: "0.74rem", color: "#a5b5a8", fontWeight: 600, display: "flex", alignItems: "center", gap: "6px" }}>
-                <span className="status-dot status-dot-active" />
-                <span>Aktif Melayani Konsultasi (07.00 – 22.00 WIB)</span>
+                <span className={`status-dot ${isServiceHours ? "status-dot-active" : "status-dot-warning"}`} />
+                <span>
+                  {isServiceHours
+                    ? "Aktif Melayani Konsultasi (07.00 – 21.00 WIB)"
+                    : "Di Luar Jam Aktif (07.00 – 21.00 WIB) • Pesan Tetap Diterima"}
+                </span>
               </div>
             </div>
           </div>
@@ -157,6 +171,21 @@ export const UserChatPage = ({ onBackToCatalog }) => {
             gap: "12px",
           }}
         >
+          {welcomeBanner && (
+            <div
+              style={{
+                background: isServiceHours ? "#f0fdf4" : "#fffbeb",
+                border: `1px solid ${isServiceHours ? "#bbf7d0" : "#fde68a"}`,
+                color: isServiceHours ? "#166534" : "#92400e",
+                padding: "10px 14px",
+                borderRadius: "var(--radius-md)",
+                fontSize: "0.8rem",
+                lineHeight: 1.45,
+              }}
+            >
+              <strong>Pesan Sambutan Otomatis:</strong> {welcomeBanner}
+            </div>
+          )}
           {loading ? (
             <div style={{ margin: "auto", textAlign: "center", color: "var(--color-text-muted)" }}>
               Memuat ruang konsultasi...
@@ -180,7 +209,7 @@ export const UserChatPage = ({ onBackToCatalog }) => {
                 <MessageSquare size={20} />
               </div>
               <h3 style={{ fontSize: "1.1rem", marginBottom: "6px" }}>
-                Mulai Konsultasi dengan Apoteker Kami
+                Mulai Konsultasi dengan Admin Apotek
               </h3>
               <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)", marginBottom: "16px" }}>
                 Pilih salah satu topik cepat di bawah ini atau ketik pertanyaan Anda secara langsung:
@@ -202,7 +231,7 @@ export const UserChatPage = ({ onBackToCatalog }) => {
           ) : (
             messages.map((msg) => {
               const isMine = msg.sender_id === user?.id || msg.User?.role === "user";
-              const senderLabel = isMine ? "Anda" : `${msg.User?.name || "Apoteker"} (Apoteker CS)`;
+              const senderLabel = isMine ? "Anda" : `${msg.User?.name || "Admin Apotek"} (Admin)`;
               const timeStr = msg.createdAt
                 ? new Date(msg.createdAt).toLocaleTimeString("id-ID", {
                     hour: "2-digit",
@@ -276,10 +305,11 @@ export const UserChatPage = ({ onBackToCatalog }) => {
 };
 
 // =========================================================
-// 2. CHAT CONSOLE APOTEKER / CS (ADMIN)
+// 2. CHAT CONSOLE ADMIN APOTEK (ADMIN)
 // =========================================================
 export const AdminChatConsole = ({ onBack }) => {
   const { user } = useAuth();
+  const { confirm, showToast } = useDialog();
   const [rooms, setRooms] = useState([]);
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -366,7 +396,29 @@ export const AdminChatConsole = ({ onBack }) => {
       await loadRoomMessages(selectedRoom.id, true);
       await loadRooms(true);
     } catch (err) {
-      alert(err.message || "Gagal mengirim balasan ke pelanggan");
+      showToast(err.message || "Gagal mengirim balasan ke pelanggan", "error");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleEndSession = async () => {
+    if (!selectedRoom) return;
+    const ok = await confirm({
+      title: "Akhiri Sesi Konsultasi?",
+      message: `Akhiri sesi konsultasi dengan ${selectedRoom.User?.name || `Pelanggan #${selectedRoom.user_id}`} dan bersihkan seluruh riwayat pesan ini?`,
+      confirmText: "Ya, Akhiri Sesi",
+      variant: "danger",
+    });
+    if (!ok) return;
+    try {
+      setSending(true);
+      await api.endChatSession(selectedRoom.id);
+      setMessages([]);
+      await loadRooms(true);
+      showToast("Sesi konsultasi telah diakhiri.", "success");
+    } catch (err) {
+      showToast(err.message || "Gagal mengakhiri sesi konsultasi", "error");
     } finally {
       setSending(false);
     }
@@ -390,7 +442,7 @@ export const AdminChatConsole = ({ onBack }) => {
           >
             <ArrowLeft size={14} /> Kembali ke Dashboard
           </button>
-          <h1>Konsol Live Chat Apoteker & CS</h1>
+          <h1>Konsol Live Chat Admin Apotek</h1>
           <p style={{ color: "var(--color-text-muted)" }}>
             Jawab pertanyaan konsultasi obat non-resep dan bantu pelanggan secara langsung.
           </p>
@@ -554,7 +606,18 @@ export const AdminChatConsole = ({ onBack }) => {
                   </div>
                 </div>
 
-                <span className="badge badge-user">Room #{selectedRoom.id}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span className="badge badge-user">Room #{selectedRoom.id}</span>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    disabled={sending || messages.length === 0}
+                    onClick={handleEndSession}
+                    title="Akhiri sesi konsultasi & bersihkan isi percakapan"
+                  >
+                    Akhiri Sesi
+                  </button>
+                </div>
               </div>
 
               {/* Messages Thread */}
@@ -596,7 +659,7 @@ export const AdminChatConsole = ({ onBack }) => {
                         }}
                       >
                         <span style={{ fontSize: "0.7rem", color: "var(--color-text-muted)", marginBottom: "3px", padding: "0 4px" }}>
-                          {isAdminSender ? `${msg.User?.name || "Admin"} (Apoteker)` : msg.User?.name || "Pelanggan"} • {timeStr}
+                          {isAdminSender ? `${msg.User?.name || "Admin"} (Admin Apotek)` : msg.User?.name || "Pelanggan"} • {timeStr}
                         </span>
                         <div
                           style={{

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
+import { useDialog } from "../context/DialogContext";
 import { 
   Layers, 
   Plus, 
@@ -19,11 +20,13 @@ import {
 } from "lucide-react";
 
 export const AdminMedicines = ({ onBack }) => {
+  const { confirm, showToast } = useDialog();
   const [activeTab, setActiveTab] = useState("medicines"); // 'medicines' | 'categories' | 'fefo_audit' | 'expired' | 'stock_logs'
   const [medicines, setMedicines] = useState([]);
   const [categories, setCategories] = useState([]);
   const [stockLogs, setStockLogs] = useState([]);
   const [expiredBatches, setExpiredBatches] = useState([]);
+  const [expiredFilterDays, setExpiredFilterDays] = useState(90);
   const [loading, setLoading] = useState(true);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -63,14 +66,15 @@ export const AdminMedicines = ({ onBack }) => {
     setTimeout(() => setNotification({ type: "", message: "" }), 3500);
   };
 
-  const loadAll = async () => {
+  const loadAll = async (daysOverride) => {
+    const expDays = daysOverride !== undefined ? daysOverride : expiredFilterDays;
     try {
       setLoading(true);
       const [medRes, catRes, logRes, expRes] = await Promise.allSettled([
         api.getMedicines({ include_all: "true" }),
         api.getCategories(),
         api.getStockLogs(),
-        api.getExpiredBatches(0),
+        api.getExpiredBatches(expDays),
       ]);
       if (medRes.status === "fulfilled" && medRes.value?.data) setMedicines(medRes.value.data);
       if (catRes.status === "fulfilled" && catRes.value?.data) setCategories(catRes.value.data);
@@ -85,7 +89,44 @@ export const AdminMedicines = ({ onBack }) => {
 
   useEffect(() => {
     loadAll();
-  }, []);
+  }, [expiredFilterDays]);
+
+  const handlePrintExpiredList = () => {
+    const rowsHtml = expiredBatches
+      .map(
+        (b, idx) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td>${b.Medicine?.name || `Obat #${b.medicine_id}`} (${b.Medicine?.SKU_code || "-"})</td>
+        <td>${b.batch_number}</td>
+        <td>${b.expiry_date}</td>
+        <td>${b.risk_category === "expired" ? "Merah - Sudah ED" : b.risk_category === "quarantine_30d" ? "Oranye - Karantina <=30h" : "Kuning - Waspada <=90h"}</td>
+        <td>${b.stock} unit</td>
+      </tr>`
+      )
+      .join("");
+    const win = window.open("", "_blank", "width=820,height=640");
+    if (!win) return;
+    win.document.write(`<html><head><title>Daftar Penarikan Obat ED - Apotek Hadinata</title><style>body{font-family:Arial,sans-serif;padding:24px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #cbd5e1;padding:8px;font-size:12px;text-align:left}th{background:#f1f5f9}</style></head><body><h2>Daftar Pemantauan &amp; Penarikan Obat Kedaluwarsa</h2><p>Apotek Hadinata Sampit • Dicetak: ${new Date().toLocaleString("id-ID")}</p><table><thead><tr><th>No</th><th>Nama Obat &amp; SKU</th><th>No. Batch</th><th>Tanggal ED</th><th>Kategori Risiko</th><th>Stok</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="6">Tidak ada data.</td></tr>'}</tbody></table><script>window.onload=function(){window.print()}</script></body></html>`);
+    win.document.close();
+  };
+
+  const handlePullExpiredBatch = async (batch) => {
+    const ok = await confirm({
+      title: `Tarik Kloter ${batch.batch_number}?`,
+      message: `Stok kloter ini (${batch.stock} unit) akan dinolkan dan ditarik dari rak jual apotek.`,
+      confirmText: "Ya, Tarik Kloter",
+      variant: "danger",
+    });
+    if (!ok) return;
+    try {
+      const res = await api.pullExpiredBatch(batch.id);
+      notify("success", res?.message || `Kloter ${batch.batch_number} berhasil ditarik dari rak.`);
+      await loadAll();
+    } catch (err) {
+      notify("error", err.message || "Gagal menarik kloter kedaluwarsa.");
+    }
+  };
 
   // Filtered medicines
   const filteredMedicines = medicines.filter((m) => {
@@ -155,7 +196,7 @@ export const AdminMedicines = ({ onBack }) => {
         notify("success", "Foto produk obat berhasil diunggah.");
       }
     } catch (err) {
-      alert(err.message || "Gagal mengunggah foto obat");
+      showToast(err.message || "Gagal mengunggah foto obat", "error");
     } finally {
       setUploadingImage(false);
       e.target.value = "";
@@ -164,7 +205,7 @@ export const AdminMedicines = ({ onBack }) => {
 
   const handleExportStockLogsCsv = () => {
     if (stockLogs.length === 0) {
-      alert("Belum ada catatan mutasi stok FEFO untuk diunduh.");
+      showToast("Belum ada catatan mutasi stok FEFO untuk diunduh.", "warning");
       return;
     }
     const headers = ["Waktu", "SKU", "Nama Obat", "Nomor Batch", "Kedaluwarsa", "Tipe Mutasi", "Qty", "Stok Awal", "Stok Akhir", "Keterangan"];
@@ -219,18 +260,24 @@ export const AdminMedicines = ({ onBack }) => {
       setIsMedModalOpen(false);
       await loadAll();
     } catch (err) {
-      alert(err.message || "Gagal menyimpan obat");
+      showToast(err.message || "Gagal menyimpan obat", "error");
     }
   };
 
   const handleDeleteMedicine = async (med) => {
-    if (window.confirm(`Yakin ingin menghapus obat "${med.name}" beserta seluruh kloter batch-nya?`)) {
+    const ok = await confirm({
+      title: `Hapus Obat "${med.name}"?`,
+      message: "Seluruh kloter stok batch milik obat ini juga akan dihapus permanen.",
+      confirmText: "Ya, Hapus Obat",
+      variant: "danger",
+    });
+    if (ok) {
       try {
         await api.deleteMedicine(med.id);
         notify("success", `Obat "${med.name}" berhasil dihapus dari sistem.`);
         await loadAll();
       } catch (err) {
-        alert(err.message || "Gagal menghapus obat");
+        showToast(err.message || "Gagal menghapus obat", "error");
       }
     }
   };
@@ -267,12 +314,18 @@ export const AdminMedicines = ({ onBack }) => {
       });
       await loadAll();
     } catch (err) {
-      alert(err.message || "Gagal menambahkan kloter batch");
+      showToast(err.message || "Gagal menambahkan kloter batch", "error");
     }
   };
 
   const handleDeleteBatch = async (batchId) => {
-    if (window.confirm("Hapus kloter stok batch ini?")) {
+    const ok = await confirm({
+      title: "Hapus Kloter Batch?",
+      message: "Kloter stok batch ini akan dihapus dari data obat.",
+      confirmText: "Ya, Hapus",
+      variant: "danger",
+    });
+    if (ok) {
       try {
         await api.deleteMedicineBatch(batchId);
         notify("success", "Kloter batch berhasil dihapus.");
@@ -280,7 +333,7 @@ export const AdminMedicines = ({ onBack }) => {
         setSelectedMedForBatch(updatedMed.data);
         await loadAll();
       } catch (err) {
-        alert(err.message || "Gagal menghapus batch");
+        showToast(err.message || "Gagal menghapus batch", "error");
       }
     }
   };
@@ -311,18 +364,24 @@ export const AdminMedicines = ({ onBack }) => {
       setIsCatModalOpen(false);
       await loadAll();
     } catch (err) {
-      alert(err.message || "Gagal menyimpan kategori");
+      showToast(err.message || "Gagal menyimpan kategori", "error");
     }
   };
 
   const handleDeleteCategory = async (cat) => {
-    if (window.confirm(`Hapus kategori "${cat.name}"?`)) {
+    const ok = await confirm({
+      title: `Hapus Kategori "${cat.name}"?`,
+      message: "Kategori yang dihapus tidak lagi tampil pada katalog maupun filter obat.",
+      confirmText: "Ya, Hapus",
+      variant: "danger",
+    });
+    if (ok) {
       try {
         await api.deleteCategory(cat.id);
         notify("success", `Kategori "${cat.name}" dihapus.`);
         await loadAll();
       } catch (err) {
-        alert(err.message || "Gagal menghapus kategori");
+        showToast(err.message || "Gagal menghapus kategori", "error");
       }
     }
   };
@@ -355,7 +414,7 @@ export const AdminMedicines = ({ onBack }) => {
           >
             <ArrowLeft size={14} /> Kembali ke Dashboard
           </button>
-          <h1>Manajemen Master Obat & Kloter Batch FEFO</h1>
+          <h1>Manajemen Katalog Obat Non-Resep &amp; Kloter Batch FEFO</h1>
           <p style={{ color: "var(--color-text-muted)" }}>
             Kelola katalog obat non-resep dan prioritaskan pemotongan stok kloter berdasarkan tanggal kadaluwarsa terdekat.
           </p>
@@ -559,7 +618,7 @@ export const AdminMedicines = ({ onBack }) => {
                             <button 
                               className="btn btn-sm btn-secondary"
                               onClick={() => handleOpenEditMed(med)}
-                              title="Edit Master Obat"
+                              title="Edit Data Obat"
                             >
                               <Edit size={14} />
                             </button>
@@ -710,16 +769,49 @@ export const AdminMedicines = ({ onBack }) => {
         </div>
       )}
 
-      {/* TAB 3B: INVENTORY KADALUWARSA */}
+      {/* TAB 3B: INVENTORY KADALUWARSA (Merah <=0, Oranye 1-30 hr, Kuning 31-90 hr) */}
       {activeTab === "expired" && (
         <div>
-          <div className="card" style={{ marginBottom: "16px", background: "var(--color-bg)" }}>
-            <h3 style={{ fontSize: "1rem", color: "var(--color-danger)", marginBottom: "4px" }}>
-              Inventory Kloter Kadaluwarsa (Otomatis Dikeluarkan dari Penjualan Online)
-            </h3>
-            <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-              Batch di bawah ini telah melewati tanggal kadaluwarsa (&lt; hari ini) sehingga tidak dapat dijual maupun dipotong FEFO. Hapus atau musnahkan batch untuk membersihkan catatan fisik.
-            </p>
+          <div
+            className="card"
+            style={{
+              marginBottom: "16px",
+              background: "var(--color-bg)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "12px",
+            }}
+          >
+            <div>
+              <h3 style={{ fontSize: "1rem", color: "var(--color-danger)", marginBottom: "4px" }}>
+                Pemantauan &amp; Penarikan Obat Kedaluwarsa / Karantina
+              </h3>
+              <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
+                Merah (Sudah ED), Oranye (Karantina 1–30 hari, otomatis tersembunyi dari etalase), Kuning (Waspada FEFO 31–90 hari).
+              </p>
+            </div>
+
+            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <select
+                className="form-select"
+                style={{ width: "auto", minWidth: "200px" }}
+                value={expiredFilterDays}
+                onChange={(e) => setExpiredFilterDays(Number(e.target.value))}
+              >
+                <option value={0}>Merah: Sudah ED (&le; 0 hari)</option>
+                <option value={30}>Merah + Oranye: Karantina (&le; 30 hari)</option>
+                <option value={90}>Semua Risiko (&le; 90 hari)</option>
+              </select>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handlePrintExpiredList}
+              >
+                Cetak Daftar Penarikan
+              </button>
+            </div>
           </div>
 
           <div className="table-container">
@@ -728,39 +820,70 @@ export const AdminMedicines = ({ onBack }) => {
                 <tr>
                   <th>Nama Obat &amp; SKU</th>
                   <th>Nomor Batch</th>
-                  <th>Tanggal Kadaluwarsa</th>
+                  <th>Tanggal Kedaluwarsa &amp; Risiko</th>
                   <th>Sisa Stok Fisik</th>
                   <th>Stok Tertahan</th>
+                  <th style={{ textAlign: "right" }}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {expiredBatches.length === 0 ? (
                   <tr>
-                    <td colSpan={5} style={{ textAlign: "center", padding: "36px", color: "var(--color-text-muted)" }}>
-                      Tidak ada kloter obat kadaluwarsa saat ini.
+                    <td colSpan={6} style={{ textAlign: "center", padding: "36px", color: "var(--color-text-muted)" }}>
+                      Tidak ada kloter obat kedaluwarsa atau karantina pada rentang ini.
                     </td>
                   </tr>
                 ) : (
-                  expiredBatches.map((b) => (
-                    <tr key={b.id}>
-                      <td>
-                        <strong>{b.Medicine?.name || `Obat #${b.medicine_id}`}</strong>
-                        {b.Medicine?.SKU_code && (
-                          <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>
-                            <code>{b.Medicine.SKU_code}</code>
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <code>{b.batch_number}</code>
-                      </td>
-                      <td>
-                        <span className="badge badge-danger">{b.expiry_date}</span>
-                      </td>
-                      <td style={{ fontWeight: 700 }}>{b.stock} unit</td>
-                      <td style={{ color: "var(--color-text-muted)" }}>{b.reserved_stock || 0} unit</td>
-                    </tr>
-                  ))
+                  expiredBatches.map((b) => {
+                    const risk = b.risk_category || "expired";
+                    const badgeStyle =
+                      risk === "expired"
+                        ? { background: "#fee2e2", color: "#b91c1c", borderColor: "#fca5a5" }
+                        : risk === "quarantine_30d"
+                        ? { background: "#ffedd5", color: "#c2410c", borderColor: "#fdba74" }
+                        : { background: "#fef9c3", color: "#a16207", borderColor: "#fde047" };
+                    const riskLabel =
+                      risk === "expired"
+                        ? `Merah • Sudah ED (${b.expiry_date})`
+                        : risk === "quarantine_30d"
+                        ? `Oranye • Karantina (${b.days_remaining} hr)`
+                        : `Kuning • Waspada (${b.days_remaining} hr)`;
+                    return (
+                      <tr key={b.id}>
+                        <td>
+                          <strong>{b.Medicine?.name || `Obat #${b.medicine_id}`}</strong>
+                          {b.Medicine?.SKU_code && (
+                            <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>
+                              <code>{b.Medicine.SKU_code}</code>
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <code>{b.batch_number}</code>
+                        </td>
+                        <td>
+                          <span className="badge" style={badgeStyle}>
+                            {riskLabel}
+                          </span>
+                        </td>
+                        <td style={{ fontWeight: 700 }}>{b.stock} unit</td>
+                        <td style={{ color: "var(--color-text-muted)" }}>{b.reserved_stock || 0} unit</td>
+                        <td style={{ textAlign: "right" }}>
+                          {b.stock > 0 ? (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-danger"
+                              onClick={() => handlePullExpiredBatch(b)}
+                            >
+                              Tarik Kloter
+                            </button>
+                          ) : (
+                            <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>Sudah ditarik</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

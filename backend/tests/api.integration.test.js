@@ -139,7 +139,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
         email: tempUserEmail,
         phone: "081234567891",
         password: "passwordAwal123",
-        address: "Jl. Kaliurang Km 5, Sleman",
+        address: "Jl. Ahmad Yani No. 42, Sampit",
       },
     });
     assert.equal(regRes.status, 201);
@@ -160,12 +160,13 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
       body: {
         name: "Pelanggan Uji Terverifikasi",
         phone: "081299887766",
-        address: "Jl. Malioboro No. 10, Yogyakarta",
+        address: "Jl. Jenderal Sudirman No. 20, Sampit",
       },
     });
     assert.equal(updRes.status, 200);
     assert.equal(updRes.data.user.role, "user");
-    assert.equal(updRes.data.user.address, "Jl. Malioboro No. 10, Yogyakarta");
+    assert.equal(updRes.data.user.phone, "081234567891");
+    assert.equal(updRes.data.user.address, "Jl. Jenderal Sudirman No. 20, Sampit");
 
     // 5. Ganti password & verifikasi password lama ditolak
     const pwdRes = await apiCall("/auth/password", {
@@ -191,12 +192,19 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     assert.equal(newLogin.status, 200);
     tempUserToken = newLogin.data.token;
 
-    // 6. Proteksi RBAC: pelanggan dilarang mengakses endpoint khusus Admin
+    // 6. Proteksi RBAC: pelanggan dilarang mengakses endpoint khusus Admin; Admin dilarang update profil mandiri
     const forbiddenRes = await apiCall("/orders", { token: tempUserToken });
     assert.equal(forbiddenRes.status, 403);
+
+    const adminSelfProfileBlocked = await apiCall("/auth/profile", {
+      method: "PUT",
+      token: adminToken,
+      body: { name: "Ubah Admin" },
+    });
+    assert.equal(adminSelfProfileBlocked.status, 403);
   });
 
-  it("Modul 2: Master Obat & Multi-Kloter Batch FEFO (Kedaluwarsa vs Dekat vs Jauh)", async () => {
+  it("Modul 2: Katalog Obat & Multi-Kloter Batch FEFO (Kedaluwarsa vs Dekat vs Jauh)", async () => {
     const cats = await Category.findAll({ limit: 1 });
     assert.ok(cats.length > 0, "Minimal 1 kategori obat tersedia di database");
     categoryId = cats[0].id;
@@ -230,14 +238,14 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     assert.equal(bExp.status, 201);
     batchExpiredId = bExp.data.data.id;
 
-    // Batch 2: ED DEKAT (+20 hari, stok 3) -> PRIORITAS POTONG PERTAMA
+    // Batch 2: ED DEKAT AMAN (+45 hari > karantina 30 hari, stok 3) -> PRIORITAS POTONG PERTAMA
     const bNear = await apiCall("/medicines/batches", {
       method: "POST",
       token: adminToken,
       body: {
         medicine_id: testMedicineId,
         batch_number: `B-NEAR-${uniqueSuffix}`,
-        expiry_date: toIsoDate(20),
+        expiry_date: toIsoDate(45),
         stock: 3,
       },
     });
@@ -286,10 +294,10 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
         items: [{ medicine_id: testMedicineId, quantity: 5 }],
         recipient_name: "Pelanggan Uji Terverifikasi",
         recipient_phone: "081299887766",
-        shipping_address: "Jl. Malioboro No. 10, Yogyakarta",
+        shipping_address: "Jl. Jenderal Sudirman No. 20, Sampit",
         shipping_cost: 10000,
-        latitude: -7.7928,
-        longitude: 110.3658,
+        latitude: -2.5332,
+        longitude: 112.9561,
         distance: 1.4,
         payment_method: "QRIS",
       },
@@ -334,7 +342,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     });
     assert.equal(blockedCancel.status, 400);
 
-    // Admin ACC pesanan lunas -> masuk gelombang pengantaran ('processing')
+    // Admin ACC pesanan lunas -> masuk antrean tugas Shift pengantaran ('processing')
     const adminAccPaid = await apiCall(`/orders/${onlineOrderId}/status`, {
       method: "PUT",
       token: adminToken,
@@ -419,11 +427,21 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     const failRes = await apiCall(`/shipping/${secondJob.id}/status`, {
       method: "PUT",
       token: courierToken,
-      body: { shipping_status: "failed" },
+      body: { shipping_status: "failed", failure_reason: "Alamat kosong" },
     });
     assert.equal(failRes.status, 200);
 
-    // Pastikan stok Batch Far otomatis pulih kembali menjadi 8 unit!
+    // Sebelum konfirmasi Admin, stok belum dipulihkan
+    const bFarBeforeConfirm = await MedicineBatch.findByPk(batchFarId);
+    assert.equal(bFarBeforeConfirm.stock, 6);
+
+    // Admin konfirmasi paket gagal kembali ke apotek -> stok Batch Far otomatis pulih menjadi 8 unit!
+    const confirmReturnRes = await apiCall(`/orders/${secondOrderId}/confirm-return`, {
+      method: "PUT",
+      token: adminToken,
+    });
+    assert.equal(confirmReturnRes.status, 200);
+
     const bFarRestored = await MedicineBatch.findByPk(batchFarId);
     assert.equal(bFarRestored.stock, 8);
   });
@@ -442,7 +460,19 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     assert.equal(expBatchesRes.status, 200);
     assert.ok(expBatchesRes.data.data.some((b) => b.id === batchExpiredId));
 
-    // 3. Lupa & Reset Password pelanggan sementara
+    // 3. Lupa & Reset Password khusus pelanggan sementara (ditolak 403 untuk Admin & Kurir)
+    const adminForgotBlocked = await apiCall("/auth/forgot-password", {
+      method: "POST",
+      body: { email: "admin@apotekhadinata.com" },
+    });
+    assert.equal(adminForgotBlocked.status, 403);
+
+    const courierForgotBlocked = await apiCall("/auth/forgot-password", {
+      method: "POST",
+      body: { email: "kurir@apotekhadinata.com" },
+    });
+    assert.equal(courierForgotBlocked.status, 403);
+
     const forgotRes = await apiCall("/auth/forgot-password", {
       method: "POST",
       body: { email: tempUserEmail },
@@ -456,7 +486,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
       assert.equal(resetRes.status, 200);
     }
 
-    // 4. Konsultasi Live Chat dua arah Pelanggan <-> Admin Apoteker
+    // 4. Konsultasi Live Chat dua arah Pelanggan <-> Admin Apotek
     const userMsg = await apiCall("/chats/message", {
       method: "POST",
       token: tempUserToken,

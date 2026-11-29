@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
 import {
   Truck,
@@ -54,15 +55,27 @@ const buildGoogleMapsUrl = (ship) => {
 
 export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
   const { user } = useAuth();
+  const { confirm, showToast } = useDialog();
   // 3 tabs matching PRD Modul 5: 'jobs' | 'active' | 'history'
   const [activeTab, setActiveTab] = useState("jobs");
-  const [courierStatus, setCourierStatus] = useState(user?.courier_status || "available");
+  const [courierStatus, setCourierStatus] = useState(user?.courier_status || "offline");
   const [waves, setWaves] = useState([]);
   const [availableJobs, setAvailableJobs] = useState([]);
   const [myShipments, setMyShipments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [message, setMessage] = useState("");
+
+  // Delivery / Failure Modal State (AD-K03)
+  const [proofModal, setProofModal] = useState({
+    open: false,
+    ship: null,
+    status: "delivered",
+    recipient_received_by: "",
+    failure_reason: "",
+    proof_photo: "",
+    uploading: false,
+  });
 
   useEffect(() => {
     if (activeNavTab === "courier_jobs") {
@@ -108,34 +121,44 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
     loadData();
   }, []);
 
-  const handleToggleCourierStatus = async () => {
-    const nextStatus = courierStatus === "available" ? "on_delivery" : "available";
-    const label = nextStatus === "available" ? "Sudah di Apotek" : "Sedang di Jalan";
+  const handleChangeCourierStatus = async (nextStatus) => {
+    if (nextStatus === courierStatus) return;
+    const labels = {
+      offline: "Belum Siap",
+      available: "Sudah di Apotek",
+      on_delivery: "Sedang di Jalan",
+    };
     try {
       setActionLoading(true);
       await api.updateCourierStatus(nextStatus);
       setCourierStatus(nextStatus);
-      setMessage(`Status kehadiran diperbarui menjadi: ${label}`);
+      setMessage(`Status kehadiran diperbarui menjadi: ${labels[nextStatus] || nextStatus}`);
       await loadData();
       setTimeout(() => setMessage(""), 3500);
     } catch (err) {
-      alert(err.message || "Gagal memperbarui status kehadiran kurir");
+      showToast(err.message || "Gagal memperbarui status kehadiran kurir", "error");
     } finally {
       setActionLoading(false);
     }
   };
 
   const handleClaimWave = async (batchId) => {
-    if (!window.confirm("Ambil seluruh paket pada gelombang pengantaran ini dan mulai keberangkatan?")) return;
+    const ok = await confirm({
+      title: "Ambil Antrean Tugas Shift?",
+      message: "Seluruh paket pada antrean Shift ini akan ditugaskan kepada Anda dan status berubah menjadi Sedang di Jalan.",
+      confirmText: "Ya, Ambil Tugas",
+      variant: "primary",
+    });
+    if (!ok) return;
     try {
       setActionLoading(true);
       const res = await api.claimDeliveryWave(batchId);
-      setMessage(res?.message || "Seluruh paket gelombang berhasil diambil! Status kurir menjadi Sedang di Jalan.");
+      setMessage(res?.message || "Seluruh paket tugas Shift berhasil diambil! Status kurir menjadi Sedang di Jalan.");
       await loadData();
       switchTab("active");
       setTimeout(() => setMessage(""), 4000);
     } catch (err) {
-      alert(err.message || "Gagal mengambil gelombang pengantaran");
+      showToast(err.message || "Gagal mengambil tugas pengantaran Shift", "error");
     } finally {
       setActionLoading(false);
     }
@@ -150,49 +173,75 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
       switchTab("active");
       setTimeout(() => setMessage(""), 3500);
     } catch (err) {
-      alert(err.message || "Gagal mengambil tugas pengiriman");
+      showToast(err.message || "Gagal mengambil tugas pengiriman", "error");
     } finally {
       setActionLoading(false);
     }
   };
 
-  const handleUpdateStatus = async (ship, status) => {
-    const isCod = checkIsCod(ship.Order);
-    let failureReason = undefined;
-    if (status === "delivered") {
-      const codNotice =
-        isCod && ship.Order?.payment_status !== "paid"
-          ? `\n\nPENTING (COD): Pastikan Anda telah menerima uang tunai sebesar Rp ${Number(
-              ship.Order?.total_payment || 0
-            ).toLocaleString("id-ID")} sebelum menandai selesai.`
-          : "";
-      if (!window.confirm(`Konfirmasi Pesanan #${ship.order_id} sudah tiba & diserahkan ke pelanggan?${codNotice}`)) {
-        return;
+  const openProofModal = (ship, targetStatus) => {
+    const ord = ship.Order || {};
+    const defaultName = ord.recipient_name || ord.customer?.name || ord.User?.name || "";
+    setProofModal({
+      open: true,
+      ship,
+      status: targetStatus,
+      recipient_received_by: targetStatus === "delivered" ? defaultName : "",
+      failure_reason: targetStatus === "failed" ? "Pelanggan tidak berada di lokasi" : "",
+      proof_photo: "",
+      uploading: false,
+    });
+  };
+
+  const handleUploadProofFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setProofModal((prev) => ({ ...prev, uploading: true }));
+      const res = await api.uploadDeliveryProof(file);
+      if (res?.imageUrl) {
+        setProofModal((prev) => ({ ...prev, proof_photo: res.imageUrl }));
       }
-    } else {
-      const reasonInput = window.prompt(
-        `Masukkan alasan gagal antar untuk Pesanan #${ship.order_id} (stok akan otomatis direstok FEFO):`,
-        "Pelanggan tidak berada di lokasi"
-      );
-      if (reasonInput === null) return;
-      failureReason = reasonInput.trim() || "Gagal pengantaran";
+    } catch (err) {
+      showToast(err.message || "Gagal mengunggah foto bukti", "error");
+    } finally {
+      setProofModal((prev) => ({ ...prev, uploading: false }));
+      e.target.value = "";
+    }
+  };
+
+  const handleSubmitProofModal = async (e) => {
+    e.preventDefault();
+    const { ship, status, recipient_received_by, failure_reason, proof_photo } = proofModal;
+    if (!ship) return;
+    if (status === "delivered" && !recipient_received_by.trim()) {
+      showToast("Nama penerima barang wajib diisi.", "warning");
+      return;
+    }
+    if (status === "failed" && !failure_reason.trim()) {
+      showToast("Alasan gagal kirim wajib diisi.", "warning");
+      return;
     }
 
     try {
       setActionLoading(true);
-      await api.updateShippingStatus(ship.id, status, failureReason);
+      const res = await api.updateShippingStatus(ship.id, status, {
+        failure_reason: status === "failed" ? failure_reason.trim() : undefined,
+        recipient_received_by: status === "delivered" ? recipient_received_by.trim() : undefined,
+        proof_photo: proof_photo || undefined,
+      });
+      setProofModal((prev) => ({ ...prev, open: false }));
       setMessage(
-        status === "delivered"
-          ? `Pengantaran #${ship.order_id} selesai!`
-          : `Pengantaran #${ship.order_id} ditandai gagal & stok obat otomatis dikembalikan ke apotek.`
+        res?.message ||
+          (status === "delivered"
+            ? `Pengantaran #${ship.order_id} selesai & nota digital dikirim via WhatsApp!`
+            : `Pengantaran #${ship.order_id} dicatat gagal. Kembalikan paket & setoran COD ke Admin di apotek.`)
       );
       await loadData();
-      if (status === "delivered" || status === "failed") {
-        setActiveTab("history");
-      }
-      setTimeout(() => setMessage(""), 3500);
+      setActiveTab("history");
+      setTimeout(() => setMessage(""), 4500);
     } catch (err) {
-      alert(err.message || "Gagal memperbarui status pengiriman");
+      showToast(err.message || "Gagal memperbarui status pengiriman", "error");
     } finally {
       setActionLoading(false);
     }
@@ -221,15 +270,23 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
         </div>
 
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-          <button
-            className={`btn btn-sm ${courierStatus === "available" ? "btn-primary" : "btn-secondary"}`}
-            onClick={handleToggleCourierStatus}
-            disabled={actionLoading}
-            title="Ubah status kehadiran kurir antara Sudah di Apotek dan Sedang di Jalan"
-          >
-            <Truck size={14} />
-            {courierStatus === "available" ? "Status: Sudah di Apotek" : "Status: Sedang di Jalan"}
-          </button>
+          <div style={{ display: "inline-flex", gap: "4px", background: "var(--color-bg)", padding: "4px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)" }}>
+            {[
+              { key: "offline", label: "Belum Siap" },
+              { key: "available", label: "Sudah di Apotek" },
+              { key: "on_delivery", label: "Sedang di Jalan" },
+            ].map((st) => (
+              <button
+                key={st.key}
+                type="button"
+                className={`btn btn-sm ${courierStatus === st.key ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => handleChangeCourierStatus(st.key)}
+                disabled={actionLoading}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
           <button className="btn btn-secondary btn-sm" onClick={loadData} disabled={loading}>
             <RefreshCw size={14} /> Segarkan Tugas
           </button>
@@ -274,7 +331,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
           <p>Memuat data tugas pengantaran...</p>
         </div>
       ) : activeTab === "jobs" ? (
-        /* TAB 1: TUGAS TERSEDIA (GELOMBANG SHIFT 1 / SHIFT 2 & URUTAN RUTE TERDEKAT) */
+        /* TAB 1: TUGAS TERSEDIA (ANTREAN SHIFT 1 / SHIFT 2 & URUTAN RUTE TERDEKAT) */
         <div>
           {waves.length > 0 && (
             <div style={{ marginBottom: "20px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))", gap: "12px" }}>
@@ -291,7 +348,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                   <div key={wave.id} className="card" style={{ borderLeft: "4px solid var(--color-primary)" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", gap: "8px", flexWrap: "wrap" }}>
                       <strong>
-                        Shift {wave.batch_number} ({wave.start_time}–{wave.end_time}) • Gelombang #{wave.wave_number}
+                        Shift {wave.batch_number} ({wave.start_time}–{wave.end_time}) • Kloter #{wave.wave_number}
                       </strong>
                       <span className={`badge ${st.cls}`}>{st.label}</span>
                     </div>
@@ -305,7 +362,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                       disabled={actionLoading || (wave.shippings?.length || 0) === 0}
                       onClick={() => handleClaimWave(wave.id)}
                     >
-                      <Truck size={14} /> Ambil Semua Paket Gelombang Ini
+                      <Truck size={14} /> Ambil Semua Paket Tugas Shift Ini
                     </button>
                   </div>
                 );
@@ -318,7 +375,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
               <CheckCircle2 size={40} color="var(--color-success)" style={{ margin: "0 auto 12px" }} />
               <h3>Belum Ada Tugas Antar Baru</h3>
               <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem", marginTop: "4px" }}>
-                Pesanan online akan muncul di sini sesuai gelombang Shift 1/2 setelah disetujui (ACC) oleh Admin.
+                Pesanan online akan muncul di sini sesuai jadwal Shift 1/2 setelah disetujui (ACC) oleh Admin.
               </p>
             </div>
           ) : (
@@ -330,7 +387,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                 const isCod = checkIsCod(ord);
                 const items = ord.items || ord.OrderItems || [];
                 const waUrl = formatWhatsAppUrl(recipientPhone, recipientName, job.order_id);
-                const batch = job.DeliveryBatch || null;
+                const batch = job.deliveryBatch || job.DeliveryBatch || null;
 
                 return (
                   <div key={job.id} className="card">
@@ -341,7 +398,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                         </span>
                         <div style={{ fontSize: "0.75rem", color: "var(--color-primary)", fontWeight: 700 }}>
                           Rute #{job.route_order || 1}
-                          {batch ? ` • Shift ${batch.batch_number} Gelombang #${batch.wave_number}` : ""}
+                          {batch ? ` • Shift ${batch.batch_number} Kloter #${batch.wave_number}` : ""}
                         </div>
                       </div>
                       <div style={{ display: "flex", gap: "6px" }}>
@@ -431,16 +488,18 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                 const isCod = checkIsCod(ord);
                 const waUrl = formatWhatsAppUrl(recipientPhone, recipientName, ship.order_id);
                 const mapsUrl = buildGoogleMapsUrl(ship);
+                const batch = ship.deliveryBatch || ship.DeliveryBatch || null;
 
                 return (
                   <div key={ship.id} className="card" style={{ borderColor: "var(--color-primary)" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
                       <div>
                         <span style={{ fontWeight: 800, fontSize: "1.05rem" }}>Pesanan #{ship.order_id}</span>
-                        {ship.route_order && (
+                        {(ship.route_order || batch) && (
                           <div style={{ fontSize: "0.75rem", color: "var(--color-primary)", fontWeight: 700 }}>
-                            Urutan Antar Terdekat: Rute #{ship.route_order}
-                            {ship.distance ? ` (${ship.distance} KM)` : ""}
+                            {ship.route_order ? `Urutan Antar Terdekat: Rute #${ship.route_order}` : ""}
+                            {ship.route_order && ship.distance ? ` (${ship.distance} KM)` : ""}
+                            {batch ? `${ship.route_order ? " • " : ""}Shift ${batch.batch_number} Kloter #${batch.wave_number}` : ""}
                           </div>
                         )}
                       </div>
@@ -495,14 +554,14 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                       <button
                         className="btn btn-sm btn-primary"
                         style={{ flex: 1 }}
-                        onClick={() => handleUpdateStatus(ship, "delivered")}
+                        onClick={() => openProofModal(ship, "delivered")}
                         disabled={actionLoading}
                       >
                         <CheckCircle2 size={15} /> {isCod && ord.payment_status !== "paid" ? "Terima COD & Selesai" : "Selesaikan Pengantaran"}
                       </button>
                       <button
                         className="btn btn-sm btn-danger"
-                        onClick={() => handleUpdateStatus(ship, "failed")}
+                        onClick={() => openProofModal(ship, "failed")}
                         disabled={actionLoading}
                       >
                         <XCircle size={15} /> Gagal
@@ -549,6 +608,19 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                       {ship.delivered_at && (
                         <div style={{ marginTop: "6px", fontSize: "0.75rem", color: "var(--color-success)", fontWeight: 600 }}>
                           Diselesaikan pada {new Date(ship.delivered_at).toLocaleString("id-ID")}
+                          {ship.recipient_received_by ? ` • Penerima: ${ship.recipient_received_by}` : ""}
+                        </div>
+                      )}
+                      {ship.failure_reason && !isDelivered && (
+                        <div style={{ marginTop: "4px", fontSize: "0.75rem", color: "var(--color-danger)" }}>
+                          Alasan: {ship.failure_reason} {ship.return_confirmed_at ? "• Sudah dikonfirmasi kembali Admin" : "• Menunggu konfirmasi Admin di apotek"}
+                        </div>
+                      )}
+                      {ship.proof_photo && (
+                        <div style={{ marginTop: "4px", fontSize: "0.75rem" }}>
+                          <a href={ship.proof_photo} target="_blank" rel="noopener noreferrer" style={{ color: "var(--color-primary)", fontWeight: 600 }}>
+                            Lihat Foto Bukti &rarr;
+                          </a>
                         </div>
                       )}
                     </div>
@@ -557,6 +629,113 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* MODAL BUKTI SERAH TERIMA / GAGAL KIRIM (AD-K03) */}
+      {proofModal.open && proofModal.ship && (
+        <div className="modal-overlay" onClick={() => setProofModal((prev) => ({ ...prev, open: false }))}>
+          <div className="modal-container" style={{ maxWidth: "480px" }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 style={{ fontSize: "1.05rem" }}>
+                {proofModal.status === "delivered"
+                  ? `Bukti Serah Terima Pesanan #${proofModal.ship.order_id}`
+                  : `Laporan Gagal Antar Pesanan #${proofModal.ship.order_id}`}
+              </h3>
+            </div>
+            <form onSubmit={handleSubmitProofModal}>
+              <div className="modal-body">
+                {proofModal.status === "delivered" ? (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Nama Penerima Paket *</label>
+                      <input
+                        type="text"
+                        required
+                        className="form-input"
+                        placeholder="Nama penerima di lokasi tujuan"
+                        value={proofModal.recipient_received_by}
+                        onChange={(e) =>
+                          setProofModal((prev) => ({ ...prev, recipient_received_by: e.target.value }))
+                        }
+                      />
+                    </div>
+                    {checkIsCod(proofModal.ship.Order) && proofModal.ship.Order?.payment_status !== "paid" && (
+                      <div className="alert alert-info" style={{ fontSize: "0.8rem", marginBottom: "12px" }}>
+                        <Banknote size={16} />
+                        <span>
+                          Pastikan uang pas COD sebesar <strong>Rp {Number(proofModal.ship.Order?.total_payment || 0).toLocaleString("id-ID")}</strong> telah diterima. Nota dikirim ke WhatsApp pelanggan.
+                        </span>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Alasan Gagal Pengantaran *</label>
+                      <textarea
+                        rows={2}
+                        required
+                        className="form-textarea"
+                        placeholder="Contoh: Pelanggan tidak berada di rumah / alamat tidak ditemukan"
+                        value={proofModal.failure_reason}
+                        onChange={(e) =>
+                          setProofModal((prev) => ({ ...prev, failure_reason: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="alert alert-warning" style={{ fontSize: "0.8rem", marginBottom: "12px" }}>
+                      <span>Paket gagal antar &amp; setoran COD wajib diserahkan kembali ke Admin di Apotek Hadinata untuk konfirmasi stok FEFO.</span>
+                    </div>
+                  </>
+                )}
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">
+                    {proofModal.status === "delivered" ? "Foto Bukti Serah Terima (Opsional)" : "Foto Lokasi Gagal Antar (Opsional)"}
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="form-input"
+                    disabled={proofModal.uploading}
+                    onChange={handleUploadProofFile}
+                  />
+                  {proofModal.uploading && (
+                    <div style={{ fontSize: "0.75rem", color: "var(--color-primary)", marginTop: "4px" }}>
+                      Mengunggah foto...
+                    </div>
+                  )}
+                  {proofModal.proof_photo && (
+                    <div style={{ fontSize: "0.75rem", color: "var(--color-success)", marginTop: "4px" }}>
+                      Foto terunggah: {proofModal.proof_photo}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setProofModal((prev) => ({ ...prev, open: false }))}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className={`btn btn-sm ${proofModal.status === "delivered" ? "btn-primary" : "btn-danger"}`}
+                  disabled={actionLoading || proofModal.uploading}
+                >
+                  {actionLoading
+                    ? "Menyimpan..."
+                    : proofModal.status === "delivered"
+                    ? "Konfirmasi Selesai"
+                    : "Laporkan Gagal Antar"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

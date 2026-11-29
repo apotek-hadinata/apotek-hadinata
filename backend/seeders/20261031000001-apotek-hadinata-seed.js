@@ -27,7 +27,7 @@ module.exports = {
     // 1. SEED AKUN DEMO RESMI (IDEMPOTENT)
     const demoUsers = [
       {
-        name: "Apt. Hendra Hadinata, S.Farm",
+        name: "Admin Apotek Hadinata",
         email: "admin@apotekhadinata.com",
         phone: "081278785387",
         password: hashedPassword,
@@ -48,6 +48,9 @@ module.exports = {
         phone: "085729443310",
         password: hashedPassword,
         role: "kurir",
+        courier_status: "available",
+        license_plate: "KH 4218 FA",
+        is_active: true,
         address: "Pool Logistik Internal Apotek Hadinata, Jl. Jenderal Sudirman, Sampit",
       },
     ];
@@ -67,6 +70,9 @@ module.exports = {
           phone: u.phone,
           role: u.role,
           address: u.address,
+          ...(u.courier_status ? { courier_status: u.courier_status } : {}),
+          ...(u.license_plate ? { license_plate: u.license_plate } : {}),
+          is_active: true,
         });
       }
       if (u.role === "admin") adminUser = userRecord;
@@ -334,6 +340,56 @@ module.exports = {
     // 4. SEED PENGATURAN OPERASIONAL APOTEK (SYSTEM SETTINGS)
     const defaultSettings = [
       {
+        setting_key: "delivery_batch_max_quota",
+        setting_value: "10",
+        description: "Kuota bawaan maksimal pesanan per shift pengantaran Sampit (bawaan 10)",
+      },
+      {
+        setting_key: "delivery_dispatch_min_packets",
+        setting_value: "5",
+        description: "Jumlah paket terkumpul sebagai pemicu keberangkatan cepat kurir (bawaan 5 paket)",
+      },
+      {
+        setting_key: "delivery_wave_wait_minutes",
+        setting_value: "30",
+        description: "Timer tunggu pengumpulan tugas pengantaran setelah pesanan pertama ACC (menit)",
+      },
+      {
+        setting_key: "shift_1_start",
+        setting_value: "07:00",
+        description: "Jam mulai Shift 1 Pagi pengantaran kurir internal",
+      },
+      {
+        setting_key: "shift_1_end",
+        setting_value: "11:00",
+        description: "Jam tutup Shift 1 Pagi pengantaran kurir internal",
+      },
+      {
+        setting_key: "shift_2_start",
+        setting_value: "13:00",
+        description: "Jam mulai Shift 2 Siang pengantaran kurir internal",
+      },
+      {
+        setting_key: "shift_2_end",
+        setting_value: "16:30",
+        description: "Jam tutup Shift 2 Siang pengantaran kurir internal (16:30 WIB)",
+      },
+      {
+        setting_key: "order_cutoff_time",
+        setting_value: "16:00",
+        description: "Batas akhir penerimaan pesanan online harian (07:00–16:00 WIB)",
+      },
+      {
+        setting_key: "cod_max_amount",
+        setting_value: "200000",
+        description: "Batas nominal maksimal pembayaran Cash on Delivery / COD (Rupiah)",
+      },
+      {
+        setting_key: "max_delivery_distance_km",
+        setting_value: "25",
+        description: "Batas jarak maksimal layanan pengantaran wilayah Sampit (KM)",
+      },
+      {
         setting_key: "shipping_cost_default",
         setting_value: "10000",
         description: "Tarif standar ongkos kirim kurir internal apotek (Rupiah)",
@@ -345,23 +401,23 @@ module.exports = {
       },
       {
         setting_key: "apotek_latitude",
-        setting_value: "-7.7956",
-        description: "Titik koordinat Latitude gerai fisik Apotek Hadinata",
+        setting_value: "-2.5332",
+        description: "Titik koordinat Latitude gerai fisik Apotek Hadinata Sampit",
       },
       {
         setting_key: "apotek_longitude",
-        setting_value: "110.3695",
-        description: "Titik koordinat Longitude gerai fisik Apotek Hadinata",
+        setting_value: "112.9561",
+        description: "Titik koordinat Longitude gerai fisik Apotek Hadinata Sampit",
       },
       {
         setting_key: "sipa_number",
         setting_value: "464/SIPA-120/2026",
-        description: "Nomor Surat Izin Praktik Apoteker (SIPA) resmi Kementerian Kesehatan",
+        description: "Nomor registrasi izin operasional farmasi resmi Apotek Hadinata",
       },
       {
         setting_key: "operational_hours",
-        setting_value: "07.00 - 22.00 WIB",
-        description: "Jam operasional gerai farmasi dan layanan kurir",
+        setting_value: "Shift 1: 07.00 - 11.00 | Shift 2: 13.00 - 16.30 WIB (Terima Pesanan 07.00 - 16.00 WIB)",
+        description: "Jam operasional pengantaran kurir internal Sampit",
       },
       {
         setting_key: "store_phone",
@@ -376,13 +432,24 @@ module.exports = {
     ];
 
     for (const s of defaultSettings) {
-      await SystemSetting.findOrCreate({
+      const [settingRec, settingCreated] = await SystemSetting.findOrCreate({
         where: { setting_key: s.setting_key },
         defaults: {
           ...s,
           updated_by: adminUser?.id || null,
         },
       });
+      if (!settingCreated) {
+        const val = String(settingRec.setting_value || "");
+        const needsSampitFix =
+          (s.setting_key === "apotek_latitude" && Number(val) < -5) ||
+          (s.setting_key === "apotek_longitude" && Number(val) < 112) ||
+          (s.setting_key === "operational_hours" && !val.includes("16.30")) ||
+          (s.setting_key === "store_address" && val.toLowerCase().includes("yogyakarta"));
+        if (needsSampitFix) {
+          await settingRec.update({ setting_value: s.setting_value, description: s.description });
+        }
+      }
     }
 
     // 5. SEED BUKU ALAMAT PELANGGAN (CUSTOMER ADDRESSES)
@@ -411,17 +478,25 @@ module.exports = {
       ];
 
       for (const addr of budiAddresses) {
-        await CustomerAddress.findOrCreate({
+        const [addrRec, addrCreated] = await CustomerAddress.findOrCreate({
           where: {
             user_id: addr.user_id,
             label: addr.label,
           },
           defaults: addr,
         });
+        if (!addrCreated && (Number(addrRec.latitude) < -5 || Number(addrRec.longitude) < 112)) {
+          await addrRec.update({
+            address: addr.address,
+            latitude: addr.latitude,
+            longitude: addr.longitude,
+            is_default: addr.is_default,
+          });
+        }
       }
     }
 
-    // 6. SEED GELOMBANG PENGIRIMAN HARIAN (DELIVERY BATCHES)
+    // 6. SEED SHIFT PENGIRIMAN HARIAN (DELIVERY BATCHES)
     const todayISO = addDaysISO(0);
     for (const batchNum of [1, 2]) {
       await DeliveryBatch.findOrCreate({
@@ -432,6 +507,8 @@ module.exports = {
         defaults: {
           delivery_date: todayISO,
           batch_number: batchNum,
+          start_time: batchNum === 1 ? "07:00" : "13:00",
+          end_time: batchNum === 1 ? "11:00" : "16:30",
           capacity: 10,
         },
       });
@@ -447,7 +524,7 @@ module.exports = {
         defaults: {
           admin_id: adminUser.id,
           action: "SYSTEM_INITIALIZE",
-          description: "Inisialisasi sistem farmasi, master data 16 SKU obat FEFO, buku alamat, dan pengaturan operasional gerai.",
+          description: "Inisialisasi sistem farmasi, katalog 16 SKU obat non-resep FEFO, buku alamat Sampit, dan pengaturan operasional gerai.",
           entity_type: "SystemSetting",
           entity_id: 1,
           ip_address: "127.0.0.1",

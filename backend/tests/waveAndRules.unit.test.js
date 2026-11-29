@@ -7,8 +7,17 @@ const express = require("express");
 const db = require("../models");
 const apiRoutes = require("../routes/api");
 const { determineTargetShift } = require("../utils/deliveryWaveService");
+const { isBatchSafeForOnlineSale } = require("../utils/expiryHelper");
+const {
+  createRegisterOtp,
+  verifyRegisterOtp,
+  clearOtpStoreForTest,
+} = require("../utils/otpStore");
+const { normalizeWhatsAppNumber, sendWhatsAppMessage } = require("../utils/whatsappService");
 const { validateForgotPassword, validateResetPassword } = require("../middleware/validators/authValidator");
 const { validateOnlineCheckout } = require("../middleware/validators/orderValidator");
+const { createRateLimiter } = require("../middleware/rateLimitMiddleware");
+const dbConfig = require("../config/config");
 
 const runMiddlewares = async (middlewares, body) => {
   const req = { body };
@@ -39,6 +48,10 @@ const mockRes = () => {
   const res = {
     statusCode: 200,
     body: null,
+    headers: {},
+    setHeader(key, val) {
+      this.headers[key] = val;
+    },
     status(code) {
       this.statusCode = code;
       return this;
@@ -56,9 +69,14 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     const modelNames = Object.keys(db).filter((k) => k !== "sequelize" && k !== "Sequelize");
     assert.equal(modelNames.length, 20, `Harus ada 20 model ERD, ditemukan: ${modelNames.join(", ")}`);
 
-    // Cek User: 3 role (admin, user, kurir) & courier_status
+    // Cek User: 3 role (admin, user, kurir) & courier_status + kolom Jalur B
     assert.deepEqual(db.User.rawAttributes.role.values, ["admin", "user", "kurir"]);
-    assert.deepEqual(db.User.rawAttributes.courier_status.values, ["available", "on_delivery"]);
+    assert.deepEqual(db.User.rawAttributes.courier_status.values, ["offline", "available", "on_delivery"]);
+    assert.ok(db.User.rawAttributes.is_active, "is_active wajib ada");
+    assert.ok(db.User.rawAttributes.cod_blocked, "cod_blocked wajib ada");
+    assert.ok(db.User.rawAttributes.license_plate, "license_plate wajib ada");
+    assert.ok(db.User.rawAttributes.failed_login_attempts, "failed_login_attempts wajib ada");
+    assert.ok(db.User.rawAttributes.locked_until, "locked_until wajib ada");
 
     // Cek Payment: tanpa CASH (hanya MIDTRANS, QRIS, COD)
     assert.deepEqual(db.Payment.rawAttributes.payment_method.values, ["MIDTRANS", "QRIS", "COD"]);
@@ -66,12 +84,40 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     // Cek PasswordResetToken & DeliveryBatch & Shipping & Medicine fields
     assert.ok(db.PasswordResetToken, "Model PasswordResetToken wajib ada");
     assert.ok(db.DeliveryBatch.rawAttributes.wave_number, "wave_number wajib ada");
-    assert.equal(db.DeliveryBatch.rawAttributes.capacity.defaultValue, 15);
+    assert.equal(db.DeliveryBatch.rawAttributes.capacity.defaultValue, 10);
     assert.ok(db.Shipping.rawAttributes.route_order, "route_order wajib ada");
+    assert.ok(db.Shipping.rawAttributes.proof_photo, "proof_photo wajib ada");
+    assert.ok(db.Shipping.rawAttributes.recipient_received_by, "recipient_received_by wajib ada");
+    assert.ok(db.Shipping.rawAttributes.return_confirmed_at, "return_confirmed_at wajib ada");
     assert.ok(db.Medicine.rawAttributes.is_non_prescription, "is_non_prescription wajib ada");
   });
 
-  it("Menentukan target Shift 1 (07:00-11:00), Jeda/Shift 2 (11:00-16:00), dan Rollover Hari Berikutnya (>16:00)", () => {
+  it("Karantina 30 hari, OTP WhatsApp Store (3x/jam), dan WhatsApp Service Simulasi bekerja benar", async () => {
+    const today = new Date(2026, 10, 28, 10, 0, 0);
+    const plus15d = new Date(today.getTime() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const plus45d = new Date(today.getTime() + 45 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    assert.equal(isBatchSafeForOnlineSale({ stock: 10, expiry_date: plus15d }, today), false);
+    assert.equal(isBatchSafeForOnlineSale({ stock: 10, expiry_date: plus45d }, today), true);
+
+    assert.equal(normalizeWhatsAppNumber("0812-3456-7890"), "6281234567890");
+    const waSim = await sendWhatsAppMessage({ target: "081234567890", message: "Tes OTP" });
+    assert.equal(waSim.sent, true);
+
+    clearOtpStoreForTest();
+    const r1 = createRegisterOtp("081200001111", 5);
+    assert.equal(r1.ok, true);
+    assert.equal(r1.code.length, 6);
+    assert.equal(verifyRegisterOtp("081200001111", r1.code).ok, true);
+    assert.equal(createRegisterOtp("081200001111", 5).ok, true);
+    assert.equal(createRegisterOtp("081200001111", 5).ok, true);
+    const r4 = createRegisterOtp("081200001111", 5);
+    assert.equal(r4.ok, false);
+    assert.equal(r4.status, 429);
+    clearOtpStoreForTest();
+  });
+
+  it("Menentukan target Shift 1 (07:00-11:00), Jeda/Shift 2 (11:00-16:30, batas terima 16:00), dan Rollover Hari Berikutnya (>=16:00)", () => {
     const shift1Morning = determineTargetShift(new Date(2026, 10, 12, 8, 30, 0));
     assert.equal(shift1Morning.deliveryDate, "2026-11-12");
     assert.equal(shift1Morning.batchNumber, 1);
@@ -82,11 +128,16 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     assert.equal(breakTimeRoll.deliveryDate, "2026-11-12");
     assert.equal(breakTimeRoll.batchNumber, 2);
     assert.equal(breakTimeRoll.startTime, "13:00");
-    assert.equal(breakTimeRoll.endTime, "16:00");
+    assert.equal(breakTimeRoll.endTime, "16:30");
 
     const shift2Afternoon = determineTargetShift(new Date(2026, 10, 12, 14, 15, 0));
     assert.equal(shift2Afternoon.deliveryDate, "2026-11-12");
     assert.equal(shift2Afternoon.batchNumber, 2);
+    assert.equal(shift2Afternoon.endTime, "16:30");
+
+    const afterCutoffRoll = determineTargetShift(new Date(2026, 10, 12, 16, 5, 0));
+    assert.equal(afterCutoffRoll.deliveryDate, "2026-11-13");
+    assert.equal(afterCutoffRoll.batchNumber, 1);
 
     const afterCloseRoll = determineTargetShift(new Date(2026, 10, 12, 16, 30, 0));
     assert.equal(afterCloseRoll.deliveryDate, "2026-11-13");
@@ -104,15 +155,22 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     const hasOfflinePos = registered.some((r) => r.path === "/checkout/offline");
     assert.equal(hasOfflinePos, false, "Route /checkout/offline wajib dihapus");
 
+    assert.ok(registered.some((r) => r.path === "/auth/register/request-otp" && r.methods.includes("post")));
     assert.ok(registered.some((r) => r.path === "/auth/forgot-password" && r.methods.includes("post")));
     assert.ok(registered.some((r) => r.path === "/auth/reset-password" && r.methods.includes("post")));
+    assert.ok(registered.some((r) => r.path === "/users/:id" && r.methods.includes("put")));
+    assert.ok(registered.some((r) => r.path === "/users/:id/reset-password" && r.methods.includes("put")));
     assert.ok(registered.some((r) => r.path === "/medicines/expired-batches" && r.methods.includes("get")));
+    assert.ok(registered.some((r) => r.path === "/medicines/batches/:batchId/pull" && r.methods.includes("put")));
+    assert.ok(registered.some((r) => r.path === "/orders/:id/confirm-return" && r.methods.includes("put")));
+    assert.ok(registered.some((r) => r.path === "/shipping/upload-proof" && r.methods.includes("post")));
     assert.ok(registered.some((r) => r.path === "/shipping/courier-status" && r.methods.includes("put")));
     assert.ok(registered.some((r) => r.path === "/shipping/waves/:batchId/claim" && r.methods.includes("put")));
+    assert.ok(registered.some((r) => r.path === "/chats/admin/rooms/:roomId/end" && r.methods.includes("delete")));
   });
 
-  it("Validator auth & checkout menolak input tidak valid (CASH, password < 6, email kosong)", async () => {
-    const r1 = await runMiddlewares(validateForgotPassword, { email: "bukan-email" });
+  it("Validator auth & checkout menolak input tidak valid (CASH, password < 6, identifier kosong)", async () => {
+    const r1 = await runMiddlewares(validateForgotPassword, { email: "   " });
     assert.equal(r1.passed, false);
     assert.equal(r1.res.statusCode, 400);
 
@@ -143,5 +201,35 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     const app = express();
     app.use("/api", apiRoutes);
     assert.ok(app);
+  });
+
+  it("Hardening ringan: Connection Pool Sequelize terkonfigurasi & Rate Limiter memblokir di atas batas", () => {
+    assert.equal(dbConfig.development.pool.max, 10);
+    assert.equal(dbConfig.production.pool.max, 10);
+    assert.equal(dbConfig.test.pool.acquire, 30000);
+
+    const limiter = createRateLimiter({ windowMs: 1000, max: 2 });
+    const req = { ip: "127.0.0.10" };
+
+    let nextCount = 0;
+    const res1 = mockRes();
+    limiter(req, res1, () => {
+      nextCount += 1;
+    });
+    const res2 = mockRes();
+    limiter(req, res2, () => {
+      nextCount += 1;
+    });
+    const res3 = mockRes();
+    limiter(req, res3, () => {
+      nextCount += 1;
+    });
+
+    assert.equal(nextCount, 2);
+    assert.equal(res1.headers["X-RateLimit-Remaining"], "1");
+    assert.equal(res2.headers["X-RateLimit-Remaining"], "0");
+    assert.equal(res3.statusCode, 429);
+    assert.equal(res3.body.status, "error");
+    assert.ok(Number(res3.headers["Retry-After"]) >= 1);
   });
 });

@@ -1,15 +1,11 @@
 "use strict";
 const { CartItem, Medicine, MedicineBatch, sequelize } = require("../models");
+const { isBatchSafeForOnlineSale } = require("../utils/expiryHelper");
 
-// Helper: hitung total stok aktif dari kloter yang belum kedaluwarsa (FEFO compliant)
+// Helper: hitung total stok aktif yang lolos karantina 30 hari (AD-P05, FEFO compliant)
 const getAvailableValidStock = (batches = []) => {
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-
   return batches.reduce((sum, b) => {
-    const exp = new Date(b.expiry_date);
-    const isNotExpired = !Number.isNaN(exp.getTime()) && exp >= startOfToday;
-    return isNotExpired && (b.stock || 0) > 0 ? sum + Number(b.stock) : sum;
+    return isBatchSafeForOnlineSale(b) ? sum + Number(b.stock) : sum;
   }, 0);
 };
 
@@ -46,6 +42,12 @@ exports.addToCart = async (req, res, next) => {
     });
 
     const targetQty = cartItem ? cartItem.quantity + parsedQty : parsedQty;
+    if (targetQty > 10) {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Batas maksimal pembelian adalah 10 unit per jenis obat.",
+      });
+    }
     if (targetQty > availableStock) {
       await t.rollback();
       return res.status(400).json({
@@ -122,6 +124,12 @@ exports.updateCartQuantity = async (req, res, next) => {
     if (!parsedQty || parsedQty < 1) {
       await t.rollback();
       return res.status(400).json({ message: "Kuantitas minimal adalah 1 unit" });
+    }
+    if (parsedQty > 10) {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Batas maksimal pembelian adalah 10 unit per jenis obat.",
+      });
     }
 
     const cartItem = await CartItem.findOne({

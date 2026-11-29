@@ -7,6 +7,7 @@ const express = require("express");
 const cors = require("cors");
 const { sequelize } = require("./models");
 const apiRouter = require("./routes/api");
+const { createRateLimiter } = require("./middleware/rateLimitMiddleware");
 const {
   releaseExpiredMidtransOrders,
   evaluateWavesDispatchState,
@@ -15,9 +16,24 @@ const {
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.disable("x-powered-by");
+
+// Header keamanan HTTP dasar
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  next();
+});
+
+const allowedOrigins = String(process.env.CORS_ORIGIN || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+app.use(cors(allowedOrigins.length > 0 ? { origin: allowedOrigins } : undefined));
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.get("/", (req, res) => {
@@ -27,6 +43,43 @@ app.get("/", (req, res) => {
     timestamp: new Date(),
   });
 });
+
+app.get("/health", async (req, res) => {
+  try {
+    await sequelize.authenticate();
+    return res.status(200).json({
+      status: "ok",
+      database: "connected",
+      uptime_seconds: Math.floor(process.uptime()),
+      timestamp: new Date(),
+    });
+  } catch (error) {
+    return res.status(503).json({
+      status: "error",
+      database: "disconnected",
+      message: error.message,
+      timestamp: new Date(),
+    });
+  }
+});
+
+const authLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: "Terlalu banyak percobaan autentikasi dari IP ini. Silakan tunggu 15 menit.",
+});
+
+const apiLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 300,
+  message: "Terlalu banyak permintaan API dari IP ini. Silakan tunggu sebentar.",
+});
+
+app.use("/api/auth/login", authLimiter);
+app.use("/api/auth/register", authLimiter);
+app.use("/api/auth/register/request-otp", authLimiter);
+app.use("/api/auth/forgot-password", authLimiter);
+app.use("/api", apiLimiter);
 
 app.use("/api", apiRouter);
 

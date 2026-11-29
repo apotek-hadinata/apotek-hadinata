@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
+import { SimulatedMidtransModal } from "../components/SimulatedMidtransModal";
 import {
   ShoppingBag,
   Trash2,
@@ -26,12 +28,14 @@ const APOTEK_COORDS = { lat: -2.5332, lng: 112.9561 }; // Sampit, Kalimantan Ten
 
 const getValidStockFromBatches = (batches) => {
   if (!Array.isArray(batches)) return null;
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
+  const cutoff = new Date();
+  cutoff.setHours(0, 0, 0, 0);
+  cutoff.setDate(cutoff.getDate() + 30);
   return batches.reduce((sum, b) => {
     const exp = new Date(b.expiry_date);
-    const notExpired = !Number.isNaN(exp.getTime()) && exp >= startOfToday;
-    return notExpired && (b.stock || 0) > 0 ? sum + Number(b.stock) : sum;
+    exp.setHours(0, 0, 0, 0);
+    const isSafe = !Number.isNaN(exp.getTime()) && exp > cutoff;
+    return isSafe && (b.stock || 0) > 0 ? sum + Number(b.stock) : sum;
   }, 0);
 };
 
@@ -49,6 +53,7 @@ const calculateDistanceKm = (lat1, lon1, lat2, lon2) => {
 
 export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders }) => {
   const { user } = useAuth();
+  const { confirm, showToast } = useDialog();
   const [cartItems, setCartItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState(null);
@@ -68,6 +73,9 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
   const [step, setStep] = useState("cart");
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [lastOrder, setLastOrder] = useState(null);
+
+  // Modal Simulasi Midtrans Lokal (saat backend memakai URL simulated-order-*)
+  const [showSimMidtrans, setShowSimMidtrans] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -249,6 +257,11 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
       return;
     }
 
+    if (newQty > 10) {
+      setErrorMsg("Batas maksimal pembelian adalah 10 unit per jenis obat.");
+      return;
+    }
+
     if (delta > 0 && maxStock !== null && newQty > maxStock) {
       setErrorMsg(`Kuantitas tidak dapat melebihi sisa stok aktif (${maxStock} unit tersedia).`);
       return;
@@ -277,7 +290,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
       setCartItems((prev) => prev.filter((item) => item.id !== cartItemId));
       if (onCartUpdated) onCartUpdated();
     } catch (err) {
-      alert(err.message || "Gagal menghapus item dari keranjang");
+      showToast(err.message || "Gagal menghapus item dari keranjang", "error");
     } finally {
       setUpdatingId(null);
     }
@@ -285,14 +298,20 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
   // Empty entire cart
   const handleClearCart = async () => {
-    if (!window.confirm("Apakah Anda yakin ingin mengosongkan seluruh keranjang belanja?")) return;
+    const ok = await confirm({
+      title: "Kosongkan Keranjang?",
+      message: "Seluruh obat di dalam keranjang belanja Anda akan dihapus.",
+      confirmText: "Ya, Kosongkan",
+      variant: "danger",
+    });
+    if (!ok) return;
     try {
       setLoading(true);
       await api.clearCart();
       setCartItems([]);
       if (onCartUpdated) onCartUpdated();
     } catch (err) {
-      alert(err.message || "Gagal mengosongkan keranjang");
+      showToast(err.message || "Gagal mengosongkan keranjang", "error");
     } finally {
       setLoading(false);
     }
@@ -308,12 +327,24 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
   const isFreeShipping = subtotal >= storeSettings.free_shipping_min_order;
   const shippingCost = cartItems.length === 0 ? 0 : isFreeShipping ? 0 : storeSettings.shipping_cost_default;
   const totalPayment = subtotal + shippingCost;
+  const isCodEligible = totalPayment <= 200000;
+  const isDistanceValid = (gpsState.distance || 0) <= 25;
+
+  useEffect(() => {
+    if (!isCodEligible && formData.payment_method === "COD") {
+      setFormData((prev) => ({ ...prev, payment_method: "MIDTRANS" }));
+    }
+  }, [isCodEligible, formData.payment_method]);
 
   // Submit Checkout
   const handleProcessCheckout = async (e) => {
     e.preventDefault();
     if (!formData.recipient_name || !formData.recipient_phone || !formData.shipping_address) {
-      alert("Mohon lengkapi nama penerima, nomor WhatsApp/telepon, dan alamat pengiriman!");
+      showToast("Mohon lengkapi nama penerima, nomor WhatsApp, dan alamat pengiriman.", "warning");
+      return;
+    }
+    if (!isDistanceValid) {
+      setErrorMsg("Jarak pengantaran melebihi batas maksimal 25 km dari Apotek Hadinata Sampit.");
       return;
     }
 
@@ -338,6 +369,20 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
       };
 
       const res = await api.checkoutOnline(payload);
+
+      if (savedAddresses.length === 0) {
+        api
+          .createAddress({
+            label: "Utama",
+            recipient_name: formData.recipient_name,
+            recipient_phone: formData.recipient_phone,
+            address: formData.shipping_address,
+            latitude: gpsState.latitude,
+            longitude: gpsState.longitude,
+            is_default: true,
+          })
+          .catch(() => {});
+      }
 
       // Clean the cart after checkout
       await api.clearCart();
@@ -374,7 +419,12 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
   // SUCCESS STEP VIEW
   if (step === "success" && lastOrder) {
+    const isSimulatedMidtrans = Boolean(
+      lastOrder.redirect_url && lastOrder.redirect_url.includes("simulated-order-")
+    );
+
     return (
+      <>
       <div className="card animate-fade-in" style={{ maxWidth: "640px", margin: "0 auto", padding: "36px 32px", textAlign: "center" }}>
         <div style={{
           width: "48px",
@@ -393,7 +443,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
         <h2 style={{ fontSize: "1.75rem", marginBottom: "8px" }}>Pesanan Berhasil Dibuat!</h2>
         <p style={{ color: "var(--color-text-muted)", marginBottom: "24px" }}>
-          Nomor Pesanan: <strong>#{lastOrder.order_id}</strong>. Stok obat telah diamankan dengan algoritma FEFO.
+          Nomor Pesanan: <strong>#{lastOrder.order_id}</strong>. Terima kasih, pesanan Anda telah kami terima.
         </p>
 
         <div style={{
@@ -415,12 +465,12 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
             <span style={{ color: "var(--color-text-muted)" }}>Metode Pembayaran:</span>
             <span style={{ fontWeight: 700 }}>
-              {lastOrder.payment_method === "COD" ? "Bayar di Tempat (COD)" : "Midtrans Non-Tunai"}
+              {lastOrder.payment_method === "COD" ? "Bayar di Tempat (COD)" : "Transfer / QRIS"}
             </span>
           </div>
           {lastOrder.payment_deadline && (
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-              <span style={{ color: "var(--color-text-muted)" }}>Batas Pembayaran (30 Menit):</span>
+              <span style={{ color: "var(--color-text-muted)" }}>Bayar Sebelum:</span>
               <span style={{ fontWeight: 700, color: "var(--color-warning)" }}>
                 {new Date(lastOrder.payment_deadline).toLocaleTimeString("id-ID", {
                   hour: "2-digit",
@@ -450,22 +500,42 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
             <div className="alert alert-info" style={{ textAlign: "left", marginBottom: "4px" }}>
               <Truck size={18} />
               <span>
-                Pesanan COD Anda telah masuk ke antrean Admin Apotek. Siapkan uang tunai saat kurir tiba di alamat tujuan.
+                Pesanan COD Anda sedang diproses. Siapkan uang tunai saat kurir tiba di alamat tujuan.
               </span>
             </div>
           )}
-          {lastOrder.redirect_url && (
-            <a
-              href={lastOrder.redirect_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-primary"
-              style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
-            >
-              <CreditCard size={18} />
-              Buka Pembayaran Midtrans Snap
-              <ExternalLink size={16} />
-            </a>
+          {lastOrder.paid ? (
+            <div className="alert alert-success" style={{ textAlign: "left", marginBottom: "4px" }}>
+              <CheckCircle2 size={18} />
+              <span>
+                Pembayaran Lunas! Pesanan #{lastOrder.order_id} sedang diproses oleh Apotek Hadinata.
+              </span>
+            </div>
+          ) : (
+            lastOrder.redirect_url &&
+            (isSimulatedMidtrans ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
+                onClick={() => setShowSimMidtrans(true)}
+              >
+                <CreditCard size={18} />
+                Bayar Sekarang
+              </button>
+            ) : (
+              <a
+                href={lastOrder.redirect_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary"
+                style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
+              >
+                <CreditCard size={18} />
+                Buka Pembayaran Midtrans Snap
+                <ExternalLink size={16} />
+              </a>
+            ))
           )}
 
           <div style={{ display: "flex", gap: "12px", justifyContent: "center" }}>
@@ -487,6 +557,18 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
           </div>
         </div>
       </div>
+
+      <SimulatedMidtransModal
+        isOpen={showSimMidtrans}
+        onClose={() => setShowSimMidtrans(false)}
+        orderId={lastOrder.order_id}
+        amount={lastOrder.total}
+        paymentDeadline={lastOrder.payment_deadline}
+        onSuccess={() => {
+          setLastOrder((prev) => (prev ? { ...prev, paid: true } : prev));
+        }}
+      />
+      </>
     );
   }
 
@@ -565,7 +647,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                 const itemTotal = (med.price || 0) * (item.quantity || 1);
                 const isUpdating = updatingId === item.id;
                 const availableStock = getValidStockFromBatches(med.batches);
-                const isAtMaxStock = availableStock !== null && item.quantity >= availableStock;
+                const maxAllowedQty = availableStock !== null ? Math.min(10, availableStock) : 10;
+                const isAtMaxStock = item.quantity >= maxAllowedQty;
 
                 return (
                   <div key={item.id} className="card cart-item-card" style={{ opacity: isUpdating ? 0.6 : 1 }}>
@@ -582,16 +665,13 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
                     {/* Details */}
                     <div style={{ flex: 1, minWidth: "180px" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px", flexWrap: "wrap" }}>
-                        <span className="badge badge-user" style={{ fontSize: "0.68rem", fontFamily: "var(--font-mono)" }}>
-                          SKU: {med.SKU_code || "MED-OBAT"}
-                        </span>
-                        {availableStock !== null && (
+                      {availableStock !== null && (
+                        <div style={{ marginBottom: "4px" }}>
                           <span style={{ fontSize: "0.73rem", color: isAtMaxStock ? "var(--color-warning)" : "var(--color-text-muted)", fontFamily: "var(--font-mono)" }}>
-                            Sisa stok aktif: {availableStock} unit
+                            Sisa stok tersedia: {availableStock} unit
                           </span>
-                        )}
-                      </div>
+                        </div>
+                      )}
                       <h3 style={{ fontSize: "1.05rem", marginBottom: "4px" }}>{med.name}</h3>
                       <p style={{ color: "var(--accent-price)", fontFamily: "var(--font-display)", fontWeight: 800, fontSize: "1rem" }}>
                         Rp {(med.price || 0).toLocaleString("id-ID")}
@@ -614,7 +694,11 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                         className="qty-btn"
                         onClick={() => handleUpdateQty(item.id, item.quantity, 1, availableStock)}
                         disabled={isUpdating || isAtMaxStock}
-                        title={isAtMaxStock ? `Batas maksimum stok aktif (${availableStock} unit)` : "Tambah kuantitas"}
+                        title={
+                          isAtMaxStock
+                            ? `Batas maksimum pembelian (${maxAllowedQty} unit)`
+                            : "Tambah kuantitas (maks. 10 unit/obat)"
+                        }
                       >
                         <Plus size={14} />
                       </button>
@@ -769,9 +853,9 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                     <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                       <div className="pay-icon-box"><CreditCard size={17} /></div>
                       <div>
-                        <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>Midtrans Non-Tunai</div>
+                        <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>Transfer / QRIS</div>
                         <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-                          QRIS, GoPay, VA (Batas bayar 30 menit)
+                          Transfer Bank, QRIS, &amp; E-Wallet
                         </div>
                       </div>
                     </div>
@@ -779,12 +863,18 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
                   <label
                     className={`payment-radio-card ${formData.payment_method === "COD" ? "active" : ""}`}
-                    onClick={() => setFormData({ ...formData, payment_method: "COD" })}
+                    style={!isCodEligible ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
+                    onClick={() => {
+                      if (isCodEligible) {
+                        setFormData({ ...formData, payment_method: "COD" });
+                      }
+                    }}
                   >
                     <input
                       type="radio"
                       name="payment_method"
                       value="COD"
+                      disabled={!isCodEligible}
                       checked={formData.payment_method === "COD"}
                       onChange={() => { }}
                       style={{ display: "none" }}
@@ -793,37 +883,22 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                       <div className="pay-icon-box"><Banknote size={17} /></div>
                       <div>
                         <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>Bayar di Tempat (COD)</div>
-                        <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-                          Tunai ke kurir saat obat tiba
+                        <div style={{ fontSize: "0.75rem", color: isCodEligible ? "var(--color-text-muted)" : "var(--color-danger)" }}>
+                          {isCodEligible ? "Bayar tunai langsung ke kurir saat tiba" : "Tersedia untuk transaksi hingga Rp 200.000"}
                         </div>
                       </div>
                     </div>
                   </label>
                 </div>
 
-                <div
-                  className="alert alert-warning"
-                  style={{ marginTop: "14px", fontSize: "0.8rem", alignItems: "flex-start" }}
-                >
-                  <AlertCircle size={16} style={{ flexShrink: 0, marginTop: "2px" }} />
-                  <div>
-                    <strong>Ketentuan Pemesanan Apotek Hadinata:</strong>
-                    <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
-                      <li>
-                        <strong>Tanpa Pembatalan Setelah Lunas & Tanpa Retur:</strong> Pesanan yang sudah dibayar
-                        lunas (Midtrans) atau telah di-ACC Admin tidak dapat dibatalkan sepihak maupun diretur.
-                      </li>
-                      <li>
-                        <strong>Batas Bayar Midtrans 30 Menit:</strong> Tagihan Midtrans yang melewati 30 menit otomatis
-                        kedaluwarsa dan stok obat dilepas kembali ke apotek.
-                      </li>
-                      <li>
-                        <strong>Jam Pengantaran (Area Sampit):</strong> Shift 1 (07.00–11.00 WIB) &amp; Shift 2
-                        (13.00–16.00 WIB). Pesanan di luar jam operasional masuk jadwal shift berikutnya.
-                      </li>
-                    </ul>
+                {!isDistanceValid && (
+                  <div className="alert alert-danger" style={{ marginTop: "12px", fontSize: "0.82rem" }}>
+                    <AlertCircle size={16} />
+                    <span>
+                      Jarak alamat ({gpsState.distance} km) melebihi batas pengantaran 25 km dari Apotek Hadinata Sampit.
+                    </span>
                   </div>
-                </div>
+                )}
               </div>
             </form>
           )}
@@ -879,15 +954,22 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
             {step === "cart" ? (
               <button
+                key="btn-go-checkout"
+                type="button"
                 className="btn btn-primary"
                 style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
-                onClick={() => setStep("checkout")}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setErrorMsg("");
+                  setStep("checkout");
+                }}
               >
                 Lanjut ke Checkout
                 <ArrowRight size={18} />
               </button>
             ) : (
               <button
+                key="btn-submit-checkout"
                 type="submit"
                 form="checkout-form"
                 className="btn btn-primary"

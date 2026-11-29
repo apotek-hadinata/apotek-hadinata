@@ -36,12 +36,22 @@ const loadWaveSettings = async (transaction = null) => {
   }
 
   return {
-    maxQuota: Math.max(1, parseInt(map.delivery_batch_max_quota || "15", 10) || 15),
+    maxQuota: Math.max(1, parseInt(map.delivery_batch_max_quota || "10", 10) || 10),
+    dispatchPacketThreshold: Math.max(
+      1,
+      parseInt(map.delivery_dispatch_min_packets || "5", 10) || 5
+    ),
     waitMinutes: Math.max(1, parseInt(map.delivery_wave_wait_minutes || "30", 10) || 30),
     shift1Start: map.shift_1_start || "07:00",
     shift1End: map.shift_1_end || "11:00",
     shift2Start: map.shift_2_start || "13:00",
-    shift2End: map.shift_2_end || "16:00",
+    shift2End: map.shift_2_end || "16:30",
+    orderCutoffTime: map.order_cutoff_time || "16:00",
+    codMaxAmount: Math.max(1, parseInt(map.cod_max_amount || "200000", 10) || 200000),
+    maxDeliveryDistanceKm: Math.max(
+      1,
+      parseFloat(map.max_delivery_distance_km || "25") || 25
+    ),
     midtransDeadlineMinutes: Math.max(
       1,
       parseInt(map.midtrans_payment_deadline_minutes || "30", 10) || 30
@@ -52,19 +62,20 @@ const loadWaveSettings = async (transaction = null) => {
 /**
  * Menentukan target Shift & Tanggal Pengantaran di Sampit:
  * - Shift 1 (07:00–11:00)
- * - Jeda 11:00–13:00 -> otomatis masuk Shift 2 hari ini (13:00–16:00)
- * - Shift 2 (13:00–16:00)
+ * - Jeda 11:00–13:00 -> otomatis masuk Shift 2 hari ini (13:00–16:30)
+ * - Shift 2 (13:00–16:30, batas terima pesanan 16:00)
  * - Lewat 16:00 -> otomatis masuk Shift 1 keesokan hari (07:00–11:00)
  */
 const determineTargetShift = (now = new Date(), cfg = {}) => {
   const s1Start = cfg.shift1Start || "07:00";
   const s1End = cfg.shift1End || "11:00";
   const s2Start = cfg.shift2Start || "13:00";
-  const s2End = cfg.shift2End || "16:00";
+  const s2End = cfg.shift2End || "16:30";
+  const orderCutoff = cfg.orderCutoffTime || "16:00";
 
   const nowMins = now.getHours() * 60 + now.getMinutes();
   const s1EndMins = parseTimeMinutes(s1End, 11 * 60);
-  const s2EndMins = parseTimeMinutes(s2End, 16 * 60);
+  const orderCutoffMins = parseTimeMinutes(orderCutoff, 16 * 60);
 
   if (nowMins < s1EndMins) {
     return {
@@ -74,7 +85,7 @@ const determineTargetShift = (now = new Date(), cfg = {}) => {
       endTime: s1End,
     };
   }
-  if (nowMins < s2EndMins) {
+  if (nowMins < orderCutoffMins) {
     return {
       deliveryDate: formatDateLocal(now),
       batchNumber: 2,
@@ -94,7 +105,7 @@ const determineTargetShift = (now = new Date(), cfg = {}) => {
 };
 
 /**
- * Mengurutkan rute pengantaran dalam 1 gelombang dari jarak terdekat ke terjauh.
+ * Mengurutkan rute pengantaran dalam 1 antrean tugas pengantaran Shift dari jarak terdekat ke terjauh.
  */
 const recalculateWaveRouteOrder = async (deliveryBatchId, transaction = null) => {
   const shippings = await Shipping.findAll({
@@ -124,9 +135,9 @@ const hasAvailableCourier = async (transaction = null) => {
 };
 
 /**
- * Mengevaluasi pemicu keberangkatan pada semua gelombang collecting/waiting_courier:
+ * Mengevaluasi pemicu keberangkatan pada semua antrean Shift collecting/waiting_courier:
  * 1) timer_30m tercapai sejak wave_started_at
- * 2) quota_full tercapai (>= capacity)
+ * 2) quota_full tercapai (>= dispatchPacketThreshold [5 paket] atau >= capacity shift)
  * 3) shift_close tercapai (>= end_time pada delivery_date)
  */
 const evaluateWavesDispatchState = async ({ transaction = null } = {}) => {
@@ -147,7 +158,7 @@ const evaluateWavesDispatchState = async ({ transaction = null } = {}) => {
     let trigger = wave.dispatch_trigger || null;
 
     if (!trigger) {
-      if (count >= wave.capacity) {
+      if (count >= wave.capacity || count >= cfg.dispatchPacketThreshold) {
         trigger = "quota_full";
       } else if (wave.wave_started_at) {
         const deadlineMs = new Date(wave.wave_started_at).getTime() + cfg.waitMinutes * 60 * 1000;
@@ -159,7 +170,7 @@ const evaluateWavesDispatchState = async ({ transaction = null } = {}) => {
       if (!trigger && wave.end_time) {
         const todayStr = formatDateLocal(now);
         const nowMins = now.getHours() * 60 + now.getMinutes();
-        const endMins = parseTimeMinutes(wave.end_time, 16 * 60);
+        const endMins = parseTimeMinutes(wave.end_time, 16 * 60 + 30);
         if (wave.delivery_date < todayStr || (wave.delivery_date === todayStr && nowMins >= endMins)) {
           trigger = "shift_close";
         }
@@ -176,7 +187,7 @@ const evaluateWavesDispatchState = async ({ transaction = null } = {}) => {
 };
 
 /**
- * Menambahkan pesanan yang baru di-ACC Admin ke gelombang aktif pada Shift Sampit.
+ * Menambahkan pesanan yang baru di-ACC Admin ke antrean tugas pengantaran Shift Sampit.
  */
 const assignOrderToDeliveryWave = async ({ orderId, transaction = null }) => {
   const shipping = await Shipping.findOne({ where: { order_id: orderId }, transaction });

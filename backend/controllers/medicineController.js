@@ -3,6 +3,7 @@ const { Medicine, MedicineBatch, Category, StockLog, User, sequelize } = require
 const { Op } = require("sequelize");
 const { recordActivityLog } = require("../utils/activityLogger");
 const { checkAndNotifyInventoryAlerts } = require("../utils/inventoryAlerts");
+const { isBatchSafeForOnlineSale } = require("../utils/expiryHelper");
 
 // Helper: catat log mutasi stok secara aman tanpa menggagalkan transaksi utama
 const recordStockLogSafe = async (payload) => {
@@ -14,7 +15,7 @@ const recordStockLogSafe = async (payload) => {
 };
 
 // ==========================================
-// 1. DOMAIN: MEDICINE (MASTER DATA OBAT)
+// 1. DOMAIN: MEDICINE (KATALOG DATA OBAT NON-RESEP)
 // ==========================================
 
 // Upload File Foto Produk Obat (Multer)
@@ -107,21 +108,30 @@ exports.getAllMedicines = async (req, res, next) => {
       include: [{ model: Category }, { model: MedicineBatch, as: "batches" }],
     });
 
+    const data = include_all
+      ? medicines
+      : medicines.map((m) => {
+          const plain = m.toJSON();
+          plain.batches = (plain.batches || []).filter((b) => isBatchSafeForOnlineSale(b));
+          return plain;
+        });
+
     return res.status(200).json({
       status: "success",
-      data: medicines,
+      data,
     });
   } catch (error) {
     next(error);
   }
 };
 
-// Read Expired & Near-Expiry Inventory Batches (Daftar Inventory Kadaluwarsa Admin)
+// Read Expired & Near-Expiry Inventory Batches (Daftar Inventory Kadaluwarsa Admin - Merah <=0, Oranye 1-30, Kuning 31-90)
 exports.getExpiredBatches = async (req, res, next) => {
   try {
     const daysParam = Math.max(0, parseInt(req.query.within_days || "0", 10) || 0);
-    const cutoff = new Date();
-    cutoff.setHours(0, 0, 0, 0);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const cutoff = new Date(today);
     cutoff.setDate(cutoff.getDate() + daysParam);
     const cutoffStr = cutoff.toISOString().slice(0, 10);
 
@@ -138,10 +148,24 @@ exports.getExpiredBatches = async (req, res, next) => {
       order: [["expiry_date", "ASC"]],
     });
 
+    const formatted = batches.map((b) => {
+      const plain = b.toJSON ? b.toJSON() : b;
+      const exp = new Date(plain.expiry_date);
+      exp.setHours(0, 0, 0, 0);
+      const daysRemaining = Math.ceil((exp.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      const risk_category =
+        daysRemaining <= 0 ? "expired" : daysRemaining <= 30 ? "quarantine_30d" : "warning_90d";
+      return {
+        ...plain,
+        days_remaining: daysRemaining,
+        risk_category,
+      };
+    });
+
     return res.status(200).json({
       status: "success",
-      total: batches.length,
-      data: batches,
+      total: formatted.length,
+      data: formatted,
     });
   } catch (error) {
     next(error);
@@ -239,7 +263,7 @@ exports.deleteMedicine = async (req, res, next) => {
     await recordActivityLog({
       admin_id: req.user?.id,
       action: "DELETE_MEDICINE",
-      description: `Admin menghapus master obat #${id} (${medName})`,
+      description: `Admin menghapus obat #${id} (${medName}) dari katalog`,
       entity_type: "Medicine",
       entity_id: Number(id),
       req,
@@ -290,7 +314,7 @@ exports.addMedicineBatch = async (req, res, next) => {
     const medicine = await Medicine.findByPk(medicine_id, { transaction: t });
     if (!medicine) {
       await t.rollback();
-      return res.status(404).json({ message: "Gagal menambah batch, master obat tidak ditemukan" });
+      return res.status(404).json({ message: "Gagal menambah batch, data obat di katalog tidak ditemukan" });
     }
 
     const newBatch = await MedicineBatch.create(
@@ -429,6 +453,55 @@ exports.updateMedicineBatch = async (req, res, next) => {
     return res.status(200).json({
       status: "success",
       message: "Kloter stok (batch) berhasil diperbarui",
+      data: batch,
+    });
+  } catch (error) {
+    await t.rollback();
+    next(error);
+  }
+};
+
+// Tarik Fisik Kloter Kedaluwarsa / Karantina dari Rak (Menolkan stok & mencatat mutasi stok)
+exports.pullExpiredBatch = async (req, res, next) => {
+  const t = await sequelize.transaction();
+  try {
+    const { batchId } = req.params;
+    const batch = await MedicineBatch.findByPk(batchId, { transaction: t });
+
+    if (!batch) {
+      await t.rollback();
+      return res.status(404).json({ message: "Kloter stok (batch) tidak ditemukan" });
+    }
+
+    const prevStock = batch.stock || 0;
+    await batch.update({ stock: 0 }, { transaction: t });
+    await t.commit();
+
+    if (prevStock > 0) {
+      await recordStockLogSafe({
+        medicine_id: batch.medicine_id,
+        batch_id: batch.id,
+        admin_id: req.user?.id || null,
+        activity_type: "adjustment",
+        quantity: prevStock,
+        stock_before: prevStock,
+        stock_after: 0,
+        notes: `Penarikan fisik kloter kedaluwarsa/karantina ${batch.batch_number} (ED: ${batch.expiry_date}) dari rak`,
+      });
+    }
+
+    await recordActivityLog({
+      admin_id: req.user?.id,
+      action: "PULL_EXPIRED_BATCH",
+      description: `Admin menarik kloter ${batch.batch_number} (stok ${prevStock} -> 0) dari rak jual`,
+      entity_type: "MedicineBatch",
+      entity_id: batch.id,
+      req,
+    });
+
+    return res.status(200).json({
+      status: "success",
+      message: `Kloter ${batch.batch_number} berhasil ditarik dari rak (stok menjadi 0).`,
       data: batch,
     });
   } catch (error) {

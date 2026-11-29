@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
+import { useDialog } from "../context/DialogContext";
 import { printOrderReceipt } from "../utils/printReceipt";
 import {
   ArrowLeft,
@@ -45,6 +46,7 @@ const extractPaymentMethodLabel = (order) => {
 };
 
 export const AdminOrders = ({ onBack }) => {
+  const { confirm, showToast } = useDialog();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState(null);
@@ -79,14 +81,30 @@ export const AdminOrders = ({ onBack }) => {
   }, []);
 
   const handleUpdateStatus = async (orderId, newStatus, paymentStatus) => {
-    const confirmLabels = {
-      processing: `Setujui (ACC) Pesanan #${orderId} dan masukkan ke Gelombang Pengiriman Shift?`,
-      completed: `Tandai Pesanan #${orderId} sebagai Selesai & Lunas?`,
-      cancelled: `Batalkan Pesanan #${orderId}? Stok batch obat akan dikembalikan secara otomatis.`,
+    const confirmMeta = {
+      processing: {
+        title: `Setujui (ACC) Pesanan #${orderId}?`,
+        message: "Pesanan akan dimasukkan ke Antrean Pengiriman Shift untuk diambil kurir.",
+        confirmText: "Ya, ACC Pesanan",
+        variant: "primary",
+      },
+      completed: {
+        title: `Selesaikan Pesanan #${orderId}?`,
+        message: "Tandai pesanan ini sebagai Selesai & Lunas.",
+        confirmText: "Ya, Tandai Selesai",
+        variant: "primary",
+      },
+      cancelled: {
+        title: `Batalkan Pesanan #${orderId}?`,
+        message: "Stok kloter obat yang terpakai akan dikembalikan secara otomatis.",
+        confirmText: "Ya, Batalkan",
+        variant: "danger",
+      },
     };
 
-    if (confirmLabels[newStatus] && !window.confirm(confirmLabels[newStatus])) {
-      return;
+    if (confirmMeta[newStatus]) {
+      const ok = await confirm(confirmMeta[newStatus]);
+      if (!ok) return;
     }
 
     try {
@@ -94,7 +112,7 @@ export const AdminOrders = ({ onBack }) => {
       await api.updateOrderStatus(orderId, newStatus, paymentStatus);
 
       const successLabels = {
-        processing: `Pesanan #${orderId} berhasil di-ACC dan dijadwalkan ke gelombang pengantaran!`,
+        processing: `Pesanan #${orderId} berhasil di-ACC dan dijadwalkan ke antrean Shift pengantaran!`,
         completed: `Pesanan #${orderId} telah ditandai selesai.`,
         cancelled: `Pesanan #${orderId} dibatalkan dan stok FEFO telah dikembalikan.`,
       };
@@ -108,6 +126,30 @@ export const AdminOrders = ({ onBack }) => {
       }
     } catch (err) {
       notify("error", err.message || "Gagal memperbarui status pesanan");
+    } finally {
+      setActionId(null);
+    }
+  };
+
+  const handleConfirmFailedReturn = async (orderId) => {
+    const ok = await confirm({
+      title: `Konfirmasi Pengembalian Paket #${orderId}?`,
+      message: `Pastikan fisik paket gagal antar Pesanan #${orderId} & setoran COD telah kembali utuh ke apotek sebelum memulihkan stok FEFO.`,
+      confirmText: "Ya, Konfirmasi Kembali",
+      variant: "warning",
+    });
+    if (!ok) return;
+    try {
+      setActionId(orderId);
+      const res = await api.confirmFailedPackageReturn(orderId);
+      notify("success", res?.message || `Paket gagal #${orderId} dikonfirmasi kembali & stok dipulihkan.`);
+      await loadOrders();
+      if (selectedOrder && selectedOrder.id === orderId) {
+        const detail = await api.getOrderById(orderId);
+        if (detail?.data) setSelectedOrder(detail.data);
+      }
+    } catch (err) {
+      notify("error", err.message || "Gagal mengonfirmasi pengembalian paket.");
     } finally {
       setActionId(null);
     }
@@ -132,7 +174,7 @@ export const AdminOrders = ({ onBack }) => {
       case "ready_to_ship":
         return (
           <span className="badge badge-kurir">
-            <Package size={12} /> Masuk Gelombang Kurir
+            <Package size={12} /> Siap Antar Shift Kurir
           </span>
         );
       case "shipping":
@@ -206,7 +248,7 @@ export const AdminOrders = ({ onBack }) => {
 
   const handleExportOrdersCsv = () => {
     if (orders.length === 0) {
-      alert("Belum ada data transaksi untuk diekspor.");
+      showToast("Belum ada data transaksi untuk diekspor.", "warning");
       return;
     }
     const headers = ["No Nota", "Waktu", "Kanal", "Pelanggan", "Metode Pembayaran", "Status Bayar", "Status Pesanan", "Total (Rp)"];
@@ -248,7 +290,7 @@ export const AdminOrders = ({ onBack }) => {
           </button>
           <h1>Manajemen & Validasi Pesanan Online</h1>
           <p style={{ color: "var(--color-text-muted)" }}>
-            Setujui (ACC) pesanan lunas Midtrans atau COD untuk dijadwalkan ke gelombang pengantaran kurir internal.
+            Setujui (ACC) pesanan lunas Midtrans atau COD untuk dijadwalkan ke shift pengantaran kurir internal.
           </p>
         </div>
 
@@ -290,7 +332,7 @@ export const AdminOrders = ({ onBack }) => {
             <Truck size={15} />
           </div>
           <div className="stat-val">{activeDeliveryCount}</div>
-          <div className="stat-lbl">Dalam gelombang shift Sampit</div>
+          <div className="stat-lbl">Dalam antrean Shift 1/2 Sampit</div>
         </div>
 
         <div className="stat-card">
@@ -329,7 +371,7 @@ export const AdminOrders = ({ onBack }) => {
           {[
             { key: "all", label: "Semua" },
             { key: "pending", label: `Menunggu ACC (${waitingAccCount})` },
-            { key: "processing", label: "Masuk Gelombang" },
+            { key: "processing", label: "Antrean Shift" },
             { key: "shipping", label: "Sedang Diantar" },
             { key: "completed", label: "Selesai" },
             { key: "cancelled", label: "Batal / Kedaluwarsa" },
@@ -389,7 +431,7 @@ export const AdminOrders = ({ onBack }) => {
                 const buyerPhone = ord.recipient_phone || ord.customer?.phone || ord.User?.phone || "-";
                 const payMethod = extractPaymentMethodLabel(ord);
                 const courierName = ord.Shipping?.admin?.name || null;
-                const batchInfo = ord.Shipping?.DeliveryBatch || null;
+                const batchInfo = ord.Shipping?.deliveryBatch || ord.Shipping?.DeliveryBatch || null;
                 const isBusy = actionId === ord.id;
 
                 return (
@@ -454,7 +496,7 @@ export const AdminOrders = ({ onBack }) => {
                       <div>{renderStatusBadge(ord.order_status)}</div>
                       {batchInfo && (
                         <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)", marginTop: "3px" }}>
-                          Shift {batchInfo.batch_number} • Wave #{batchInfo.wave_number}
+                          Shift {batchInfo.batch_number} • Kloter #{batchInfo.wave_number}
                           {ord.Shipping?.route_order ? ` • Rute #${ord.Shipping.route_order}` : ""}
                         </div>
                       )}
@@ -479,7 +521,7 @@ export const AdminOrders = ({ onBack }) => {
                               className="btn btn-sm btn-primary"
                               disabled={isBusy}
                               onClick={() => handleUpdateStatus(ord.id, "processing")}
-                              title="Setujui pesanan & masukkan ke gelombang pengantaran"
+                              title="Setujui pesanan & masukkan ke antrean Shift pengantaran"
                             >
                               <CheckCircle2 size={14} /> ACC
                             </button>
@@ -503,6 +545,17 @@ export const AdminOrders = ({ onBack }) => {
                             title="Selesaikan pesanan secara manual"
                           >
                             <CheckCircle2 size={14} /> Selesai
+                          </button>
+                        )}
+
+                        {ord.Shipping?.shipping_status === "failed" && !ord.Shipping?.return_confirmed_at && (
+                          <button
+                            className="btn btn-sm btn-primary"
+                            disabled={isBusy}
+                            onClick={() => handleConfirmFailedReturn(ord.id)}
+                            title="Konfirmasi penerimaan fisik paket gagal kembali & pulihkan stok FEFO"
+                          >
+                            Konfirmasi Kembali
                           </button>
                         )}
 
@@ -587,6 +640,15 @@ export const AdminOrders = ({ onBack }) => {
                   <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px dashed var(--color-border)" }}>
                     <Truck size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: "6px" }} />
                     Kurir Pengantar: <strong>{selectedOrder.Shipping.admin.name}</strong> ({selectedOrder.Shipping.shipping_status})
+                    {selectedOrder.Shipping.recipient_received_by && ` • Penerima: ${selectedOrder.Shipping.recipient_received_by}`}
+                    {selectedOrder.Shipping.failure_reason && ` • Alasan gagal: ${selectedOrder.Shipping.failure_reason}`}
+                    {selectedOrder.Shipping.proof_photo && (
+                      <div>
+                        <a href={selectedOrder.Shipping.proof_photo} target="_blank" rel="noopener noreferrer" style={{ color: "var(--color-primary)", fontWeight: 600, fontSize: "0.8rem" }}>
+                          Lihat Foto Bukti Pengantaran &rarr;
+                        </a>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -722,6 +784,16 @@ export const AdminOrders = ({ onBack }) => {
                     onClick={() => handleUpdateStatus(selectedOrder.id, "completed", "paid")}
                   >
                     <CheckCircle2 size={14} /> Tandai Selesai
+                  </button>
+                )}
+
+                {selectedOrder.Shipping?.shipping_status === "failed" && !selectedOrder.Shipping?.return_confirmed_at && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={actionId === selectedOrder.id}
+                    onClick={() => handleConfirmFailedReturn(selectedOrder.id)}
+                  >
+                    <CheckCircle2 size={14} /> Konfirmasi Paket Kembali
                   </button>
                 )}
               </div>

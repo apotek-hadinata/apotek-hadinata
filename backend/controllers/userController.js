@@ -1,7 +1,7 @@
 "use strict";
 
 const { Op } = require("sequelize");
-const { User } = require("../models");
+const { User, Shipping } = require("../models");
 const bcrypt = require("bcrypt");
 const { recordActivityLog } = require("../utils/activityLogger");
 
@@ -34,17 +34,27 @@ exports.getAllUsers = async (req, res, next) => {
   }
 };
 
-// 2. Admin Membuat Akun Staf / Kurir / Admin Baru
+// 2. Admin Membuat Akun Kurir Internal Baru (Akun Admin Bersifat Tunggal)
 exports.createUserByAdmin = async (req, res, next) => {
   try {
-    const { name, email, phone, password, address, role } = req.body;
+    const { name, email, phone, password, address, role, license_plate } = req.body;
 
     if (!name || !email || !password) {
       return res.status(400).json({ message: "Nama, email, dan password wajib diisi." });
     }
 
     const validRoles = ["admin", "kurir", "user"];
-    const targetRole = validRoles.includes(role) ? role : "user";
+    const targetRole = validRoles.includes(role) ? role : "kurir";
+
+    if (targetRole === "admin") {
+      const existingAdmin = await User.findOne({ where: { role: "admin" } });
+      if (existingAdmin) {
+        return res.status(400).json({
+          message:
+            "Akun Admin bersifat tunggal. Gunakan formulir ini untuk mendaftarkan akun Kurir Internal.",
+        });
+      }
+    }
 
     const existing = await User.findOne({ where: { email } });
     if (existing) {
@@ -60,12 +70,15 @@ exports.createUserByAdmin = async (req, res, next) => {
       password: hashedPassword,
       address: address ? String(address).trim() : null,
       role: targetRole,
-      courier_status: targetRole === "kurir" ? "available" : null,
+      courier_status: targetRole === "kurir" ? "offline" : null,
+      license_plate: targetRole === "kurir" && license_plate ? String(license_plate).trim() : null,
+      is_active: true,
+      cod_blocked: false,
     });
 
     await recordActivityLog({
       admin_id: req.user.id,
-      action: "CREATE_STAFF_ACCOUNT",
+      action: "CREATE_COURIER_ACCOUNT",
       description: `Admin #${req.user.id} membuat akun ${targetRole} baru: ${newUser.name} (${newUser.email})`,
       entity_type: "User",
       entity_id: newUser.id,
@@ -74,13 +87,15 @@ exports.createUserByAdmin = async (req, res, next) => {
 
     return res.status(201).json({
       status: "success",
-      message: `Akun ${targetRole} baru berhasil dibuat.`,
+      message: `Akun ${targetRole === "kurir" ? "Kurir Internal" : targetRole} baru berhasil dibuat.`,
       data: {
         id: newUser.id,
         name: newUser.name,
         email: newUser.email,
         phone: newUser.phone,
         role: newUser.role,
+        license_plate: newUser.license_plate,
+        is_active: newUser.is_active,
         address: newUser.address,
       },
     });
@@ -109,6 +124,15 @@ exports.updateUserRole = async (req, res, next) => {
       return res.status(400).json({ message: "Anda tidak dapat mencabut hak akses admin Anda sendiri." });
     }
 
+    if (role === "admin" && user.role !== "admin") {
+      const existingAdmin = await User.findOne({ where: { role: "admin" } });
+      if (existingAdmin && existingAdmin.id !== user.id) {
+        return res.status(400).json({
+          message: "Akun Admin bersifat tunggal dan tidak dapat ditambah lagi.",
+        });
+      }
+    }
+
     const oldRole = user.role;
     await user.update({
       role,
@@ -132,6 +156,119 @@ exports.updateUserRole = async (req, res, next) => {
         name: user.name,
         email: user.email,
         role: user.role,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// 4. Admin Mereset Kata Sandi Kurir Internal
+exports.resetCourierPassword = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const newPassword = String(req.body?.new_password || "").trim();
+
+    if (newPassword.length < 6) {
+      return res.status(400).json({
+        message: "Kata sandi baru kurir minimal terdiri dari 6 karakter.",
+      });
+    }
+
+    const target = await User.findByPk(id);
+    if (!target) {
+      return res.status(404).json({ message: "Akun kurir tidak ditemukan." });
+    }
+
+    if (target.role !== "kurir") {
+      return res.status(400).json({
+        message: "Reset kata sandi melalui Admin hanya berlaku untuk akun Kurir Internal.",
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await target.update({ password: hashedPassword });
+
+    await recordActivityLog({
+      admin_id: req.user.id,
+      action: "RESET_COURIER_PASSWORD",
+      description: `Admin #${req.user.id} mereset kata sandi Kurir Internal #${target.id} (${target.name})`,
+      entity_type: "User",
+      entity_id: target.id,
+      req,
+    });
+
+    return res.status(200).json({
+      status: "success",
+      message: `Kata sandi Kurir Internal ${target.name} berhasil direset.`,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// 5. Admin Memperbarui Data / Status Aktif / Blokir COD Pengguna (Kurir & Pelanggan)
+exports.updateUserByAdmin = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { name, phone, address, license_plate, is_active, cod_blocked } = req.body;
+
+    const target = await User.findByPk(id);
+    if (!target) {
+      return res.status(404).json({ message: "Pengguna tidak ditemukan." });
+    }
+
+    if (is_active === false && target.id === req.user.id) {
+      return res.status(400).json({ message: "Anda tidak dapat menonaktifkan akun Admin aktif." });
+    }
+
+    if (is_active === false && target.role === "kurir") {
+      const activeDeliveryCount = await Shipping.count({
+        where: { admin_id: target.id, shipping_status: "shipping" },
+      });
+      if (activeDeliveryCount > 0) {
+        return res.status(400).json({
+          message:
+            "Kurir tidak dapat dinonaktifkan karena masih memiliki paket yang sedang diantar.",
+        });
+      }
+    }
+
+    await target.update({
+      name: name !== undefined && String(name).trim() !== "" ? String(name).trim() : target.name,
+      phone: phone !== undefined ? String(phone).trim() : target.phone,
+      address: address !== undefined ? String(address).trim() : target.address,
+      license_plate:
+        license_plate !== undefined
+          ? license_plate
+            ? String(license_plate).trim()
+            : null
+          : target.license_plate,
+      is_active: is_active !== undefined ? Boolean(is_active) : target.is_active,
+      cod_blocked: cod_blocked !== undefined ? Boolean(cod_blocked) : target.cod_blocked,
+    });
+
+    await recordActivityLog({
+      admin_id: req.user.id,
+      action: "UPDATE_USER_BY_ADMIN",
+      description: `Admin memperbarui data/status akun #${target.id} (${target.name}) [aktif=${target.is_active}, blokir_cod=${target.cod_blocked}]`,
+      entity_type: "User",
+      entity_id: target.id,
+      req,
+    });
+
+    return res.status(200).json({
+      status: "success",
+      message: `Data akun ${target.name} berhasil diperbarui.`,
+      data: {
+        id: target.id,
+        name: target.name,
+        email: target.email,
+        phone: target.phone,
+        role: target.role,
+        license_plate: target.license_plate,
+        is_active: target.is_active,
+        cod_blocked: target.cod_blocked,
       },
     });
   } catch (error) {

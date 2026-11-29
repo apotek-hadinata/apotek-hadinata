@@ -1,23 +1,22 @@
-import React, { useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
 import { DashboardCourier } from "./DashboardCourier";
+import { NotificationsPage } from "./NotificationsPage";
+import { NotificationBell } from "../components/NotificationBell";
 import {
-  Truck,
   LogOut,
-  ExternalLink,
-  MapPin,
-  Clock,
 } from "lucide-react";
 
 export const CourierPortal = () => {
   const { user, isAuthenticated, role, logout } = useAuth();
   const { navigate } = useRouter();
+  const [showNotifications, setShowNotifications] = useState(false);
 
   // Route protection
   useEffect(() => {
     if (!isAuthenticated) {
-      navigate("/login");
+      navigate("/kurir/login");
     } else if (role !== "kurir") {
       if (role === "admin") navigate("/admin");
       else navigate("/");
@@ -30,14 +29,14 @@ export const CourierPortal = () => {
         <div className="auth-card-container" style={{ textAlign: "center" }}>
           <h2>Akses Terbatas Kurir Internal</h2>
           <p style={{ color: "var(--color-text-muted)", margin: "12px 0 20px" }}>
-            Halaman ini khusus untuk staf pengantar dan logistik kurir internal Apotek Hadinata.
+            Halaman ini khusus untuk Kurir Internal Apotek Hadinata.
           </p>
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => navigate("/login")}
+            onClick={() => navigate("/kurir/login")}
           >
-            Masuk sebagai Kurir
+            Masuk sebagai Kurir Internal
           </button>
         </div>
       </div>
@@ -46,7 +45,7 @@ export const CourierPortal = () => {
 
   const handleLogout = () => {
     logout();
-    navigate("/login");
+    navigate("/kurir/login");
   };
 
   return (
@@ -55,9 +54,11 @@ export const CourierPortal = () => {
       <header className="portal-header courier-header">
         <div className="portal-header-inner">
           <div className="portal-brand">
-            <div className="portal-brand-badge courier-badge">
-              <Truck size={18} />
-            </div>
+            <img
+              src="/logo-apotek.png"
+              alt="Logo Apotek Hadinata"
+              className="portal-brand-logo"
+            />
             <div>
               <div className="portal-brand-title">
                 APOTEK <span>HADINATA</span>
@@ -67,10 +68,15 @@ export const CourierPortal = () => {
           </div>
 
           <div className="portal-header-actions">
+            <NotificationBell
+              onOpenPage={() => setShowNotifications((prev) => !prev)}
+              isActive={showNotifications}
+            />
+
             <div className="portal-user-badge">
               <div className="portal-user-info">
                 <span className="portal-user-name">{user?.name || "Rizky Pratama"}</span>
-                <span className="portal-user-role">Staf Kurir Lapangan</span>
+                <span className="portal-user-role">Kurir Internal</span>
               </div>
             </div>
 
@@ -90,7 +96,15 @@ export const CourierPortal = () => {
       {/* Main Courier Content View */}
       <main className="portal-main-content">
         <div className="portal-content-wrapper animate-fade-in" style={{ maxWidth: "1100px", margin: "0 auto", padding: "16px" }}>
-          <DashboardCourier />
+          {showNotifications ? (
+            <NotificationsPage
+              role="kurir"
+              onBack={() => setShowNotifications(false)}
+              onNavigateTarget={() => setShowNotifications(false)}
+            />
+          ) : (
+            <DashboardCourier />
+          )}
         </div>
       </main>
     </div>

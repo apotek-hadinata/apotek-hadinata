@@ -51,6 +51,8 @@ export const DashboardAdmin = ({ onNavigate }) => {
     };
 
     fetchData();
+    const interval = setInterval(fetchData, 60000);
+    return () => clearInterval(interval);
   }, []);
 
   const startOfToday = new Date();
@@ -127,13 +129,13 @@ export const DashboardAdmin = ({ onNavigate }) => {
         </div>
 
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          <button className="btn btn-secondary btn-sm" onClick={() => onNavigate("admin_settings")}>
-            <SlidersHorizontal size={15} /> Pengaturan & Staf
+          <button className="btn btn-secondary btn-sm" onClick={() => onNavigate("settings")}>
+            <SlidersHorizontal size={15} /> Pengaturan &amp; Kurir
           </button>
-          <button className="btn btn-secondary btn-sm" onClick={() => onNavigate("admin_orders")}>
+          <button className="btn btn-secondary btn-sm" onClick={() => onNavigate("orders")}>
             <Package size={15} /> Validasi Pesanan
           </button>
-          <button className="btn btn-primary btn-sm" onClick={() => onNavigate("admin_medicines")}>
+          <button className="btn btn-primary btn-sm" onClick={() => onNavigate("medicines")}>
             <Plus size={15} /> Kelola Inventori
           </button>
         </div>
@@ -151,7 +153,7 @@ export const DashboardAdmin = ({ onNavigate }) => {
         <div
           className="stat-card"
           style={{ cursor: "pointer", borderLeft: "4px solid var(--color-primary)" }}
-          onClick={() => onNavigate("admin_orders")}
+          onClick={() => onNavigate("orders")}
         >
           <div className="stat-card-top">
             <span>Total Omzet Lunas</span>
@@ -166,7 +168,7 @@ export const DashboardAdmin = ({ onNavigate }) => {
         <div
           className="stat-card"
           style={{ cursor: "pointer", borderLeft: "4px solid var(--ink-forest)" }}
-          onClick={() => onNavigate("admin_orders")}
+          onClick={() => onNavigate("orders")}
         >
           <div className="stat-card-top">
             <span>Pendapatan Hari Ini</span>
@@ -181,7 +183,7 @@ export const DashboardAdmin = ({ onNavigate }) => {
         <div
           className="stat-card"
           style={{ cursor: "pointer", borderLeft: "4px solid var(--accent-price)" }}
-          onClick={() => onNavigate("admin_orders")}
+          onClick={() => onNavigate("orders")}
         >
           <div className="stat-card-top">
             <span>Logistik Kurir Aktif</span>
@@ -196,16 +198,16 @@ export const DashboardAdmin = ({ onNavigate }) => {
 
       {/* Typographic Operational Metric Row */}
       <div className="stats-grid">
-        <div className="stat-card" style={{ cursor: "pointer" }} onClick={() => onNavigate("admin_medicines")}>
+        <div className="stat-card" style={{ cursor: "pointer" }} onClick={() => onNavigate("medicines")}>
           <div className="stat-card-top">
-            <span>Master Sediaan Obat</span>
+            <span>Katalog Obat Non-Resep</span>
             <Layers size={15} />
           </div>
           <div className="stat-val">{medicines.length}</div>
           <div className="stat-lbl">{categories.length} kategori terdaftar</div>
         </div>
 
-        <div className="stat-card" style={{ cursor: "pointer" }} onClick={() => onNavigate("admin_medicines")}>
+        <div className="stat-card" style={{ cursor: "pointer" }} onClick={() => onNavigate("medicines")}>
           <div className="stat-card-top">
             <span>Stok Aktif (Unit FEFO)</span>
             <Package size={15} />
@@ -214,7 +216,7 @@ export const DashboardAdmin = ({ onNavigate }) => {
           <div className="stat-lbl">{allBatches.length} kloter batch tercatat</div>
         </div>
 
-        <div className="stat-card" style={{ cursor: "pointer" }} onClick={() => onNavigate("admin_orders")}>
+        <div className="stat-card" style={{ cursor: "pointer" }} onClick={() => onNavigate("orders")}>
           <div className="stat-card-top">
             <span>Menunggu Validasi (ACC)</span>
             <Clock size={15} />
@@ -225,7 +227,7 @@ export const DashboardAdmin = ({ onNavigate }) => {
           <div className="stat-lbl">Dari total {orders.length} transaksi tercatat</div>
         </div>
 
-        <div className="stat-card" style={{ cursor: "pointer" }} onClick={() => onNavigate("admin_chats")}>
+        <div className="stat-card" style={{ cursor: "pointer" }} onClick={() => onNavigate("chats")}>
           <div className="stat-card-top">
             <span>Konsultasi Pelanggan</span>
             <MessageSquare size={15} />
@@ -259,10 +261,10 @@ export const DashboardAdmin = ({ onNavigate }) => {
             <div>
               <h3 style={{ fontSize: "0.95rem" }}>Antrean Transaksi Terbaru</h3>
               <span style={{ fontSize: "0.76rem", color: "var(--color-text-muted)" }}>
-                Pesanan online pelanggan & transaksi kasir gerai
+                Antrean pesanan online pelanggan Apotek Hadinata
               </span>
             </div>
-            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate("admin_orders")}>
+            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate("orders")}>
               Semua Pesanan <ArrowRight size={13} />
             </button>
           </div>
@@ -295,7 +297,7 @@ export const DashboardAdmin = ({ onNavigate }) => {
                     <tr
                       key={ord.id}
                       style={{ cursor: "pointer" }}
-                      onClick={() => onNavigate("admin_orders")}
+                      onClick={() => onNavigate("orders")}
                     >
                       <td><strong>#{ord.id}</strong></td>
                       <td>{ord.recipient_name || ord.customer?.name || "Pelanggan"}</td>
@@ -341,7 +343,7 @@ export const DashboardAdmin = ({ onNavigate }) => {
                 5 kloter aktif dengan masa kedaluwarsa paling dekat
               </span>
             </div>
-            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate("admin_medicines")}>
+            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate("medicines")}>
               Audit Batch <ArrowRight size={13} />
             </button>
           </div>
@@ -376,7 +378,7 @@ export const DashboardAdmin = ({ onNavigate }) => {
                       <tr
                         key={b.id}
                         style={{ cursor: "pointer" }}
-                        onClick={() => onNavigate("admin_medicines")}
+                        onClick={() => onNavigate("medicines")}
                       >
                         <td>
                           <strong>{b.medicineName}</strong>

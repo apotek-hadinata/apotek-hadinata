@@ -47,7 +47,7 @@ module.exports = (sequelize, DataTypes) => {
       capacity: {
         type: DataTypes.INTEGER,
         allowNull: false,
-        defaultValue: 15,
+        defaultValue: 10,
         validate: {
           min: 1,
           isInt: true,

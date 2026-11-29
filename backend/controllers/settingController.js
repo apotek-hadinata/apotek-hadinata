@@ -6,13 +6,18 @@ const { recordActivityLog } = require("../utils/activityLogger");
 const DEFAULT_SETTINGS = [
   {
     setting_key: "delivery_batch_max_quota",
-    setting_value: "15",
-    description: "Kuota maksimal pesanan per gelombang pengantaran Sampit (bawaan 15)",
+    setting_value: "10",
+    description: "Kuota bawaan maksimal pesanan per shift pengantaran Sampit (bawaan 10)",
+  },
+  {
+    setting_key: "delivery_dispatch_min_packets",
+    setting_value: "5",
+    description: "Jumlah paket terkumpul sebagai pemicu keberangkatan cepat kurir (bawaan 5 paket)",
   },
   {
     setting_key: "delivery_wave_wait_minutes",
     setting_value: "30",
-    description: "Timer tunggu gelombang pengantaran setelah pesanan pertama ACC (menit)",
+    description: "Timer tunggu pengumpulan tugas pengantaran setelah pesanan pertama ACC (menit)",
   },
   {
     setting_key: "shift_1_start",
@@ -31,8 +36,23 @@ const DEFAULT_SETTINGS = [
   },
   {
     setting_key: "shift_2_end",
+    setting_value: "16:30",
+    description: "Jam tutup Shift 2 Siang pengantaran kurir internal (16:30 WIB)",
+  },
+  {
+    setting_key: "order_cutoff_time",
     setting_value: "16:00",
-    description: "Jam tutup Shift 2 Siang pengantaran kurir internal",
+    description: "Batas akhir penerimaan pesanan online harian (07:00–16:00 WIB)",
+  },
+  {
+    setting_key: "cod_max_amount",
+    setting_value: "200000",
+    description: "Batas nominal maksimal pembayaran Cash on Delivery / COD (Rupiah)",
+  },
+  {
+    setting_key: "max_delivery_distance_km",
+    setting_value: "25",
+    description: "Batas jarak maksimal layanan pengantaran wilayah Sampit (KM)",
   },
   {
     setting_key: "midtrans_payment_deadline_minutes",
@@ -62,11 +82,11 @@ const DEFAULT_SETTINGS = [
   {
     setting_key: "sipa_number",
     setting_value: "464/SIPA-120/2026",
-    description: "Nomor Surat Izin Praktik Apoteker (SIPA) resmi Kementerian Kesehatan",
+    description: "Nomor registrasi izin operasional farmasi resmi Apotek Hadinata",
   },
   {
     setting_key: "operational_hours",
-    setting_value: "Shift 1: 07.00 - 11.00 | Shift 2: 13.00 - 16.00 WIB",
+    setting_value: "Shift 1: 07.00 - 11.00 | Shift 2: 13.00 - 16.30 WIB (Terima Pesanan 07.00 - 16.00 WIB)",
     description: "Jam pengantaran kurir internal Apotek Hadinata Sampit",
   },
   {

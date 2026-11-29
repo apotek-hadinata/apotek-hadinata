@@ -11,13 +11,13 @@ exports.validateRegister = [
 ];
 
 exports.validateLogin = [
-  body("email").isEmail().withMessage("Email wajib diisi dengan benar"),
+  body("email").trim().notEmpty().withMessage("Email atau nomor WhatsApp wajib diisi"),
   body("password").notEmpty().withMessage("Password tidak boleh kosong"),
   validateResult,
 ];
 
 exports.validateForgotPassword = [
-  body("email").isEmail().withMessage("Email terdaftar wajib diisi dengan benar").normalizeEmail(),
+  body("email").trim().notEmpty().withMessage("Email atau nomor WhatsApp terdaftar wajib diisi"),
   validateResult,
 ];
 

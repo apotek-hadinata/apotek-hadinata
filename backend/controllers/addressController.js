@@ -50,6 +50,13 @@ exports.createAddress = async (req, res, next) => {
       transaction: t,
     });
 
+    if (countExisting >= 5) {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Maksimal 5 alamat pengantaran yang dapat disimpan per akun Pelanggan.",
+      });
+    }
+
     // Jika alamat pertama, otomatis jadikan default
     const makeDefault = Boolean(is_default) || countExisting === 0;
 
@@ -67,8 +74,8 @@ exports.createAddress = async (req, res, next) => {
         recipient_name: String(recipient_name).trim(),
         recipient_phone: String(recipient_phone).trim(),
         address: String(address).trim(),
-        latitude: Number(latitude) || -7.7956,
-        longitude: Number(longitude) || 110.3695,
+        latitude: Number(latitude) || -2.5332,
+        longitude: Number(longitude) || 112.9561,
         is_default: makeDefault,
       },
       { transaction: t }

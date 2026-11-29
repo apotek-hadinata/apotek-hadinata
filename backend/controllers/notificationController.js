@@ -109,3 +109,25 @@ exports.deleteNotification = async (req, res, next) => {
     next(error);
   }
 };
+
+// 5. Hapus Semua Notifikasi Milik User yang Sedang Login (Bulk Delete)
+exports.deleteAllNotifications = async (req, res, next) => {
+  const t = await sequelize.transaction();
+  try {
+    const userId = req.user.id;
+    const deletedCount = await Notification.destroy({
+      where: { user_id: userId },
+      transaction: t,
+    });
+    await t.commit();
+
+    return res.status(200).json({
+      status: "success",
+      message: "Semua notifikasi berhasil dihapus",
+      deletedCount,
+    });
+  } catch (error) {
+    await t.rollback();
+    next(error);
+  }
+};

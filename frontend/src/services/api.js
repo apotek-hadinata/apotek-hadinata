@@ -46,6 +46,7 @@ async function request(endpoint, options = {}) {
 
 export const api = {
   // Auth
+  requestRegisterOtp: (body) => request("/auth/register/request-otp", { method: "POST", body: JSON.stringify(body) }),
   register: (body) => request("/auth/register", { method: "POST", body: JSON.stringify(body) }),
   login: (body) => request("/auth/login", { method: "POST", body: JSON.stringify(body) }),
   forgotPassword: (body) => request("/auth/forgot-password", { method: "POST", body: JSON.stringify(body) }),
@@ -79,6 +80,7 @@ export const api = {
   getStockLogs: () => request("/medicines/stock-logs"),
   getExpiredBatches: (withinDays = 0) => request(`/medicines/expired-batches?within_days=${withinDays}`),
   addMedicineBatch: (body) => request("/medicines/batches", { method: "POST", body: JSON.stringify(body) }),
+  pullExpiredBatch: (batchId) => request(`/medicines/batches/${batchId}/pull`, { method: "PUT" }),
   updateMedicineBatch: (batchId, body) => request(`/medicines/batches/${batchId}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteMedicineBatch: (batchId) => request(`/medicines/batches/${batchId}`, { method: "DELETE" }),
 
@@ -104,6 +106,7 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payment_status ? { order_status, payment_status } : { order_status }),
     }),
+  confirmFailedPackageReturn: (id) => request(`/orders/${id}/confirm-return`, { method: "PUT" }),
   cancelMyOrder: (id, cancel_reason) =>
     request(`/orders/${id}/cancel`, {
       method: "POST",
@@ -111,17 +114,29 @@ export const api = {
     }),
 
   // Shipping & Delivery Batches
+  uploadDeliveryProof: (file) => {
+    const formData = new FormData();
+    formData.append("image", file);
+    return request("/shipping/upload-proof", { method: "POST", body: formData });
+  },
   updateCourierStatus: (courier_status) =>
     request("/shipping/courier-status", { method: "PUT", body: JSON.stringify({ courier_status }) }),
   getAvailableJobs: () => request("/shipping/jobs"),
   getMyShipments: () => request("/shipping/my-shipments"),
   claimDeliveryWave: (batchId) => request(`/shipping/waves/${batchId}/claim`, { method: "PUT" }),
   pickupShipping: (id) => request(`/shipping/${id}/pickup`, { method: "PUT" }),
-  updateShippingStatus: (id, shipping_status, failure_reason) =>
-    request(`/shipping/${id}/status`, {
+  updateShippingStatus: (id, shipping_status, extra = undefined) => {
+    const body =
+      typeof extra === "string"
+        ? { shipping_status, failure_reason: extra }
+        : extra && typeof extra === "object"
+        ? { shipping_status, ...extra }
+        : { shipping_status };
+    return request(`/shipping/${id}/status`, {
       method: "PUT",
-      body: JSON.stringify(failure_reason ? { shipping_status, failure_reason } : { shipping_status }),
-    }),
+      body: JSON.stringify(body),
+    });
+  },
   getDeliveryBatches: (params = {}) => {
     const query = new URLSearchParams(params).toString();
     return request(`/shipping/delivery-batches${query ? `?${query}` : ""}`);
@@ -139,13 +154,16 @@ export const api = {
   getAllSettingsAdmin: () => request("/settings/admin"),
   updateSettings: (settingsMap) => request("/settings", { method: "PUT", body: JSON.stringify(settingsMap) }),
 
-  // User & Staff Management (Users)
+  // User & Courier Management (Users)
   getAllUsers: (params = {}) => {
     const query = new URLSearchParams(params).toString();
     return request(`/users${query ? `?${query}` : ""}`);
   },
   createUserByAdmin: (body) => request("/users", { method: "POST", body: JSON.stringify(body) }),
+  updateUserByAdmin: (id, body) => request(`/users/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   updateUserRole: (id, role) => request(`/users/${id}/role`, { method: "PUT", body: JSON.stringify({ role }) }),
+  resetCourierPassword: (id, new_password) =>
+    request(`/users/${id}/reset-password`, { method: "PUT", body: JSON.stringify({ new_password }) }),
 
   // Activity Logs Audit Trail (ActivityLogs)
   getActivityLogs: (params = {}) => {
@@ -158,10 +176,12 @@ export const api = {
   getChatHistory: () => request("/chats/history"),
   getAdminChatRooms: () => request("/chats/admin/rooms"),
   getAdminChatHistory: (roomId) => request(`/chats/admin/history/${roomId}`),
+  endChatSession: (roomId) => request(`/chats/admin/rooms/${roomId}/end`, { method: "DELETE" }),
 
   // Notifications
   getNotifications: () => request("/notifications"),
   markNotificationRead: (id) => request(`/notifications/${id}/read`, { method: "PUT" }),
   markAllNotificationsRead: () => request("/notifications/read-all", { method: "PUT" }),
   deleteNotification: (id) => request(`/notifications/${id}`, { method: "DELETE" }),
+  deleteAllNotifications: () => request("/notifications", { method: "DELETE" }),
 };

@@ -23,6 +23,7 @@ const {
   assignOrderToDeliveryWave,
   releaseExpiredMidtransOrders,
 } = require("../utils/deliveryWaveService");
+const { isBatchSafeForOnlineSale } = require("../utils/expiryHelper");
 
 const serializeOrder = (orderInstance) => {
   const plain = orderInstance.toJSON ? orderInstance.toJSON() : orderInstance;
@@ -34,11 +35,7 @@ const serializeOrder = (orderInstance) => {
 };
 
 const isBatchValidForDispense = (batch) => {
-  if (!batch || (batch.stock || 0) <= 0) return false;
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const exp = new Date(batch.expiry_date);
-  return !Number.isNaN(exp.getTime()) && exp >= startOfToday;
+  return isBatchSafeForOnlineSale(batch);
 };
 
 const createSafeNotifications = async (records) => {
@@ -122,11 +119,25 @@ exports.createOnlineOrder = async (req, res, next) => {
     const chosenMethod = isCod ? "COD" : payment_method === "QRIS" ? "QRIS" : "MIDTRANS";
 
     const waveCfg = await loadWaveSettings(t);
+    const maxDistanceKm = waveCfg.maxDeliveryDistanceKm || 25;
+    if (distance !== undefined && distance !== null && Number(distance) > maxDistanceKm) {
+      await t.rollback();
+      return res.status(400).json({
+        message: `Jarak alamat tujuan (${Number(distance)} km) melebihi batas pengantaran maksimal ${maxDistanceKm} km dari Apotek Hadinata Sampit.`,
+      });
+    }
+
     const paymentDeadline = isCod
       ? null
       : new Date(Date.now() + waveCfg.midtransDeadlineMinutes * 60 * 1000);
 
     const buyer = await User.findByPk(userId, { transaction: t });
+    if (isCod && buyer?.cod_blocked) {
+      await t.rollback();
+      return res.status(403).json({
+        message: "Metode pembayaran COD sedang diblokir untuk akun Anda. Silakan gunakan pembayaran Midtrans Non-Tunai.",
+      });
+    }
 
     let totalItemsPrice = 0;
     const orderItemsData = [];
@@ -206,6 +217,13 @@ exports.createOnlineOrder = async (req, res, next) => {
     }
 
     const totalPayment = totalItemsPrice + (shipping_cost || 0);
+    const codMaxAmount = waveCfg.codMaxAmount || 200000;
+    if (isCod && totalPayment > codMaxAmount) {
+      await t.rollback();
+      return res.status(400).json({
+        message: `Pembayaran COD hanya tersedia untuk total pesanan maksimal Rp ${codMaxAmount.toLocaleString("id-ID")}. Silakan gunakan pembayaran Midtrans Non-Tunai.`,
+      });
+    }
 
     const newOrder = await Order.create(
       {
@@ -519,7 +537,7 @@ exports.verifyOrderPayment = async (req, res, next) => {
         ...admins.map((a) => ({
           user_id: a.id,
           title: `Pembayaran Lunas #${order.id} Siap ACC`,
-          message: `Pesanan #${order.id} telah lunas via Midtrans dan menunggu ACC Admin untuk masuk gelombang pengantaran.`,
+          message: `Pesanan #${order.id} telah lunas via Midtrans dan menunggu ACC Admin untuk masuk antrean pengantaran Shift.`,
           type: "order_status",
           order_id: order.id,
         })),
@@ -530,7 +548,7 @@ exports.verifyOrderPayment = async (req, res, next) => {
         payment_status: "paid",
         order_status: nextOrderStatus,
         midtrans_status: midtransStatusLabel,
-        message: "Pembayaran terverifikasi LUNAS! Pesanan masuk antrean ACC Admin untuk gelombang pengantaran.",
+        message: "Pembayaran terverifikasi LUNAS! Pesanan masuk antrean ACC Admin untuk dijadwalkan ke Shift pengantaran.",
       });
     }
 
@@ -566,7 +584,7 @@ const orderIncludes = [
   {
     model: Shipping,
     include: [
-      { model: User, as: "admin", attributes: ["id", "name", "phone", "role", "courier_status"] },
+      { model: User, as: "admin", attributes: ["id", "name", "phone", "role", "courier_status", "license_plate"] },
       { model: DeliveryBatch, as: "deliveryBatch" },
     ],
   },
@@ -632,7 +650,7 @@ exports.getOrderById = async (req, res, next) => {
 };
 
 // ==========================================
-// 4. ACC / TOLAK PESANAN OLEH ADMIN (+ MASUK GELOMBANG SHIFT SAMPIT)
+// 4. ACC / TOLAK PESANAN OLEH ADMIN (+ MASUK ANTREAN SHIFT SAMPIT)
 // ==========================================
 exports.updateOrderStatus = async (req, res, next) => {
   const t = await sequelize.transaction();
@@ -709,7 +727,7 @@ exports.updateOrderStatus = async (req, res, next) => {
         notes:
           notes ||
           (assignedWave
-            ? `Di-ACC Admin & masuk Gelombang #${assignedWave.wave_number} Shift ${assignedWave.batch_number} (${assignedWave.start_time}-${assignedWave.end_time})`
+            ? `Di-ACC Admin & masuk Antrean Shift ${assignedWave.batch_number} (${assignedWave.start_time}-${assignedWave.end_time}) #${assignedWave.wave_number}`
             : `Diperbarui oleh Admin (#${req.user.id})`),
       },
       { transaction: t }
@@ -727,12 +745,12 @@ exports.updateOrderStatus = async (req, res, next) => {
     });
 
     const shiftInfo = assignedWave
-      ? ` (Gelombang #${assignedWave.wave_number} Shift ${assignedWave.batch_number}: ${assignedWave.start_time}-${assignedWave.end_time})`
+      ? ` (Shift ${assignedWave.batch_number}: ${assignedWave.start_time}-${assignedWave.end_time}, Urutan #${assignedWave.wave_number})`
       : "";
 
     const statusLabels = {
       processing: `telah disetujui (ACC) Admin dan masuk antrean pengantaran${shiftInfo}`,
-      ready_to_ship: `siap diberangkatkan pada gelombang pengantaran${shiftInfo}`,
+      ready_to_ship: `siap diberangkatkan pada jadwal pengantaran${shiftInfo}`,
       shipping: "sedang dalam pengantaran menuju alamat Anda",
       completed: "telah selesai. Terima kasih telah berbelanja di Apotek Hadinata",
       cancelled: "telah dibatalkan oleh pihak Apotek",
@@ -754,7 +772,7 @@ exports.updateOrderStatus = async (req, res, next) => {
       couriers.forEach((c) => {
         notifs.push({
           user_id: c.id,
-          title: `Antrean Gelombang Baru #${order.id}`,
+          title: `Tugas Pengantaran Baru #${order.id}`,
           message: `Pesanan #${order.id} masuk antrean Shift ${assignedWave?.batch_number || 1}${shiftInfo}.`,
           type: "order_status",
           order_id: order.id,
@@ -859,6 +877,86 @@ exports.cancelMyOrder = async (req, res, next) => {
         id: order.id,
         order_status: "cancelled",
       },
+    });
+  } catch (error) {
+    await t.rollback();
+    next(error);
+  }
+};
+
+// ==========================================
+// 6. KONFIRMASI PENGEMBALIAN PAKET GAGAL OLEH ADMIN (RESTOCK FEFO + COD REMIT)
+// ==========================================
+exports.confirmFailedPackageReturn = async (req, res, next) => {
+  const t = await sequelize.transaction();
+  try {
+    const { id } = req.params;
+    const order = await Order.findByPk(id, {
+      include: [{ model: Shipping }],
+      transaction: t,
+    });
+
+    if (!order || !order.Shipping) {
+      await t.rollback();
+      return res.status(404).json({ message: "Data pesanan atau pengiriman tidak ditemukan." });
+    }
+
+    if (order.Shipping.shipping_status !== "failed") {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Konfirmasi kembali hanya berlaku untuk pengantaran berstatus gagal (failed).",
+      });
+    }
+
+    if (order.Shipping.return_confirmed_at) {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Pengembalian paket gagal untuk pesanan ini sudah dikonfirmasi sebelumnya.",
+      });
+    }
+
+    await restockOrderFefo({
+      orderId: order.id,
+      actorId: req.user.id,
+      notePrefix: "Konfirmasi penerimaan fisik paket gagal kembali oleh Admin",
+      transaction: t,
+    });
+
+    await order.Shipping.update(
+      {
+        return_confirmed_at: new Date(),
+        return_confirmed_by: req.user.id,
+        cod_remitted: true,
+      },
+      { transaction: t }
+    );
+
+    await OrderStatusHistory.create(
+      {
+        order_id: order.id,
+        changed_by: req.user.id,
+        old_status: order.order_status,
+        new_status: order.order_status,
+        notes: "Admin mengonfirmasi penerimaan paket gagal antar & memulihkan stok FEFO",
+      },
+      { transaction: t }
+    ).catch(() => {});
+
+    await t.commit();
+
+    await recordActivityLog({
+      admin_id: req.user.id,
+      action: "CONFIRM_FAILED_RETURN",
+      description: `Admin mengonfirmasi paket gagal kembali untuk Pesanan #${order.id} & memulihkan stok FEFO`,
+      entity_type: "Order",
+      entity_id: order.id,
+      req,
+    });
+
+    return res.status(200).json({
+      status: "success",
+      message: `Paket gagal Pesanan #${order.id} dikonfirmasi kembali ke apotek dan stok FEFO telah dipulihkan.`,
+      data: order.Shipping,
     });
   } catch (error) {
     await t.rollback();

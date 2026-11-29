@@ -12,14 +12,28 @@ exports.handleMidtransNotification = async (req, res, next) => {
     const fraudStatus = statusResponse.fraud_status;
     const midtransOrderId = statusResponse.order_id; // Format: ORDER-{id}-{timestamp}
 
-    // 1. Validasi SHA-512 Signature Key Resmi Midtrans
+    // 1. Validasi Wajib SHA-512 Signature Key Resmi Midtrans
     const serverKey = process.env.MIDTRANS_SERVER_KEY;
-    if (serverKey && statusResponse.signature_key && statusResponse.status_code && statusResponse.gross_amount) {
+    if (serverKey) {
+      if (
+        !statusResponse.signature_key ||
+        !statusResponse.status_code ||
+        !statusResponse.gross_amount ||
+        !midtransOrderId
+      ) {
+        return res.status(401).json({
+          status: "error",
+          message: "Signature key atau parameter verifikasi Midtrans tidak lengkap.",
+        });
+      }
       const payloadString = `${midtransOrderId}${statusResponse.status_code}${statusResponse.gross_amount}${serverKey}`;
       const calculatedSignature = crypto.createHash("sha512").update(payloadString).digest("hex");
 
       if (calculatedSignature !== statusResponse.signature_key) {
-        return res.status(401).json({ message: "Signature key Midtrans tidak valid." });
+        return res.status(401).json({
+          status: "error",
+          message: "Signature key Midtrans tidak valid.",
+        });
       }
     }
 

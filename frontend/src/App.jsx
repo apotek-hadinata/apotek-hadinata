@@ -1,6 +1,7 @@
 import React from "react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { RouterProvider, useRouter } from "./context/RouterContext";
+import { DialogProvider } from "./context/DialogContext";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
@@ -16,9 +17,11 @@ function AppContent() {
     return (
       <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <div style={{ textAlign: "center" }}>
-          <div className="brand-icon-wrapper" style={{ margin: "0 auto 12px", width: "42px", height: "42px", fontSize: "1.1rem" }}>
-            H+
-          </div>
+          <img
+            src="/logo-apotek.png"
+            alt="Logo Apotek Hadinata"
+            style={{ width: "56px", height: "56px", objectFit: "contain", margin: "0 auto 12px", display: "block" }}
+          />
           <p style={{ color: "var(--color-primary)", fontWeight: 700, fontSize: "0.95rem" }}>
             Memuat Sistem Apotek Hadinata...
           </p>
@@ -27,19 +30,29 @@ function AppContent() {
     );
   }
 
-  // 1. Halaman / Layout Khusus Portal Admin
+  // 1. Halaman Login Khusus Portal Admin
+  if (currentPath === "/admin/login") {
+    return <LoginPage portal="admin" />;
+  }
+
+  // 2. Halaman / Layout Khusus Portal Admin
   if (currentPath.startsWith("/admin")) {
     return <AdminPortal />;
   }
 
-  // 2. Halaman / Layout Khusus Portal Logistik Kurir
+  // 3. Halaman Login Khusus Portal Logistik Kurir
+  if (currentPath === "/kurir/login") {
+    return <LoginPage portal="kurir" />;
+  }
+
+  // 4. Halaman / Layout Khusus Portal Logistik Kurir
   if (currentPath.startsWith("/kurir")) {
     return <CourierPortal />;
   }
 
-  // 3. Halaman Khusus Login
+  // 5. Halaman Khusus Login Pelanggan
   if (currentPath === "/login") {
-    return <LoginPage />;
+    return <LoginPage portal="pelanggan" />;
   }
 
   // 4. Halaman Khusus Register
@@ -60,7 +73,9 @@ export default function App() {
   return (
     <AuthProvider>
       <RouterProvider>
-        <AppContent />
+        <DialogProvider>
+          <AppContent />
+        </DialogProvider>
       </RouterProvider>
     </AuthProvider>
   );

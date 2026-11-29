@@ -25,12 +25,18 @@ exports.authenticateToken = async (req, res, next) => {
         });
       }
 
-      // Opsional: Cek ke database apakah user-nya masih aktif/ada
+      // Cek ke database apakah user-nya masih ada & aktif
       const userCheck = await User.findByPk(decoded.id);
       if (!userCheck) {
         return res.status(404).json({
           status: "error",
           message: "Pengguna yang terkait dengan token ini tidak ditemukan.",
+        });
+      }
+      if (userCheck.is_active === false) {
+        return res.status(403).json({
+          status: "error",
+          message: "Akun Anda sedang dinonaktifkan oleh Admin Apotek.",
         });
       }
 

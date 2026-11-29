@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
 import {
   Search,
-  ShoppingCart,
+  ShoppingBag,
   LogOut,
   User,
   Package,
@@ -12,8 +13,6 @@ import {
   MessageSquare,
   Bell,
   LayoutDashboard,
-  CheckCheck,
-  Trash2,
   X,
   CheckCircle2,
   AlertCircle,
@@ -23,6 +22,10 @@ import {
   MapPin,
   Plus,
   Star,
+  Menu,
+  Pencil,
+  ShieldCheck,
+  Home,
 } from "lucide-react";
 
 export const Navbar = ({
@@ -32,13 +35,14 @@ export const Navbar = ({
   searchValue = "",
   onSearchChange,
   onSearchSubmit,
+  isHomeOverlay = false,
 }) => {
   const { user, isAuthenticated, role, logout, updateProfile } = useAuth();
+  const { confirm } = useDialog();
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
-  // Notifications State
+  // Notifications State (unread count synced via polling + custom event)
   const [notifications, setNotifications] = useState([]);
-  const [isNotifOpen, setIsNotifOpen] = useState(false);
-  const notifRef = useRef(null);
 
   // Profile Modal State
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -60,6 +64,7 @@ export const Navbar = ({
   const [addresses, setAddresses] = useState([]);
   const [loadingAddresses, setLoadingAddresses] = useState(false);
   const [showAddAddressForm, setShowAddAddressForm] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState(null);
   const [newAddressForm, setNewAddressForm] = useState({
     label: "Rumah",
     recipient_name: "",
@@ -101,72 +106,24 @@ export const Navbar = ({
     loadNotifications();
     if (!isAuthenticated) return;
     const interval = setInterval(loadNotifications, 10000);
-    return () => clearInterval(interval);
+    const onExternalUpdate = () => loadNotifications();
+    window.addEventListener("apotek:notifications-updated", onExternalUpdate);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("apotek:notifications-updated", onExternalUpdate);
+    };
   }, [isAuthenticated, currentTab]);
 
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (notifRef.current && !notifRef.current.contains(e.target)) {
-        setIsNotifOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
   const unreadCount = notifications.filter((n) => !n.is_read).length;
-  const showMarketplaceSearch = !isAuthenticated || role === "user";
 
-  const handleToggleNotif = () => {
-    const next = !isNotifOpen;
-    setIsNotifOpen(next);
-    if (next) loadNotifications();
-  };
-
-  const handleClickNotifItem = async (notif) => {
-    if (!notif.is_read) {
-      try {
-        await api.markNotificationRead(notif.id);
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === notif.id ? { ...n, is_read: true } : n))
-        );
-      } catch {
-        // ignore
-      }
-    }
-
-    if (notif.type === "chat") {
-      onSelectTab(role === "admin" ? "admin_chats" : "chat");
-    } else if (notif.type === "new_order" || notif.type === "order_status") {
-      if (role === "admin") onSelectTab("admin_orders");
-      else if (role === "kurir") onSelectTab("courier_jobs");
-      else onSelectTab("orders");
-    } else if (notif.type === "near_expiry" || notif.type === "stock") {
-      if (role === "admin") onSelectTab("admin_medicines");
-    }
-    setIsNotifOpen(false);
-  };
-
-  const handleMarkAllRead = async () => {
-    try {
-      await api.markAllNotificationsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleDeleteNotif = async (e, id) => {
-    e.stopPropagation();
-    try {
-      await api.deleteNotification(id);
-      setNotifications((prev) => prev.filter((n) => n.id !== id));
-    } catch {
-      // ignore
-    }
+  const handleOpenNotificationsPage = () => {
+    if (role === "admin") onSelectTab("admin_notifications");
+    else if (role === "kurir") onSelectTab("courier_notifications");
+    else onSelectTab("notifications");
   };
 
   const handleOpenProfile = () => {
+    if (role !== "user") return;
     setProfileTab("biodata");
     setProfileForm({
       name: user?.name || "",
@@ -202,7 +159,13 @@ export const Navbar = ({
   };
 
   const handleDeleteAddress = async (id) => {
-    if (!window.confirm("Hapus alamat ini dari buku alamat?")) return;
+    const ok = await confirm({
+      title: "Hapus Alamat?",
+      message: "Alamat yang dihapus tidak dapat dikembalikan ke buku alamat Anda.",
+      confirmText: "Ya, Hapus",
+      variant: "danger",
+    });
+    if (!ok) return;
     try {
       await api.deleteAddress(id);
       await fetchAddresses();
@@ -212,19 +175,38 @@ export const Navbar = ({
     }
   };
 
-  const handleCreateAddress = async (e) => {
+  const handleStartEditAddress = (addr) => {
+    setEditingAddressId(addr.id);
+    setNewAddressForm({
+      label: addr.label || "Rumah",
+      recipient_name: addr.recipient_name || "",
+      recipient_phone: addr.recipient_phone || "",
+      address: addr.address || "",
+      is_default: Boolean(addr.is_default),
+    });
+    setShowAddAddressForm(true);
+    setProfileFeedback({ type: "", text: "" });
+  };
+
+  const handleSaveAddress = async (e) => {
     e.preventDefault();
     try {
       setProfileSaving(true);
       setProfileFeedback({ type: "", text: "" });
-      await api.createAddress({
+      const payload = {
         label: newAddressForm.label || "Rumah",
         recipient_name: newAddressForm.recipient_name || user?.name || "Penerima",
         recipient_phone: newAddressForm.recipient_phone || user?.phone || "08123456789",
         address: newAddressForm.address,
         is_default: Boolean(newAddressForm.is_default),
-      });
+      };
+      if (editingAddressId) {
+        await api.updateAddress(editingAddressId, payload);
+      } else {
+        await api.createAddress(payload);
+      }
       setShowAddAddressForm(false);
+      setEditingAddressId(null);
       setNewAddressForm({
         label: "Rumah",
         recipient_name: user?.name || "",
@@ -233,9 +215,14 @@ export const Navbar = ({
         is_default: false,
       });
       await fetchAddresses();
-      setProfileFeedback({ type: "success", text: "Alamat baru berhasil ditambahkan ke buku alamat." });
+      setProfileFeedback({
+        type: "success",
+        text: editingAddressId
+          ? "Alamat berhasil diperbarui."
+          : "Alamat baru berhasil ditambahkan ke buku alamat.",
+      });
     } catch (err) {
-      setProfileFeedback({ type: "error", text: err.message || "Gagal menyimpan alamat baru." });
+      setProfileFeedback({ type: "error", text: err.message || "Gagal menyimpan alamat." });
     } finally {
       setProfileSaving(false);
     }
@@ -246,7 +233,7 @@ export const Navbar = ({
     try {
       setProfileSaving(true);
       setProfileFeedback({ type: "", text: "" });
-      await updateProfile(profileForm);
+      await updateProfile({ name: profileForm.name, address: profileForm.address });
       setProfileFeedback({ type: "success", text: "Profil & alamat utama berhasil diperbarui." });
       setTimeout(() => {
         setIsProfileOpen(false);
@@ -293,472 +280,377 @@ export const Navbar = ({
     if (onSearchSubmit) {
       onSearchSubmit(searchValue);
     }
+    setIsDrawerOpen(false);
   };
 
-  const getRoleBadge = () => {
-    switch (role) {
-      case "admin":
-        return <span className="badge badge-admin">Admin</span>;
-      case "kurir":
-        return <span className="badge badge-kurir">Kurir</span>;
-      case "user":
-        return <span className="badge badge-user">Pelanggan</span>;
-      default:
-        return null;
-    }
+  const navigateFromDrawer = (tab) => {
+    onSelectTab(tab);
+    setIsDrawerOpen(false);
   };
 
   return (
     <>
-      <header className="site-header">
-        <nav className="navbar">
-          <div className="navbar-inner">
-            {/* Brand Logo */}
-            <div
-              className="brand-logo"
-              style={{ cursor: "pointer" }}
-              onClick={() =>
-                onSelectTab(
-                  role === "admin"
-                    ? "admin_dashboard"
-                    : role === "kurir"
-                    ? "courier_jobs"
-                    : "catalog"
-                )
-              }
+      {/* MEDILAZAR MAIN HEADER (OVERLAY ON HERO / WHITE ON SUB-PAGES) */}
+      <header className={`ml-header-wrap ${isHomeOverlay ? "is-overlay" : ""}`}>
+        <div className="ml-container ml-header-inner">
+          {/* Left: Teal Menu Pill */}
+          <div className="ml-header-left">
+            <button
+              type="button"
+              className="ml-menu-pill"
+              onClick={() => setIsDrawerOpen(true)}
+              aria-label="Buka Menu Navigasi"
             >
-              <div className="brand-icon-wrapper">
-                H+
-                <span className="brand-icon-badge">RX</span>
-              </div>
-              <div>
-                <div className="brand-title">
-                  APOTEK <span>HADINATA</span>
-                </div>
-                <div className="brand-subtitle">Beli Obat Online & Konsultasi</div>
-              </div>
-            </div>
+              <Menu size={17} />
+              <span>Menu</span>
+            </button>
+          </div>
 
-            {/* K24Klik-Style Integrated Header Search Bar (Visible for Guests & Customers) */}
-            {showMarketplaceSearch && (
-              <form className="header-search-form" onSubmit={handleFormSearch}>
-                <input
-                  type="text"
-                  className="header-search-input"
-                  placeholder="Cari obat, vitamin, atau suplemen..."
-                  value={searchValue}
-                  onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
-                />
-                {searchValue && (
-                  <button
-                    type="button"
-                    className="header-search-clear"
-                    aria-label="Bersihkan pencarian"
-                    onClick={() => {
-                      if (onSearchChange) onSearchChange("");
-                      if (onSearchSubmit) onSearchSubmit("");
-                    }}
-                  >
-                    <X size={15} />
-                  </button>
-                )}
-                <button type="submit" className="header-search-btn">
-                  <Search size={15} strokeWidth={2.3} />
-                  <span>Cari</span>
-                </button>
-              </form>
-            )}
-
-            {/* Right Navigation Actions */}
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
-              {isAuthenticated ? (
-                <>
-                  {/* Role: USER (PELANGGAN) */}
-                  {role === "user" && (
-                    <div className="nav-actions-group">
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "catalog" ? "active" : ""}`}
-                          onClick={() => onSelectTab("catalog")}
-                          aria-label="Beranda Katalog"
-                        >
-                          <Store size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Katalog</span>
-                        </button>
-                        <div className="nav-tooltip">Katalog Obat</div>
-                      </div>
-
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "chat" ? "active" : ""}`}
-                          onClick={() => onSelectTab("chat")}
-                          aria-label="Chat Apoteker"
-                        >
-                          <MessageSquare size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Apoteker</span>
-                        </button>
-                        <div className="nav-tooltip">Konsultasi Apoteker</div>
-                      </div>
-
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "orders" ? "active" : ""}`}
-                          onClick={() => onSelectTab("orders")}
-                          aria-label="Pesanan Saya"
-                        >
-                          <Package size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Pesanan</span>
-                        </button>
-                        <div className="nav-tooltip">Riwayat Pesanan</div>
-                      </div>
-
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "cart" ? "active" : ""}`}
-                          onClick={() => onSelectTab("cart")}
-                          aria-label="Keranjang Belanja"
-                        >
-                          <ShoppingCart size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Troli</span>
-                          {cartCount > 0 && <span className="nav-cart-badge">{cartCount}</span>}
-                        </button>
-                        <div className="nav-tooltip">
-                          Keranjang {cartCount > 0 ? `(${cartCount})` : ""}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Role: ADMIN */}
-                  {role === "admin" && (
-                    <div className="nav-actions-group">
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "admin_dashboard" ? "active" : ""}`}
-                          onClick={() => onSelectTab("admin_dashboard")}
-                          aria-label="Ringkasan Operasional"
-                        >
-                          <LayoutDashboard size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Ringkasan</span>
-                        </button>
-                        <div className="nav-tooltip">Ringkasan Operasional</div>
-                      </div>
-
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "admin_medicines" ? "active" : ""}`}
-                          onClick={() => onSelectTab("admin_medicines")}
-                          aria-label="Inventori & Kloter FEFO"
-                        >
-                          <Layers size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Inventori FEFO</span>
-                        </button>
-                        <div className="nav-tooltip">Inventori & Kloter FEFO</div>
-                      </div>
-
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "admin_orders" ? "active" : ""}`}
-                          onClick={() => onSelectTab("admin_orders")}
-                          aria-label="Validasi Pesanan"
-                        >
-                          <Package size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Pesanan</span>
-                        </button>
-                        <div className="nav-tooltip">Validasi Pesanan</div>
-                      </div>
-
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "admin_chats" ? "active" : ""}`}
-                          onClick={() => onSelectTab("admin_chats")}
-                          aria-label="Konsol Konsultasi"
-                        >
-                          <MessageSquare size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Live Chat</span>
-                        </button>
-                        <div className="nav-tooltip">Konsol Konsultasi</div>
-                      </div>
-
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "admin_settings" ? "active" : ""}`}
-                          onClick={() => onSelectTab("admin_settings")}
-                          aria-label="Pengaturan & Staf"
-                        >
-                          <SlidersHorizontal size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Pengaturan & Staf</span>
-                        </button>
-                        <div className="nav-tooltip">Pengaturan Apotek, Staf & Log Audit</div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Role: KURIR */}
-                  {role === "kurir" && (
-                    <div className="nav-actions-group">
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "courier_jobs" ? "active" : ""}`}
-                          onClick={() => onSelectTab("courier_jobs")}
-                          aria-label="Antrean Tugas"
-                        >
-                          <Truck size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Tugas Antar</span>
-                        </button>
-                        <div className="nav-tooltip">Antrean Tugas Antar</div>
-                      </div>
-
-                      <div className="nav-item-wrapper">
-                        <button
-                          className={`nav-icon-btn ${currentTab === "courier_active" ? "active" : ""}`}
-                          onClick={() => onSelectTab("courier_active")}
-                          aria-label="Pengantaran Saya"
-                        >
-                          <Package size={16} strokeWidth={2} />
-                          <span className="nav-btn-label">Pengantaran</span>
-                        </button>
-                        <div className="nav-tooltip">Pengantaran & Riwayat</div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Notification Bell */}
-                  <div className="nav-item-wrapper" ref={notifRef}>
-                    <button
-                      className={`nav-icon-btn ${isNotifOpen ? "active" : ""}`}
-                      onClick={handleToggleNotif}
-                      aria-label="Notifikasi"
-                      style={{ padding: "0 10px" }}
-                    >
-                      <Bell size={16} strokeWidth={2} />
-                      {unreadCount > 0 && <span className="nav-cart-badge">{unreadCount}</span>}
-                    </button>
-                    {!isNotifOpen && (
-                      <div className="nav-tooltip">
-                        Notifikasi {unreadCount > 0 ? `(${unreadCount})` : ""}
-                      </div>
-                    )}
-
-                    {isNotifOpen && (
-                      <div
-                        style={{
-                          position: "absolute",
-                          top: "calc(100% + 8px)",
-                          right: 0,
-                          width: "340px",
-                          maxWidth: "90vw",
-                          background: "#ffffff",
-                          border: "1px solid var(--color-border-strong)",
-                          borderRadius: "var(--radius-lg)",
-                          boxShadow: "var(--shadow-lg)",
-                          zIndex: 1200,
-                          overflow: "hidden",
-                        }}
-                      >
-                        <div
-                          style={{
-                            padding: "10px 14px",
-                            borderBottom: "1px solid var(--color-border)",
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            background: "#f4f6f3",
-                          }}
-                        >
-                          <strong style={{ fontSize: "0.82rem" }}>
-                            Notifikasi {unreadCount > 0 ? `(${unreadCount})` : ""}
-                          </strong>
-                          {unreadCount > 0 && (
-                            <button
-                              type="button"
-                              onClick={handleMarkAllRead}
-                              style={{
-                                background: "none",
-                                border: "none",
-                                color: "var(--color-primary)",
-                                fontSize: "0.74rem",
-                                fontWeight: 700,
-                                cursor: "pointer",
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "4px",
-                              }}
-                            >
-                              <CheckCheck size={13} /> Tandai dibaca
-                            </button>
-                          )}
-                        </div>
-
-                        <div style={{ maxHeight: "330px", overflowY: "auto" }}>
-                          {notifications.length === 0 ? (
-                            <div
-                              style={{
-                                padding: "28px 16px",
-                                textAlign: "center",
-                                color: "var(--color-text-muted)",
-                                fontSize: "0.8rem",
-                              }}
-                            >
-                              Tidak ada notifikasi baru.
-                            </div>
-                          ) : (
-                            notifications.map((n) => (
-                              <div
-                                key={n.id}
-                                onClick={() => handleClickNotifItem(n)}
-                                style={{
-                                  padding: "11px 14px",
-                                  borderBottom: "1px solid var(--color-border)",
-                                  background: n.is_read ? "#ffffff" : "var(--color-primary-light)",
-                                  cursor: "pointer",
-                                  display: "flex",
-                                  justifyContent: "space-between",
-                                  alignItems: "flex-start",
-                                  gap: "8px",
-                                }}
-                              >
-                                <div style={{ minWidth: 0, flex: 1 }}>
-                                  <div
-                                    style={{
-                                      fontSize: "0.81rem",
-                                      fontWeight: n.is_read ? 600 : 700,
-                                      color: "var(--color-text-main)",
-                                      marginBottom: "2px",
-                                      display: "flex",
-                                      alignItems: "center",
-                                      gap: "6px",
-                                    }}
-                                  >
-                                    {!n.is_read && <span className="status-dot status-dot-active" />}
-                                    <span>{n.title}</span>
-                                  </div>
-                                  <div
-                                    style={{
-                                      fontSize: "0.75rem",
-                                      color: "var(--color-text-muted)",
-                                      lineHeight: 1.4,
-                                    }}
-                                  >
-                                    {n.message}
-                                  </div>
-                                  <div
-                                    style={{
-                                      fontFamily: "var(--font-mono)",
-                                      fontSize: "0.66rem",
-                                      color: "var(--color-text-subtle)",
-                                      marginTop: "4px",
-                                    }}
-                                  >
-                                    {n.createdAt
-                                      ? new Date(n.createdAt).toLocaleString("id-ID", {
-                                          day: "2-digit",
-                                          month: "short",
-                                          hour: "2-digit",
-                                          minute: "2-digit",
-                                        })
-                                      : ""}
-                                  </div>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleDeleteNotif(e, n.id)}
-                                  title="Hapus"
-                                  style={{
-                                    background: "none",
-                                    border: "none",
-                                    color: "var(--color-text-subtle)",
-                                    cursor: "pointer",
-                                    padding: "2px",
-                                  }}
-                                >
-                                  <Trash2 size={13} />
-                                </button>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* User Account & Sign Out */}
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      marginLeft: "4px",
-                      borderLeft: "1px solid var(--color-border)",
-                      paddingLeft: "10px",
-                    }}
-                  >
-                    <div className="nav-item-wrapper">
-                      <button
-                        type="button"
-                        onClick={handleOpenProfile}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "7px",
-                          cursor: "pointer",
-                          background: "transparent",
-                          border: "none",
-                          padding: "4px 6px",
-                          borderRadius: "var(--radius-sm)",
-                        }}
-                      >
-                        {getRoleBadge()}
-                        <span
-                          style={{
-                            fontFamily: "var(--font-display)",
-                            fontSize: "0.84rem",
-                            fontWeight: 700,
-                            color: "var(--color-text-main)",
-                          }}
-                        >
-                          {user?.name?.split(" ")[0] || "Akun"}
-                        </span>
-                      </button>
-                      <div className="nav-tooltip">Pengaturan Profil ({user?.name})</div>
-                    </div>
-
-                    <div className="nav-item-wrapper">
-                      <button
-                        className="nav-icon-btn"
-                        onClick={logout}
-                        aria-label="Keluar"
-                        style={{ width: "34px", height: "34px", padding: 0 }}
-                      >
-                        <LogOut size={15} strokeWidth={2} />
-                      </button>
-                      <div className="nav-tooltip tooltip-right">Keluar</div>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => onSelectTab("login")}
-                  >
-                    Masuk
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => onSelectTab("register")}
-                  >
-                    <User size={14} /> Daftar
-                  </button>
-                </div>
-              )}
+          {/* Center: Apotek Hadinata Wordmark */}
+          <div
+            className="ml-brand-center"
+            onClick={() =>
+              onSelectTab(
+                role === "admin"
+                  ? "admin_dashboard"
+                  : role === "kurir"
+                  ? "courier_jobs"
+                  : "home"
+              )
+            }
+          >
+            <div className="ml-brand-mark">
+              <img src="/logo-apotek.png" alt="Logo Apotek Hadinata" className="ml-brand-logo" />
+              <span>Apotek Hadinata</span>
             </div>
           </div>
-        </nav>
+
+          {/* Right: Auth / Profile / Notifications / Cart */}
+          <div className="ml-header-right">
+            {isAuthenticated ? (
+              <>
+                {role === "user" && (
+                  <>
+                    <button
+                      type="button"
+                      className="ml-header-action"
+                      onClick={() => onSelectTab("catalog")}
+                      title="Katalog Obat & Vitamin"
+                    >
+                      <Store size={18} />
+                      <span className="nav-btn-label">Katalog</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ml-header-action"
+                      onClick={() => onSelectTab("orders")}
+                      title="Pesanan Saya"
+                    >
+                      <Package size={18} />
+                      <span className="nav-btn-label">Pesanan</span>
+                    </button>
+                  </>
+                )}
+
+                {/* Notification Bell -> Full Page */}
+                <button
+                  type="button"
+                  className={`ml-header-action ${currentTab === "notifications" ? "active" : ""}`}
+                  onClick={handleOpenNotificationsPage}
+                  aria-label="Notifikasi"
+                  title="Buka Pusat Notifikasi"
+                >
+                  <span className="ml-cart-icon-wrap">
+                    <Bell size={19} />
+                    {unreadCount > 0 && <span className="ml-cart-badge">{unreadCount}</span>}
+                  </span>
+                </button>
+
+                {/* User Account Button */}
+                <button
+                  type="button"
+                  className="ml-header-action"
+                  onClick={handleOpenProfile}
+                  title="Pengaturan Profil & Buku Alamat"
+                >
+                  <User size={18} />
+                  <span>{user?.name?.split(" ")[0] || "Akun"}</span>
+                </button>
+
+                {/* Shopping Cart Icon + Rose Badge */}
+                {role === "user" && (
+                  <button
+                    type="button"
+                    className="ml-cart-trigger"
+                    onClick={() => onSelectTab("cart")}
+                    aria-label="Troli Belanja"
+                    title="Troli Belanja"
+                  >
+                    <span className="ml-cart-icon-wrap">
+                      <ShoppingBag size={20} />
+                      {cartCount > 0 && <span className="ml-cart-badge">{cartCount}</span>}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="ml-header-action"
+                  onClick={logout}
+                  aria-label="Keluar"
+                  title="Keluar"
+                >
+                  <LogOut size={17} />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="ml-header-action"
+                  onClick={() => onSelectTab("catalog")}
+                  title="Katalog Obat"
+                >
+                  <Store size={18} />
+                  <span className="nav-btn-label">Katalog</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="ml-header-action"
+                  onClick={() => onSelectTab("login")}
+                >
+                  <User size={18} />
+                  <span>MASUK / DAFTAR</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="ml-cart-trigger"
+                  onClick={() => onSelectTab("login")}
+                  aria-label="Troli Belanja"
+                  title="Masuk untuk melihat troli"
+                >
+                  <span className="ml-cart-icon-wrap">
+                    <ShoppingBag size={20} />
+                    <span className="ml-cart-badge">0</span>
+                  </span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
       </header>
+
+      {/* SLIDE-OUT MEDILAZAR MENU DRAWER */}
+      {isDrawerOpen && (
+        <div className="ml-drawer-backdrop" onClick={() => setIsDrawerOpen(false)}>
+          <div className="ml-drawer-panel" onClick={(e) => e.stopPropagation()}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                paddingBottom: "16px",
+                marginBottom: "16px",
+                borderBottom: "1px solid #eaeaea",
+              }}
+            >
+              <div className="ml-brand-mark" style={{ fontSize: "20px" }}>
+                <img
+                  src="/logo-apotek.png"
+                  alt="Logo Apotek Hadinata"
+                  className="ml-brand-logo"
+                  style={{ width: "26px", height: "26px" }}
+                />
+                <span>Apotek Hadinata</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDrawerOpen(false)}
+                style={{
+                  background: "#f3f5f9",
+                  border: "none",
+                  borderRadius: "50%",
+                  width: "32px",
+                  height: "32px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Search inside Drawer */}
+            <form onSubmit={handleFormSearch} style={{ marginBottom: "18px", display: "flex", gap: "6px" }}>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Cari obat..."
+                value={searchValue}
+                onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary btn-sm" style={{ padding: "0 12px" }}>
+                <Search size={15} />
+              </button>
+            </form>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "4px", flex: 1 }}>
+              {(!isAuthenticated || role === "user") && (
+                <>
+                  <button
+                    type="button"
+                    className={`ml-drawer-nav-item ${currentTab === "home" ? "active" : ""}`}
+                    onClick={() => navigateFromDrawer("home")}
+                  >
+                    <Home size={17} /> Beranda
+                  </button>
+                  <button
+                    type="button"
+                    className={`ml-drawer-nav-item ${currentTab === "catalog" ? "active" : ""}`}
+                    onClick={() => navigateFromDrawer("catalog")}
+                  >
+                    <Store size={17} /> Katalog Obat &amp; Vitamin
+                  </button>
+                  <button
+                    type="button"
+                    className={`ml-drawer-nav-item ${currentTab === "chat" ? "active" : ""}`}
+                    onClick={() => navigateFromDrawer(isAuthenticated ? "chat" : "login")}
+                  >
+                    <MessageSquare size={17} /> Konsultasi Obat
+                  </button>
+                  <button
+                    type="button"
+                    className={`ml-drawer-nav-item ${currentTab === "orders" ? "active" : ""}`}
+                    onClick={() => navigateFromDrawer(isAuthenticated ? "orders" : "login")}
+                  >
+                    <Package size={17} /> Pesanan Saya
+                  </button>
+                  <button
+                    type="button"
+                    className={`ml-drawer-nav-item ${currentTab === "cart" ? "active" : ""}`}
+                    onClick={() => navigateFromDrawer(isAuthenticated ? "cart" : "login")}
+                  >
+                    <ShoppingBag size={17} /> Troli Belanja {cartCount > 0 ? `(${cartCount})` : ""}
+                  </button>
+                  {isAuthenticated && (
+                    <button
+                      type="button"
+                      className={`ml-drawer-nav-item ${currentTab === "notifications" ? "active" : ""}`}
+                      onClick={() => navigateFromDrawer("notifications")}
+                    >
+                      <Bell size={17} /> Notifikasi {unreadCount > 0 ? `(${unreadCount})` : ""}
+                    </button>
+                  )}
+                </>
+              )}
+
+              {role === "user" && (
+                <button
+                  type="button"
+                  className="ml-drawer-nav-item"
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    handleOpenProfile();
+                  }}
+                >
+                  <MapPin size={17} /> Profil &amp; Buku Alamat
+                </button>
+              )}
+
+              {role === "admin" && (
+                <>
+                  <button
+                    type="button"
+                    className="ml-drawer-nav-item"
+                    onClick={() => navigateFromDrawer("admin_dashboard")}
+                  >
+                    <LayoutDashboard size={17} /> Panel Admin Apotek
+                  </button>
+                  <button
+                    type="button"
+                    className="ml-drawer-nav-item"
+                    onClick={() => navigateFromDrawer("admin_medicines")}
+                  >
+                    <Layers size={17} /> Inventori FEFO
+                  </button>
+                  <button
+                    type="button"
+                    className="ml-drawer-nav-item"
+                    onClick={() => navigateFromDrawer("admin_settings")}
+                  >
+                    <SlidersHorizontal size={17} /> Pengaturan &amp; Kurir
+                  </button>
+                </>
+              )}
+
+              {role === "kurir" && (
+                <button
+                  type="button"
+                  className="ml-drawer-nav-item"
+                  onClick={() => navigateFromDrawer("courier_jobs")}
+                >
+                  <Truck size={17} /> Portal Kurir Internal
+                </button>
+              )}
+
+              <div style={{ margin: "14px 0", borderTop: "1px solid #eaeaea" }} />
+
+              <div style={{ fontSize: "11px", fontWeight: 700, color: "#9ba3b4", padding: "0 14px 4px", textTransform: "uppercase" }}>
+                Portal Petugas
+              </div>
+              <button
+                type="button"
+                className="ml-drawer-nav-item"
+                onClick={() => navigateFromDrawer("admin_dashboard")}
+              >
+                <ShieldCheck size={17} /> Portal Admin
+              </button>
+              <button
+                type="button"
+                className="ml-drawer-nav-item"
+                onClick={() => navigateFromDrawer("courier_jobs")}
+              >
+                <Truck size={17} /> Portal Kurir
+              </button>
+            </div>
+
+            {isAuthenticated ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-block"
+                style={{ marginTop: "16px" }}
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  logout();
+                }}
+              >
+                <LogOut size={15} /> Keluar Akun
+              </button>
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginTop: "16px" }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => navigateFromDrawer("login")}
+                >
+                  Masuk
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => navigateFromDrawer("register")}
+                >
+                  Daftar
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* MODAL: EDIT USER PROFILE & CHANGE PASSWORD */}
       {isProfileOpen && (
@@ -843,7 +735,22 @@ export const Navbar = ({
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    onClick={() => setShowAddAddressForm(!showAddAddressForm)}
+                    onClick={() => {
+                      if (showAddAddressForm) {
+                        setShowAddAddressForm(false);
+                        setEditingAddressId(null);
+                      } else {
+                        setEditingAddressId(null);
+                        setNewAddressForm({
+                          label: "Rumah",
+                          recipient_name: user?.name || "",
+                          recipient_phone: user?.phone || "",
+                          address: "",
+                          is_default: false,
+                        });
+                        setShowAddAddressForm(true);
+                      }
+                    }}
                   >
                     <Plus size={13} />
                     {showAddAddressForm ? "Batal" : "Tambah Alamat"}
@@ -851,7 +758,10 @@ export const Navbar = ({
                 </div>
 
                 {showAddAddressForm && (
-                  <form onSubmit={handleCreateAddress} style={{ background: "var(--color-bg)", border: "1px solid var(--color-border)", padding: "14px", borderRadius: "var(--radius-sm)", marginBottom: "16px" }}>
+                  <form onSubmit={handleSaveAddress} style={{ background: "var(--color-bg)", border: "1px solid var(--color-border)", padding: "14px", borderRadius: "var(--radius-sm)", marginBottom: "16px" }}>
+                    <div style={{ fontSize: "0.8rem", fontWeight: 700, marginBottom: "10px", color: "#1d2a38" }}>
+                      {editingAddressId ? "Ubah Alamat Pengantaran" : "Tambah Alamat Baru"}
+                    </div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
                       <div className="form-group" style={{ margin: 0 }}>
                         <label className="form-label" style={{ fontSize: "0.75rem" }}>Label (Rumah/Kantor)</label>
@@ -957,6 +867,15 @@ export const Navbar = ({
                             )}
                             <button
                               type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: "2px 8px", fontSize: "0.72rem" }}
+                              onClick={() => handleStartEditAddress(addr)}
+                              title="Ubah alamat"
+                            >
+                              <Pencil size={11} /> Ubah
+                            </button>
+                            <button
+                              type="button"
                               className="btn-icon-danger"
                               onClick={() => handleDeleteAddress(addr.id)}
                               title="Hapus alamat"
@@ -988,7 +907,7 @@ export const Navbar = ({
               </div>
             )}
 
-            {profileTab === "biodata" ? (
+            {profileTab === "biodata" && (
               <form onSubmit={handleSaveProfile}>
                 <div className="modal-body">
                   {profileFeedback.text && (
@@ -1020,11 +939,16 @@ export const Navbar = ({
                     <label className="form-label">Nomor Telepon / WhatsApp</label>
                     <input
                       type="tel"
+                      disabled
+                      readOnly
                       className="form-input"
                       placeholder="08xxxxxxxxxx"
                       value={profileForm.phone}
-                      onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                      style={{ background: "var(--color-bg)", cursor: "not-allowed", opacity: 0.8 }}
                     />
+                    <span style={{ fontSize: "0.72rem", color: "var(--color-text-muted)", marginTop: "4px", display: "block" }}>
+                      Email dan nomor WhatsApp terverifikasi tidak dapat diubah.
+                    </span>
                   </div>
 
                   <div className="form-group" style={{ marginBottom: 0 }}>
@@ -1052,7 +976,9 @@ export const Navbar = ({
                   </button>
                 </div>
               </form>
-            ) : (
+            )}
+
+            {profileTab === "password" && (
               <form onSubmit={handleChangePassword}>
                 <div className="modal-body">
                   {profileFeedback.text && (

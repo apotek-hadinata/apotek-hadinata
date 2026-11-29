@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
 import {
@@ -8,7 +9,7 @@ import {
   Mail,
   User,
   Phone,
-  MapPin,
+  KeyRound,
   ArrowRight,
   ArrowLeft,
   Eye,
@@ -19,14 +20,16 @@ export const RegisterPage = () => {
   const { register, login, isAuthenticated } = useAuth();
   const { navigate } = useRouter();
 
+  const [step, setStep] = useState(1); // 1 = form data + kirim OTP WA, 2 = verifikasi 6 digit OTP
   const [form, setForm] = useState({
     name: "",
     email: "",
     phone: "",
-    address: "",
     password: "",
     confirmPassword: "",
   });
+  const [otpCode, setOtpCode] = useState("");
+  const [demoOtp, setDemoOtp] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -44,8 +47,8 @@ export const RegisterPage = () => {
     setError("");
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleRequestOtp = async (e) => {
+    if (e) e.preventDefault();
     setError("");
     setSuccess("");
 
@@ -60,18 +63,49 @@ export const RegisterPage = () => {
     }
 
     setLoading(true);
+    try {
+      const res = await api.requestRegisterOtp({
+        email: form.email,
+        phone: form.phone,
+      });
+      if (res?.demo_otp) {
+        setDemoOtp(res.demo_otp);
+        setOtpCode(res.demo_otp);
+      }
+      setSuccess(
+        res?.message || "Kode OTP 6 digit dikirim ke WhatsApp Anda (berlaku 5 menit, maks. 3x/jam)."
+      );
+      setStep(2);
+    } catch (err) {
+      setError(err.message || "Gagal mengirim kode OTP WhatsApp.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+
+    if (!otpCode || otpCode.trim().length < 6) {
+      setError("Masukkan 6 digit kode OTP WhatsApp yang diterima.");
+      return;
+    }
+
+    setLoading(true);
 
     try {
       await register({
         name: form.name,
         email: form.email,
         phone: form.phone,
-        address: form.address,
         password: form.password,
+        otp_code: otpCode.trim(),
         role: "user",
       });
 
-      setSuccess("Pendaftaran berhasil! Menyiapkan sesi akun Anda...");
+      setSuccess("Verifikasi OTP & pendaftaran berhasil! Menyiapkan sesi akun Anda...");
       setTimeout(async () => {
         try {
           await login(form.email, form.password);
@@ -105,7 +139,7 @@ export const RegisterPage = () => {
         {/* Brand Header */}
         <div className="auth-header-block">
           <div className="auth-logo-pill">
-            <span className="auth-logo-badge">H+</span>
+            <img src="/logo-apotek.png" alt="Logo Apotek Hadinata" className="auth-logo-img" />
             <div className="auth-logo-text">
               APOTEK <span>HADINATA</span>
             </div>
@@ -130,144 +164,199 @@ export const RegisterPage = () => {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="auth-form">
-          <div className="form-group">
-            <label className="form-label" htmlFor="reg-name">
-              Nama Lengkap
-            </label>
-            <div className="input-with-icon">
-              <User size={18} className="input-icon" />
-              <input
-                id="reg-name"
-                name="name"
-                type="text"
-                required
-                className="form-input"
-                placeholder="Contoh: Budi Santoso"
-                value={form.name}
-                onChange={handleChange}
-              />
-            </div>
-          </div>
-
-          <div className="form-row-2col">
+        {step === 1 ? (
+          <form onSubmit={handleRequestOtp} className="auth-form">
             <div className="form-group">
-              <label className="form-label" htmlFor="reg-email">
-                Alamat Email
+              <label className="form-label" htmlFor="reg-name">
+                Nama Lengkap
               </label>
               <div className="input-with-icon">
-                <Mail size={18} className="input-icon" />
+                <User size={18} className="input-icon" />
                 <input
-                  id="reg-email"
-                  name="email"
-                  type="email"
+                  id="reg-name"
+                  name="name"
+                  type="text"
                   required
                   className="form-input"
-                  placeholder="budi@email.com"
-                  value={form.email}
+                  placeholder="Contoh: Budi Santoso"
+                  value={form.name}
                   onChange={handleChange}
                 />
               </div>
             </div>
 
-            <div className="form-group">
-              <label className="form-label" htmlFor="reg-phone">
-                No. Telepon / WhatsApp
-              </label>
-              <div className="input-with-icon">
-                <Phone size={18} className="input-icon" />
-                <input
-                  id="reg-phone"
-                  name="phone"
-                  type="tel"
-                  required
-                  className="form-input"
-                  placeholder="0812-xxxx-xxxx"
-                  value={form.phone}
-                  onChange={handleChange}
-                />
+            <div className="form-row-2col">
+              <div className="form-group">
+                <label className="form-label" htmlFor="reg-email">
+                  Alamat Email
+                </label>
+                <div className="input-with-icon">
+                  <Mail size={18} className="input-icon" />
+                  <input
+                    id="reg-email"
+                    name="email"
+                    type="email"
+                    required
+                    className="form-input"
+                    placeholder="budi@email.com"
+                    value={form.email}
+                    onChange={handleChange}
+                  />
+                </div>
               </div>
-            </div>
-          </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="reg-address">
-              Alamat Lengkap Pengiriman di Sampit
-            </label>
-            <div className="input-with-icon">
-              <MapPin size={18} className="input-icon" style={{ alignSelf: "flex-start", marginTop: "10px" }} />
-              <textarea
-                id="reg-address"
-                name="address"
-                required
-                rows={2}
-                className="form-input"
-                placeholder="Jl. Ahmad Yani No. 42, RT 02/RW 01, Baamang / Mentawa Baru, Sampit"
-                value={form.address}
-                onChange={handleChange}
-                style={{ resize: "vertical" }}
-              />
-            </div>
-          </div>
-
-          <div className="form-row-2col">
-            <div className="form-group">
-              <label className="form-label" htmlFor="reg-pass">
-                Kata Sandi
-              </label>
-              <div className="input-with-icon">
-                <Lock size={18} className="input-icon" />
-                <input
-                  id="reg-pass"
-                  name="password"
-                  type={showPassword ? "text" : "password"}
-                  required
-                  className="form-input"
-                  placeholder="Min. 6 karakter"
-                  value={form.password}
-                  onChange={handleChange}
-                />
-                <button
-                  type="button"
-                  className="input-eye-btn"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label="Lihat kata sandi"
-                >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
+              <div className="form-group">
+                <label className="form-label" htmlFor="reg-phone">
+                  No. WhatsApp Aktif
+                </label>
+                <div className="input-with-icon">
+                  <Phone size={18} className="input-icon" />
+                  <input
+                    id="reg-phone"
+                    name="phone"
+                    type="tel"
+                    required
+                    className="form-input"
+                    placeholder="0812xxxxxxxx"
+                    value={form.phone}
+                    onChange={handleChange}
+                  />
+                </div>
               </div>
             </div>
 
+            <div className="form-row-2col">
+              <div className="form-group">
+                <label className="form-label" htmlFor="reg-pass">
+                  Kata Sandi
+                </label>
+                <div className="input-with-icon">
+                  <Lock size={18} className="input-icon" />
+                  <input
+                    id="reg-pass"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    className="form-input"
+                    placeholder="Min. 6 karakter"
+                    value={form.password}
+                    onChange={handleChange}
+                  />
+                  <button
+                    type="button"
+                    className="input-eye-btn"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label="Lihat kata sandi"
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="reg-confirm">
+                  Konfirmasi Sandi
+                </label>
+                <div className="input-with-icon">
+                  <Lock size={18} className="input-icon" />
+                  <input
+                    id="reg-confirm"
+                    name="confirmPassword"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    className="form-input"
+                    placeholder="Ulangi kata sandi"
+                    value={form.confirmPassword}
+                    onChange={handleChange}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="btn btn-primary btn-block btn-lg"
+              style={{ marginTop: "10px" }}
+            >
+              {loading ? "Mengirim Kode OTP WA..." : "Lanjut Verifikasi OTP WhatsApp"}
+              {!loading && <ArrowRight size={18} />}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="auth-form">
+            {demoOtp && (
+              <div
+                className="alert"
+                style={{
+                  background: "#f0fdf4",
+                  border: "1px dashed #22c55e",
+                  fontSize: "0.82rem",
+                  marginBottom: "12px",
+                  padding: "10px 14px",
+                  borderRadius: "8px",
+                }}
+              >
+                <div style={{ fontWeight: 700, color: "#166534", marginBottom: "2px" }}>
+                  Simulasi OTP WhatsApp Lokal (6 Digit):
+                </div>
+                <code style={{ fontSize: "0.95rem", fontWeight: 800, color: "#15803d" }}>{demoOtp}</code>
+              </div>
+            )}
+
             <div className="form-group">
-              <label className="form-label" htmlFor="reg-confirm">
-                Konfirmasi Sandi
+              <label className="form-label" htmlFor="reg-otp">
+                Kode OTP WhatsApp (6 Digit) untuk {form.phone}
               </label>
               <div className="input-with-icon">
-                <Lock size={18} className="input-icon" />
+                <KeyRound size={18} className="input-icon" />
                 <input
-                  id="reg-confirm"
-                  name="confirmPassword"
-                  type={showPassword ? "text" : "password"}
+                  id="reg-otp"
+                  type="text"
+                  maxLength={6}
                   required
                   className="form-input"
-                  placeholder="Ulangi kata sandi"
-                  value={form.confirmPassword}
-                  onChange={handleChange}
+                  placeholder="Masukkan 6 digit kode OTP"
+                  value={otpCode}
+                  onChange={(e) => {
+                    setOtpCode(e.target.value);
+                    setError("");
+                  }}
                 />
               </div>
             </div>
-          </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="btn btn-primary btn-block btn-lg"
-            style={{ marginTop: "10px" }}
-          >
-            {loading ? "Mendaftarkan Akun..." : "Buat Akun Pelanggan"}
-            {!loading && <ArrowRight size={18} />}
-          </button>
-        </form>
+            <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ flex: 1 }}
+                disabled={loading}
+                onClick={() => setStep(1)}
+              >
+                Ubah Data Diri
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ flex: 1 }}
+                disabled={loading}
+                onClick={() => handleRequestOtp()}
+              >
+                Kirim Ulang OTP
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="btn btn-primary btn-block btn-lg"
+            >
+              {loading ? "Memverifikasi OTP..." : "Verifikasi & Buat Akun Pelanggan"}
+              {!loading && <ArrowRight size={18} />}
+            </button>
+          </form>
+        )}
 
         <div className="auth-footer-prompt">
           <span>Sudah memiliki akun terdaftar?</span>{" "}

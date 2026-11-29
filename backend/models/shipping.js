@@ -81,6 +81,31 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.DATE,
         allowNull: true,
       },
+      proof_photo: {
+        type: DataTypes.STRING,
+        allowNull: true,
+      },
+      recipient_received_by: {
+        type: DataTypes.STRING(120),
+        allowNull: true,
+      },
+      failure_reason: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+      },
+      return_confirmed_at: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
+      return_confirmed_by: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+      },
+      cod_remitted: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
     },
     {
       sequelize,

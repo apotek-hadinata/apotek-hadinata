@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
+import { useDialog } from "../context/DialogContext";
 import { printOrderReceipt } from "../utils/printReceipt";
+import { SimulatedMidtransModal } from "../components/SimulatedMidtransModal";
 import {
   Package,
   Clock,
@@ -13,11 +15,10 @@ import {
   Receipt,
   RefreshCw,
   Printer,
-  ShieldCheck,
 } from "lucide-react";
 
 const getPaymentMethodInfo = (payment) => {
-  if (!payment) return { isCod: false, label: "Midtrans / QRIS" };
+  if (!payment) return { isCod: false, label: "Transfer / QRIS" };
   if (payment.transaction_reference?.startsWith("COD-")) {
     return { isCod: true, label: "Bayar di Tempat (COD)" };
   }
@@ -31,14 +32,16 @@ const getPaymentMethodInfo = (payment) => {
       // ignore
     }
   }
-  return { isCod: false, label: "Midtrans / QRIS" };
+  return { isCod: false, label: "Transfer / QRIS" };
 };
 
 export const UserOrdersPage = ({ onBackToCatalog }) => {
+  const { prompt } = useDialog();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [verifyingId, setVerifyingId] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
+  const [simOrder, setSimOrder] = useState(null);
   const [verifyFeedback, setVerifyFeedback] = useState({ type: "", text: "" });
 
   const fetchOrders = async (silent = false) => {
@@ -58,12 +61,15 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
   };
 
   const handleCancelOrder = async (orderId) => {
-    const confirmCancel = window.confirm(
-      "Apakah Anda yakin ingin membatalkan pesanan ini? Sediaan obat akan otomatis dikembalikan ke stok fisik apotek."
-    );
-    if (!confirmCancel) return;
-
-    const reason = window.prompt("Alasan pembatalan (opsional):", "Ingin mengubah daftar obat / alamat");
+    const reason = await prompt({
+      title: `Batalkan Pesanan #${orderId}?`,
+      message: "Sediaan obat akan otomatis dikembalikan ke apotek. Anda dapat menuliskan alasan pembatalan (opsional):",
+      defaultValue: "Ingin mengubah daftar obat / alamat",
+      placeholder: "Alasan pembatalan (opsional)",
+      confirmText: "Ya, Batalkan Pesanan",
+      cancelText: "Kembali",
+      variant: "danger",
+    });
     if (reason === null) return;
 
     try {
@@ -115,26 +121,26 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
       case "pending_payment":
         return (
           <span className="badge badge-admin">
-            <Clock size={12} /> {isCod ? "Menunggu Konfirmasi Apotek" : "Menunggu Pembayaran / ACC"}
+            <Clock size={12} /> {isCod ? "Menunggu Konfirmasi" : "Menunggu Pembayaran"}
           </span>
         );
       case "paid":
         return (
           <span className="badge badge-user">
-            <CheckCircle2 size={12} /> Lunas • Menunggu ACC Admin
+            <CheckCircle2 size={12} /> Lunas
           </span>
         );
       case "processing":
       case "ready_to_ship":
         return (
           <span className="badge badge-kurir">
-            <Package size={12} /> Masuk Gelombang Pengiriman
+            <Package size={12} /> Sedang Disiapkan
           </span>
         );
       case "shipping":
         return (
           <span className="badge badge-kurir">
-            <Truck size={12} /> Sedang Diantar Kurir
+            <Truck size={12} /> Sedang Diantar
           </span>
         );
       case "completed":
@@ -146,7 +152,7 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
       case "expired":
         return (
           <span className="badge badge-danger">
-            <Clock size={12} /> Kedaluwarsa (&gt;30 Menit)
+            <Clock size={12} /> Kedaluwarsa
           </span>
         );
       case "cancelled":
@@ -202,12 +208,13 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
   }
 
   return (
+    <>
     <div className="animate-fade-in" style={{ maxWidth: "900px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px", flexWrap: "wrap", gap: "10px" }}>
         <div>
           <h1 style={{ fontSize: "1.55rem" }}>Riwayat & Pelacakan Pesanan</h1>
           <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem" }}>
-            Pantau status validasi apotek dan pelacakan pengantaran kurir internal secara langsung.
+            Pantau status pesanan dan pengantaran Anda secara langsung.
           </p>
         </div>
         <div style={{ display: "flex", gap: "8px" }}>
@@ -249,17 +256,18 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
           const payment = (order.Payments && order.Payments[0]) || null;
           const payInfo = getPaymentMethodInfo(payment);
           const shipping = order.Shipping || null;
+          const batchInfo = shipping?.deliveryBatch || shipping?.DeliveryBatch || null;
 
-          let shippingText = "Menunggu konfirmasi Admin & penugasan kurir";
+          let shippingText = "Pesanan diterima, sedang diproses oleh apotek";
           if (shipping) {
             if (shipping.shipping_status === "delivered") {
-              shippingText = "Tiba di tujuan";
+              shippingText = `Tiba di tujuan${shipping.recipient_received_by ? ` (diterima oleh ${shipping.recipient_received_by})` : ""}`;
             } else if (shipping.shipping_status === "shipping" || shipping.shipping_status === "in_transit") {
-              shippingText = `Sedang diantar oleh kurir${shipping.admin?.name ? ` (${shipping.admin.name})` : ""}`;
+              shippingText = `Sedang diantar oleh kurir${shipping.admin?.name ? ` (${shipping.admin.name}${shipping.admin.license_plate ? ` • Plat ${shipping.admin.license_plate}` : ""})` : ""}`;
             } else if (shipping.shipping_status === "failed") {
-              shippingText = "Pengantaran terkendala / gagal";
+              shippingText = `Pengantaran terkendala / gagal${shipping.failure_reason ? ` (${shipping.failure_reason})` : ""}`;
             } else if (order.order_status === "processing") {
-              shippingText = "Pesanan telah di-ACC, menunggu pickup kurir apotek";
+              shippingText = "Pesanan sedang disiapkan untuk pengantaran";
             }
           }
 
@@ -298,29 +306,17 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
 
               {/* Items in this order */}
               <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "14px" }}>
-                {items.map((item, idx) => {
-                  const fefoBatches = (item.OrderItemBatches || [])
-                    .map((b) => b.MedicineBatch?.batch_number)
-                    .filter(Boolean);
-                  return (
-                    <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", fontSize: "0.95rem", gap: "10px" }}>
-                      <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
-                        <span className="order-item-qty">{item.quantity}x</span>
-                        <div>
-                          <div style={{ fontWeight: 600 }}>{item.medicine_name || item.Medicine?.name || "Obat"}</div>
-                          {fefoBatches.length > 0 && (
-                            <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)", marginTop: "2px" }}>
-                              Batch FEFO: <code>{fefoBatches.join(", ")}</code>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <span style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}>
-                        Rp {(item.subtotal || (item.price_at_purchase || item.Medicine?.price || 0) * item.quantity).toLocaleString("id-ID")}
-                      </span>
+                {items.map((item, idx) => (
+                  <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", fontSize: "0.95rem", gap: "10px" }}>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+                      <span className="order-item-qty">{item.quantity}x</span>
+                      <div style={{ fontWeight: 600 }}>{item.medicine_name || item.Medicine?.name || "Obat"}</div>
                     </div>
-                  );
-                })}
+                    <span style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}>
+                      Rp {(item.subtotal || (item.price_at_purchase || item.Medicine?.price || 0) * item.quantity).toLocaleString("id-ID")}
+                    </span>
+                  </div>
+                ))}
               </div>
 
               {/* Shipping & Payment Deadline info */}
@@ -343,14 +339,26 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                       <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                         <Truck size={14} color="var(--color-primary)" />
                         <strong style={{ color: "var(--color-text-main)" }}>Pengiriman:</strong> {shippingText}
-                        {shipping.DeliveryBatch && (
+                        {batchInfo && (
                           <span className="badge badge-kurir" style={{ fontSize: "0.72rem" }}>
-                            Shift {shipping.DeliveryBatch.batch_number} ({shipping.DeliveryBatch.start_time}–{shipping.DeliveryBatch.end_time}) • Gelombang #{shipping.DeliveryBatch.wave_number}
+                            Shift {batchInfo.batch_number} ({batchInfo.start_time}–{batchInfo.end_time}) • Kloter #{batchInfo.wave_number}
                             {shipping.route_order ? ` • Rute #${shipping.route_order}` : ""}
                           </span>
                         )}
                       </div>
                       <div>Alamat: {order.shipping_address || shipping.shipping_address}</div>
+                      {shipping.proof_photo && (
+                        <div>
+                          <a
+                            href={shipping.proof_photo}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: "var(--color-primary)", fontWeight: 600, fontSize: "0.78rem" }}
+                          >
+                            Lihat Foto Bukti Pengantaran &rarr;
+                          </a>
+                        </div>
+                      )}
                     </>
                   )}
                   {!payInfo.isCod &&
@@ -358,19 +366,14 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                     order.payment_status !== "paid" &&
                     ["pending", "pending_payment"].includes(order.order_status) && (
                       <div style={{ color: "var(--color-warning)", fontWeight: 600 }}>
-                        Batas pembayaran Midtrans (30 menit):{" "}
+                        Selesaikan pembayaran sebelum:{" "}
                         {new Date(order.payment_deadline).toLocaleTimeString("id-ID", {
                           hour: "2-digit",
                           minute: "2-digit",
                         })}{" "}
-                        WIB (lewat batas otomatis kedaluwarsa).
+                        WIB.
                       </div>
                     )}
-                  {(order.payment_status === "paid" || ["processing", "ready_to_ship", "shipping"].includes(order.order_status)) && (
-                    <div style={{ color: "var(--color-text-muted)", fontSize: "0.76rem" }}>
-                      Catatan: Pesanan yang sudah lunas/di-ACC tidak dapat dibatalkan sepihak &amp; tidak tersedia retur.
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -432,31 +435,31 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
 
                   {!payInfo.isCod &&
                     (order.order_status === "pending" || order.order_status === "pending_payment") &&
-                    order.payment_status !== "paid" && (
-                      <>
+                    order.payment_status !== "paid" &&
+                    payment &&
+                    payment.qr_string && (
+                      payment.qr_string.includes("simulated-order-") ? (
                         <button
                           type="button"
-                          className="btn btn-outline-primary btn-sm"
-                          disabled={verifyingId === order.id}
-                          onClick={() => handleVerifyMidtrans(order.id, false)}
-                          title="Sinkronkan status pembayaran langsung dari Midtrans API"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => setSimOrder(order)}
                         >
-                          <RefreshCw size={13} />
-                          {verifyingId === order.id ? "Mengecek..." : "Cek Status Bayar"}
+                          <CreditCard size={14} />
+                          Bayar Sekarang
                         </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-outline-primary btn-sm"
+                            disabled={verifyingId === order.id}
+                            onClick={() => handleVerifyMidtrans(order.id, false)}
+                            title="Sinkronkan status pembayaran langsung dari Midtrans API"
+                          >
+                            <RefreshCw size={13} />
+                            {verifyingId === order.id ? "Mengecek..." : "Cek Status Bayar"}
+                          </button>
 
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={verifyingId === order.id}
-                          onClick={() => handleVerifyMidtrans(order.id, true)}
-                          title="Simulasi pelunasan Midtrans Sandbox untuk demo lokal tanpa ngrok"
-                        >
-                          <ShieldCheck size={14} />
-                          Simulasi Lunas
-                        </button>
-
-                        {payment && payment.qr_string && (
                           <a
                             href={payment.qr_string}
                             target="_blank"
@@ -467,8 +470,8 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                             Bayar Sekarang
                             <ExternalLink size={12} />
                           </a>
-                        )}
-                      </>
+                        </>
+                      )
                     )}
                 </div>
               </div>
@@ -477,5 +480,21 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
         })}
       </div>
     </div>
+
+    <SimulatedMidtransModal
+      isOpen={Boolean(simOrder)}
+      onClose={() => setSimOrder(null)}
+      orderId={simOrder?.id}
+      amount={simOrder?.total_payment}
+      paymentDeadline={simOrder?.payment_deadline}
+      onSuccess={async (res) => {
+        setVerifyFeedback({
+          type: "success",
+          text: res?.message || "Pembayaran berhasil dikonfirmasi LUNAS.",
+        });
+        await fetchOrders(true);
+      }}
+    />
+    </>
   );
 };

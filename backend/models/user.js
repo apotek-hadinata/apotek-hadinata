@@ -74,9 +74,32 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: "user",
       },
       courier_status: {
-        type: DataTypes.ENUM("available", "on_delivery"),
+        type: DataTypes.ENUM("offline", "available", "on_delivery"),
         allowNull: true,
         defaultValue: null,
+      },
+      is_active: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: true,
+      },
+      cod_blocked: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
+      license_plate: {
+        type: DataTypes.STRING(30),
+        allowNull: true,
+      },
+      failed_login_attempts: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+      },
+      locked_until: {
+        type: DataTypes.DATE,
+        allowNull: true,
       },
       address: {
         type: DataTypes.TEXT,

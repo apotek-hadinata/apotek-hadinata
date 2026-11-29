@@ -91,7 +91,7 @@ export const ForgotPasswordPage = () => {
       <div className="auth-card-container animate-fade-in">
         <div className="auth-header-block">
           <div className="auth-logo-pill">
-            <span className="auth-logo-badge">H+</span>
+            <img src="/logo-apotek.png" alt="Logo Apotek Hadinata" className="auth-logo-img" />
             <div className="auth-logo-text">
               APOTEK <span>HADINATA</span>
             </div>
@@ -101,8 +101,8 @@ export const ForgotPasswordPage = () => {
           </h1>
           <p className="auth-subtitle">
             {step === 1
-              ? "Masukkan email akun Anda untuk mendapatkan token pemulihan kata sandi."
-              : "Masukkan token reset dan buat kata sandi baru untuk mengamankan akun."}
+              ? "Khusus Akun Pelanggan — Masukkan email terdaftar untuk mendapatkan kode OTP reset kata sandi (berlaku 15 menit)."
+              : "Masukkan kode OTP pemulihan dan buat kata sandi baru untuk mengamankan akun Pelanggan Anda."}
           </p>
         </div>
 
@@ -143,16 +143,16 @@ export const ForgotPasswordPage = () => {
           <form onSubmit={handleRequestToken} className="auth-form">
             <div className="form-group">
               <label className="form-label" htmlFor="fp-email">
-                Alamat Email Akun
+                Email atau Nomor WhatsApp Akun Pelanggan
               </label>
               <div className="input-with-icon">
                 <Mail size={18} className="input-icon" />
                 <input
                   id="fp-email"
-                  type="email"
+                  type="text"
                   required
                   className="form-input"
-                  placeholder="budi@email.com"
+                  placeholder="budi@gmail.com atau 0813xxxxxxxx"
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);

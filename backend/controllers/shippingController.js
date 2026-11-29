@@ -16,6 +16,7 @@ const {
   assignOrderToDeliveryWave,
   evaluateWavesDispatchState,
 } = require("../utils/deliveryWaveService");
+const { sendWhatsAppMessage, formatReceiptWhatsAppMessage } = require("../utils/whatsappService");
 
 const serializeShipment = (shipInstance) => {
   const plain = shipInstance.toJSON ? shipInstance.toJSON() : shipInstance;
@@ -47,15 +48,38 @@ const shipmentOrderInclude = {
   ],
 };
 
-// 1. Toggle Status Kesiapan Kurir ('available' = Sudah di Apotek, 'on_delivery' = Sedang di Jalan)
+// 0. Unggah Foto Bukti Serah Terima / Gagal Kirim Kurir (Multer)
+exports.uploadDeliveryProof = async (req, res, next) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        status: "error",
+        message: "Pilih file foto bukti pengantaran terlebih dahulu (JPG, PNG, WEBP maks. 4MB).",
+      });
+    }
+    const baseUrl = `${req.protocol}://${req.get("host")}`;
+    const imageUrl = `${baseUrl}/uploads/deliveries/${req.file.filename}`;
+    return res.status(201).json({
+      status: "success",
+      message: "Foto bukti pengantaran berhasil diunggah",
+      imageUrl,
+      filename: req.file.filename,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// 1. Toggle Status Kesiapan Kurir ('offline' = Belum Siap, 'available' = Sudah di Apotek, 'on_delivery' = Sedang di Jalan)
 exports.updateCourierStatus = async (req, res, next) => {
   try {
     const courierId = req.user.id;
     const { courier_status } = req.body;
 
-    if (!["available", "on_delivery"].includes(courier_status)) {
+    if (!["offline", "available", "on_delivery"].includes(courier_status)) {
       return res.status(400).json({
-        message: "Status kesiapan kurir hanya boleh 'available' (Sudah di Apotek) atau 'on_delivery' (Sedang di Jalan).",
+        message:
+          "Status kesiapan kurir hanya boleh 'offline' (Belum Siap), 'available' (Sudah di Apotek), atau 'on_delivery' (Sedang di Jalan).",
       });
     }
 
@@ -64,25 +88,41 @@ exports.updateCourierStatus = async (req, res, next) => {
       return res.status(404).json({ message: "Akun kurir tidak ditemukan" });
     }
 
+    if (courier_status === "offline") {
+      const activeCount = await Shipping.count({
+        where: { admin_id: courierId, shipping_status: "shipping" },
+      });
+      if (activeCount > 0) {
+        return res.status(400).json({
+          message:
+            "Tidak dapat beralih ke 'Belum Siap' saat Anda masih memiliki paket yang sedang diantar.",
+        });
+      }
+    }
+
     await courier.update({ courier_status });
 
-    // Jika kurir mengetuk 'Sudah di Apotek', gelombang yang tertahan menunggu kurir otomatis dibuka
+    // Jika kurir mengetuk 'Sudah di Apotek', tugas pengantaran Shift yang tertahan menunggu kurir otomatis dibuka
     await evaluateWavesDispatchState();
+
+    const statusText =
+      courier_status === "available"
+        ? "Sudah di Apotek (siap mengambil tugas pengantaran Shift)."
+        : courier_status === "offline"
+        ? "Belum Siap / Istirahat."
+        : "Sedang di Jalan.";
 
     return res.status(200).json({
       status: "success",
       courier_status: courier.courier_status,
-      message:
-        courier_status === "available"
-          ? "Status diperbarui: Sudah di Apotek (siap mengambil gelombang pengantaran)."
-          : "Status diperbarui: Sedang di Jalan.",
+      message: `Status diperbarui: ${statusText}`,
     });
   } catch (error) {
     next(error);
   }
 };
 
-// 2. Mengambil Antrean Gelombang & Pesanan Siap Dikirim (Urut Rute Terdekat)
+// 2. Mengambil Antrean Tugas Shift & Pesanan Siap Dikirim (Urut Rute Terdekat)
 exports.getAvailableJobs = async (req, res, next) => {
   try {
     await evaluateWavesDispatchState();
@@ -172,7 +212,7 @@ exports.getMyShipments = async (req, res, next) => {
   }
 };
 
-// 4. Mengambil Seluruh Gelombang Siap Antar (Claim Wave)
+// 4. Mengambil Seluruh Paket Antrean Shift Siap Antar
 exports.claimDeliveryWave = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
@@ -182,10 +222,10 @@ exports.claimDeliveryWave = async (req, res, next) => {
     const courierId = req.user.id;
     const courier = await User.findByPk(courierId, { transaction: t });
 
-    if (courier?.courier_status === "on_delivery") {
+    if (!courier || courier.courier_status !== "available") {
       await t.rollback();
       return res.status(400).json({
-        message: "Ubah status kesiapan menjadi 'Sudah di Apotek' terlebih dahulu sebelum mengambil gelombang baru.",
+        message: "Aktifkan status kesiapan menjadi 'Sudah di Apotek' terlebih dahulu sebelum mengambil tugas antar.",
       });
     }
 
@@ -196,7 +236,7 @@ exports.claimDeliveryWave = async (req, res, next) => {
 
     if (!wave) {
       await t.rollback();
-      return res.status(404).json({ message: "Gelombang pengantaran tidak ditemukan." });
+      return res.status(404).json({ message: "Antrean pengantaran Shift tidak ditemukan." });
     }
 
     const claimableShippings = (wave.shippings || []).filter(
@@ -205,7 +245,7 @@ exports.claimDeliveryWave = async (req, res, next) => {
 
     if (claimableShippings.length === 0) {
       await t.rollback();
-      return res.status(400).json({ message: "Tidak ada paket tersedia dalam gelombang ini." });
+      return res.status(400).json({ message: "Tidak ada paket tersedia pada antrean Shift ini." });
     }
 
     const now = new Date();
@@ -228,7 +268,7 @@ exports.claimDeliveryWave = async (req, res, next) => {
           changed_by: courierId,
           old_status: s.Order?.order_status || "processing",
           new_status: "shipping",
-          notes: `Gelombang #${wave.wave_number} Shift ${wave.batch_number} dibawa kurir ${courier?.name || ""}`,
+          notes: `Tugas Shift ${wave.batch_number} (#${wave.wave_number}) dibawa kurir ${courier?.name || ""}`,
         },
         { transaction: t }
       ).catch(() => {});
@@ -246,7 +286,7 @@ exports.claimDeliveryWave = async (req, res, next) => {
         await createSafeNotification({
           user_id: s.Order.user_id,
           title: `Pesanan #${s.order_id} Sedang Diantar`,
-          message: `Kurir ${courier?.name || "Apotek Hadinata"} sedang mengantar gelombang Shift ${wave.batch_number} (urutan rute #${s.route_order}).`,
+          message: `Kurir ${courier?.name || "Apotek Hadinata"} sedang mengantar pesanan Shift ${wave.batch_number} (urutan rute #${s.route_order}).`,
           type: "order_status",
           order_id: s.order_id,
         });
@@ -255,7 +295,7 @@ exports.claimDeliveryWave = async (req, res, next) => {
 
     return res.status(200).json({
       status: "success",
-      message: `Gelombang #${wave.wave_number} Shift ${wave.batch_number} (${claimableShippings.length} paket) berhasil diambil!`,
+      message: `Tugas Shift ${wave.batch_number} #${wave.wave_number} (${claimableShippings.length} paket) berhasil diambil!`,
       courier_status: "on_delivery",
       data: wave,
     });
@@ -288,10 +328,10 @@ exports.pickupOrder = async (req, res, next) => {
     }
 
     const courier = await User.findByPk(courierId, { transaction: t });
-    if (courier?.courier_status === "on_delivery") {
+    if (!courier || courier.courier_status !== "available") {
       await t.rollback();
       return res.status(400).json({
-        message: "Status Anda masih 'Sedang di Jalan'. Ketuk 'Sudah di Apotek' dulu sebelum mengambil tugas baru.",
+        message: "Aktifkan status 'Sudah di Apotek' terlebih dahulu sebelum mengambil tugas baru.",
       });
     }
 
@@ -368,13 +408,13 @@ exports.pickupOrder = async (req, res, next) => {
   }
 };
 
-// 6. Memperbarui Status Pengiriman (Delivered + Pelunasan COD / Failed + Restock FEFO)
+// 6. Memperbarui Status Pengiriman (Delivered + Foto Bukti + Nota WA / Failed + Konfirmasi Kembali oleh Admin)
 exports.updateShippingStatus = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
     const { id } = req.params;
     const courierId = req.user.id;
-    const { shipping_status, failure_reason } = req.body;
+    const { shipping_status, failure_reason, proof_photo, recipient_received_by } = req.body;
 
     const allowedStatuses = ["shipping", "delivered", "failed"];
     if (!allowedStatuses.includes(shipping_status)) {
@@ -384,7 +424,7 @@ exports.updateShippingStatus = async (req, res, next) => {
 
     const shipping = await Shipping.findOne({
       where: { id, admin_id: courierId },
-      include: [{ model: Order }],
+      include: [{ model: Order, include: [{ model: User, as: "customer", attributes: ["id", "name", "phone"] }] }],
       transaction: t,
     });
 
@@ -395,8 +435,16 @@ exports.updateShippingStatus = async (req, res, next) => {
       });
     }
 
+    const courierUser = await User.findByPk(courierId, { attributes: ["id", "name"], transaction: t });
     const prevOrderStatus = shipping.Order?.order_status;
     const updateFields = { shipping_status };
+    if (proof_photo !== undefined) updateFields.proof_photo = proof_photo || null;
+    if (recipient_received_by !== undefined) {
+      updateFields.recipient_received_by = recipient_received_by ? String(recipient_received_by).trim() : null;
+    }
+    if (failure_reason !== undefined) {
+      updateFields.failure_reason = failure_reason ? String(failure_reason).trim() : null;
+    }
     if (shipping_status === "delivered") {
       updateFields.delivered_at = new Date();
     }
@@ -418,7 +466,7 @@ exports.updateShippingStatus = async (req, res, next) => {
           changed_by: courierId,
           old_status: prevOrderStatus,
           new_status: "completed",
-          notes: "Pesanan diterima pelanggan & pelunasan COD terkonfirmasi oleh Kurir",
+          notes: `Pesanan diterima${recipient_received_by ? ` oleh ${recipient_received_by}` : ""} & pelunasan COD terkonfirmasi oleh Kurir`,
         },
         { transaction: t }
       ).catch(() => {});
@@ -427,13 +475,6 @@ exports.updateShippingStatus = async (req, res, next) => {
       prevOrderStatus !== "cancelled" &&
       prevOrderStatus !== "completed"
     ) {
-      await restockOrderFefo({
-        orderId: shipping.order_id,
-        actorId: courierId,
-        notePrefix: `Pengembalian stok gagal antar Kurir${failure_reason ? ` (${failure_reason})` : ""}`,
-        transaction: t,
-      });
-
       await Order.update(
         { order_status: "cancelled" },
         { where: { id: shipping.order_id }, transaction: t }
@@ -444,13 +485,13 @@ exports.updateShippingStatus = async (req, res, next) => {
           changed_by: courierId,
           old_status: prevOrderStatus,
           new_status: "cancelled",
-          notes: `Gagal antar oleh Kurir${failure_reason ? `: ${failure_reason}` : ""} — stok dikembalikan FEFO`,
+          notes: `Gagal antar oleh Kurir${failure_reason ? `: ${failure_reason}` : ""} — menunggu konfirmasi pengembalian paket fisik oleh Admin`,
         },
         { transaction: t }
       ).catch(() => {});
     }
 
-    // Jika semua pengiriman di gelombang sudah selesai/gagal, tutup gelombang menjadi 'done'
+    // Jika semua pengiriman di antrean shift sudah selesai/gagal, tutup menjadi 'done'
     if (shipping.delivery_batch_id) {
       const remainingOpen = await Shipping.count({
         where: {
@@ -484,6 +525,17 @@ exports.updateShippingStatus = async (req, res, next) => {
 
     await t.commit();
 
+    let waReceipt = null;
+    if (shipping_status === "delivered" && shipping.Order) {
+      const phone = shipping.Order.recipient_phone || shipping.Order.customer?.phone;
+      if (phone) {
+        waReceipt = await sendWhatsAppMessage({
+          target: phone,
+          message: formatReceiptWhatsAppMessage(shipping.Order, courierUser?.name || "Kurir Internal"),
+        });
+      }
+    }
+
     if (shipping.Order?.user_id) {
       await createSafeNotification({
         user_id: shipping.Order.user_id,
@@ -493,17 +545,34 @@ exports.updateShippingStatus = async (req, res, next) => {
             : `Pengantaran Pesanan #${shipping.order_id} Gagal`,
         message:
           shipping_status === "delivered"
-            ? `Paket obat pesanan #${shipping.order_id} telah diterima di tujuan. Semoga lekas pulih!`
-            : `Kurir melaporkan kendala pengantaran pada pesanan #${shipping.order_id}${failure_reason ? ` (${failure_reason})` : ""}. Stok obat telah dikembalikan ke apotek.`,
+            ? `Paket obat pesanan #${shipping.order_id} telah diterima${recipient_received_by ? ` oleh ${recipient_received_by}` : ""}. Semoga lekas pulih!`
+            : `Kurir melaporkan kendala pengantaran pada pesanan #${shipping.order_id}${failure_reason ? ` (${failure_reason})` : ""}. Paket sedang dikembalikan ke apotek.`,
         type: "order_status",
         order_id: shipping.order_id,
       });
     }
 
+    if (shipping_status === "failed") {
+      const admins = await User.findAll({ where: { role: "admin" }, attributes: ["id"] });
+      for (const adm of admins) {
+        await createSafeNotification({
+          user_id: adm.id,
+          title: `Paket Gagal Antar #${shipping.order_id} Perlu Konfirmasi`,
+          message: `Kurir ${courierUser?.name || "Internal"} melaporkan gagal kirim${failure_reason ? ` (${failure_reason})` : ""}. Konfirmasi pengembalian paket fisik di menu Pesanan untuk memulihkan stok.`,
+          type: "order_status",
+          order_id: shipping.order_id,
+        });
+      }
+    }
+
     return res.status(200).json({
       status: "success",
-      message: `Status pengiriman berhasil diperbarui menjadi: ${shipping_status}`,
+      message:
+        shipping_status === "delivered"
+          ? "Pengantaran selesai & nota digital dikirim via WhatsApp."
+          : "Status gagal antar dicatat. Silakan serahkan paket kembali & setoran COD ke Admin di apotek.",
       data: shipping,
+      wa_receipt: waReceipt,
     });
   } catch (error) {
     await t.rollback();
@@ -511,7 +580,7 @@ exports.updateShippingStatus = async (req, res, next) => {
   }
 };
 
-// 7. Rekap Gelombang Keberangkatan Harian (DeliveryBatches)
+// 7. Rekap Jadwal Shift Pengantaran Harian (DeliveryBatches)
 exports.getDeliveryBatches = async (req, res, next) => {
   try {
     await evaluateWavesDispatchState();

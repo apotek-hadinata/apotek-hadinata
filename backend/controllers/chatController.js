@@ -92,7 +92,7 @@ exports.sendMessage = async (req, res, next) => {
       await createSafeNotifications([
         {
           user_id: roomInstance.user_id,
-          title: "Balasan Apoteker / CS Hadinata",
+          title: "Balasan Admin Apotek Hadinata",
           message: cleanMessage.length > 90 ? `${cleanMessage.slice(0, 90)}...` : cleanMessage,
           type: "chat",
           chat_id: targetRoomId,
@@ -148,9 +148,19 @@ exports.getChatHistory = async (req, res, next) => {
       order: [["createdAt", "ASC"]],
     });
 
+    // Hitung jam layanan konsultasi WIB (UTC+7): 07.00 - 21.00 WIB (AD-P10)
+    const nowUtc = new Date();
+    const wibHour = (nowUtc.getUTCHours() + 7) % 24;
+    const isServiceHours = wibHour >= 7 && wibHour < 21;
+    const welcomeMessage = isServiceHours
+      ? "Selamat datang di layanan Konsultasi Obat Non-Resep Apotek Hadinata (07.00–21.00 WIB). Silakan sampaikan pertanyaan Anda kepada Admin."
+      : "Terima kasih telah menghubungi Apotek Hadinata. Saat ini di luar jam layanan konsultasi aktif (07.00–21.00 WIB); pesan Anda akan dibalas Admin pada jam operasional berikutnya.";
+
     return res.status(200).json({
       status: "success",
       room_id: Number(targetRoomId),
+      is_service_hours: isServiceHours,
+      welcome_message: welcomeMessage,
       data: messages,
     });
   } catch (error) {
@@ -196,6 +206,47 @@ exports.getAdminChatRooms = async (req, res, next) => {
       data: formattedRooms,
     });
   } catch (error) {
+    next(error);
+  }
+};
+
+// 4. Akhiri Sesi Konsultasi & Hapus Bersih Isi Percakapan (Sisi Admin - AD-P10)
+exports.endChatSession = async (req, res, next) => {
+  const t = await sequelize.transaction();
+  try {
+    const { roomId } = req.params;
+    const room = await ChatRoom.findByPk(roomId, { transaction: t });
+    if (!room) {
+      await t.rollback();
+      return res.status(404).json({ message: "Room konsultasi tidak ditemukan." });
+    }
+
+    const deletedCount = await ChatMessage.destroy({
+      where: { room_id: room.id },
+      transaction: t,
+    });
+
+    await t.commit();
+
+    if (room.user_id) {
+      await createSafeNotifications([
+        {
+          user_id: room.user_id,
+          title: "Sesi Konsultasi Berakhir",
+          message:
+            "Admin Apotek Hadinata telah mengakhiri sesi konsultasi dan membersihkan isi percakapan.",
+          type: "chat",
+          chat_id: room.id,
+        },
+      ]);
+    }
+
+    return res.status(200).json({
+      status: "success",
+      message: `Sesi konsultasi #${room.id} berhasil diakhiri dan ${deletedCount} pesan dihapus.`,
+    });
+  } catch (error) {
+    await t.rollback();
     next(error);
   }
 };

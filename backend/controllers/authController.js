@@ -4,6 +4,8 @@ const { Op } = require("sequelize");
 const { User, PasswordResetToken, sequelize } = require("../models");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
+const { sendWhatsAppMessage, normalizeWhatsAppNumber } = require("../utils/whatsappService");
+const { createRegisterOtp, verifyRegisterOtp, checkRateLimit } = require("../utils/otpStore");
 
 const serializeUserSafe = (user) => ({
   id: user.id,
@@ -12,28 +14,84 @@ const serializeUserSafe = (user) => ({
   phone: user.phone,
   address: user.address,
   role: user.role,
-  courier_status: user.courier_status || (user.role === "kurir" ? "available" : null),
+  courier_status: user.courier_status || (user.role === "kurir" ? "offline" : null),
+  is_active: user.is_active !== false,
+  cod_blocked: Boolean(user.cod_blocked),
+  license_plate: user.license_plate || null,
 });
+
+// 0. Request OTP WhatsApp Registrasi Pelanggan (6 digit, berlaku 5 menit, maks 3x/jam)
+exports.requestRegisterOtp = async (req, res, next) => {
+  try {
+    const { email, phone } = req.body;
+    if (!phone || String(phone).trim().length < 9) {
+      return res.status(400).json({ message: "Nomor WhatsApp aktif wajib diisi." });
+    }
+
+    if (email) {
+      const normalizedEmail = String(email).trim().toLowerCase();
+      const existingEmail = await User.findOne({ where: { email: normalizedEmail } });
+      if (existingEmail) {
+        return res.status(409).json({ message: "Email sudah terdaftar, silakan gunakan email lain" });
+      }
+    }
+
+    const otpResult = createRegisterOtp(phone, 5);
+    if (!otpResult.ok) {
+      return res.status(otpResult.status || 400).json({ message: otpResult.message });
+    }
+
+    const waRes = await sendWhatsAppMessage({
+      target: phone,
+      message: `*APOTEK HADINATA*\nKode OTP registrasi akun Anda adalah *${otpResult.code}*. Berlaku 5 menit. Jangan bagikan kode ini kepada siapa pun.`,
+    });
+
+    const payload = {
+      status: "success",
+      message: "Kode OTP 6 digit telah dikirim ke WhatsApp (berlaku 5 menit).",
+      expires_at: otpResult.expiresAt,
+      wa_mode: waRes.mode,
+    };
+
+    if (process.env.NODE_ENV !== "production") {
+      payload.demo_otp = otpResult.code;
+    }
+
+    return res.status(200).json(payload);
+  } catch (error) {
+    next(error);
+  }
+};
 
 // 1. Register
 exports.register = async (req, res, next) => {
   try {
-    const { name, email, phone, password, address, role } = req.body;
+    const { name, email, phone, password, address, otp_code } = req.body;
+    const normalizedEmail = String(email).trim().toLowerCase();
 
-    const existingUser = await User.findOne({ where: { email } });
+    const existingUser = await User.findOne({ where: { email: normalizedEmail } });
     if (existingUser) {
       return res.status(409).json({ message: "Email sudah terdaftar, silakan gunakan email lain" });
+    }
+
+    if (otp_code !== undefined) {
+      const otpCheck = verifyRegisterOtp(phone, otp_code);
+      if (!otpCheck.ok) {
+        return res.status(400).json({ message: otpCheck.message });
+      }
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const newUser = await User.create({
       name: String(name).trim(),
-      email: String(email).trim().toLowerCase(),
+      email: normalizedEmail,
       phone: phone ? String(phone).trim() : null,
       password: hashedPassword,
       address: address ? String(address).trim() : null,
       role: "user", // Keamanan: pendaftaran publik selalu berstatus 'user'
+      is_active: true,
+      cod_blocked: false,
     });
 
     return res.status(201).json({
@@ -46,20 +104,62 @@ exports.register = async (req, res, next) => {
   }
 };
 
-// 2. Login
+// 2. Login (Email atau Nomor WhatsApp + Lockout 5x salah: 5m Pelanggan / 15m Admin & Kurir)
 exports.login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
-    const normalizedEmail = String(email || "").trim().toLowerCase();
+    const rawIdentifier = String(email || "").trim();
+    const normalizedEmail = rawIdentifier.toLowerCase();
+    const normalizedPhone = normalizeWhatsAppNumber(rawIdentifier);
+    const localPhone = normalizedPhone.startsWith("62") ? `0${normalizedPhone.slice(2)}` : rawIdentifier;
 
-    const user = await User.findOne({ where: { email: normalizedEmail } });
+    const candidates = [{ email: normalizedEmail }];
+    if (!rawIdentifier.includes("@")) {
+      candidates.push({ phone: rawIdentifier }, { phone: localPhone }, { phone: normalizedPhone });
+    }
+
+    const user = await User.findOne({ where: { [Op.or]: candidates } });
     if (!user) {
-      return res.status(401).json({ message: "Email atau password salah" });
+      return res.status(401).json({ message: "Email/WhatsApp atau password salah" });
+    }
+
+    if (user.is_active === false) {
+      return res.status(403).json({
+        message: "Akun Anda sedang dinonaktifkan oleh Admin Apotek Hadinata.",
+      });
+    }
+
+    if (user.locked_until && new Date(user.locked_until) > new Date()) {
+      const waitMins = Math.max(
+        1,
+        Math.ceil((new Date(user.locked_until).getTime() - Date.now()) / 60000)
+      );
+      return res.status(423).json({
+        message: `Akun terkunci sementara karena 5 kali kesalahan kata sandi. Silakan coba lagi dalam ${waitMins} menit.`,
+      });
     }
 
     const match = await bcrypt.compare(password, user.password);
     if (!match) {
-      return res.status(401).json({ message: "Email atau password salah" });
+      const nextAttempts = (user.failed_login_attempts || 0) + 1;
+      if (nextAttempts >= 5) {
+        const lockMins = user.role === "user" ? 5 : 15;
+        await user.update({
+          failed_login_attempts: 0,
+          locked_until: new Date(Date.now() + lockMins * 60 * 1000),
+        });
+        return res.status(423).json({
+          message: `Akun terkunci sementara selama ${lockMins} menit akibat 5 kali kesalahan kata sandi berturut-turut.`,
+        });
+      }
+      await user.update({ failed_login_attempts: nextAttempts });
+      return res.status(401).json({
+        message: `Email/WhatsApp atau password salah (${nextAttempts}/5 percobaan).`,
+      });
+    }
+
+    if ((user.failed_login_attempts || 0) > 0 || user.locked_until) {
+      await user.update({ failed_login_attempts: 0, locked_until: null });
     }
 
     const token = jwt.sign(
@@ -101,11 +201,17 @@ exports.getProfile = async (req, res, next) => {
   }
 };
 
-// 4. Update Profile (Nama, Nomor Telepon, Alamat Pengiriman Utama)
+// 4. Update Profile (Hanya Pelanggan - Nama & Alamat Pengiriman Utama; Email & Nomor WA terkunci sesuai AD-P04)
 exports.updateProfile = async (req, res, next) => {
   try {
+    if (req.user.role !== "user") {
+      return res.status(403).json({
+        message: "Pengaturan profil dan kata sandi mandiri hanya tersedia untuk akun Pelanggan.",
+      });
+    }
+
     const userId = req.user.id;
-    const { name, phone, address } = req.body;
+    const { name, address } = req.body;
 
     const user = await User.findByPk(userId);
     if (!user) {
@@ -114,7 +220,6 @@ exports.updateProfile = async (req, res, next) => {
 
     await user.update({
       name: name !== undefined && String(name).trim() !== "" ? String(name).trim() : user.name,
-      phone: phone !== undefined ? String(phone).trim() : user.phone,
       address: address !== undefined ? String(address).trim() : user.address,
     });
 
@@ -128,9 +233,15 @@ exports.updateProfile = async (req, res, next) => {
   }
 };
 
-// 5. Change Password (Keamanan Akun)
+// 5. Change Password (Khusus Pelanggan - Keamanan Akun)
 exports.changePassword = async (req, res, next) => {
   try {
+    if (req.user.role !== "user") {
+      return res.status(403).json({
+        message: "Pengaturan profil dan kata sandi mandiri hanya tersedia untuk akun Pelanggan.",
+      });
+    }
+
     const userId = req.user.id;
     const { current_password, new_password } = req.body;
 
@@ -170,23 +281,48 @@ exports.changePassword = async (req, res, next) => {
   }
 };
 
-// 6. Forgot Password (Buat Token Reset Kata Sandi berlaku 30 Menit)
+// 6. Forgot Password (Khusus Pelanggan - Email atau Nomor WA -> OTP 6 Digit berlaku 15 Menit, maks 3x/jam)
 exports.forgotPassword = async (req, res, next) => {
   try {
-    const email = String(req.body.email || "").trim().toLowerCase();
-    const user = await User.findOne({ where: { email } });
+    const rawIdentifier = String(req.body.email || "").trim();
+    const normalizedEmail = rawIdentifier.toLowerCase();
+    const normalizedPhone = normalizeWhatsAppNumber(rawIdentifier);
+    const localPhone = normalizedPhone.startsWith("62") ? `0${normalizedPhone.slice(2)}` : rawIdentifier;
+
+    const candidates = [{ email: normalizedEmail }];
+    if (!rawIdentifier.includes("@")) {
+      candidates.push({ phone: rawIdentifier }, { phone: localPhone }, { phone: normalizedPhone });
+    }
+
+    const user = await User.findOne({ where: { [Op.or]: candidates } });
 
     if (!user) {
       return res.status(404).json({
         status: "error",
-        message: "Email tidak terdaftar di sistem Apotek Hadinata.",
+        message: "Email atau nomor WhatsApp tidak terdaftar di sistem Apotek Hadinata.",
       });
     }
 
-    const token = crypto.randomBytes(24).toString("hex");
-    const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+    if (user.role !== "user") {
+      return res.status(403).json({
+        status: "error",
+        message:
+          "Fitur Lupa & Reset Kata Sandi hanya berlaku untuk akun Pelanggan. Akun Kurir Internal dikelola melalui Admin Apotek.",
+      });
+    }
 
-    // Nonaktifkan token lama yang belum digunakan
+    const rate = checkRateLimit(`forgot:${user.id}`, 3);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        status: "error",
+        message: rate.message,
+      });
+    }
+
+    const token = String(crypto.randomInt(100000, 999999));
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    // Nonaktifkan token/OTP lama yang belum digunakan
     await PasswordResetToken.update(
       { used_at: new Date() },
       { where: { user_id: user.id, used_at: null } }
@@ -199,10 +335,16 @@ exports.forgotPassword = async (req, res, next) => {
       used_at: null,
     });
 
+    const waRes = await sendWhatsAppMessage({
+      target: user.phone || rawIdentifier,
+      message: `*APOTEK HADINATA*\nKode OTP pemulihan kata sandi Anda adalah *${token}*. Berlaku 15 menit.`,
+    });
+
     const responsePayload = {
       status: "success",
-      message: "Tautan / token reset kata sandi berhasil dibuat (berlaku 30 menit).",
+      message: "Kode OTP reset kata sandi berhasil dibuat dan dikirim via WhatsApp (berlaku 15 menit).",
       expires_at: expiresAt,
+      wa_mode: waRes.mode,
     };
 
     if (process.env.NODE_ENV !== "production") {

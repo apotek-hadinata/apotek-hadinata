@@ -3,7 +3,7 @@ const express = require("express");
 const router = express.Router();
 
 const { authenticateToken, isAdmin, isCourier } = require("../middleware/authMiddleware");
-const { uploadMedicinePhoto } = require("../middleware/uploadMiddleware");
+const { uploadMedicinePhoto, uploadDeliveryProof } = require("../middleware/uploadMiddleware");
 
 const {
   validateRegister,
@@ -31,6 +31,7 @@ const activityLogController = require("../controllers/activityLogController");
 const userController = require("../controllers/userController");
 
 // --- AUTHENTICATION, PROFILE & LUPA/RESET PASSWORD ---
+router.post("/auth/register/request-otp", authController.requestRegisterOtp);
 router.post("/auth/register", validateRegister, authController.register);
 router.post("/auth/login", validateLogin, authController.login);
 router.post("/auth/forgot-password", validateForgotPassword, authController.forgotPassword);
@@ -39,10 +40,12 @@ router.get("/auth/profile", authenticateToken, authController.getProfile);
 router.put("/auth/profile", authenticateToken, authController.updateProfile);
 router.put("/auth/password", authenticateToken, authController.changePassword);
 
-// --- USER & STAFF MANAGEMENT (ADMIN) ---
+// --- USER & COURIER MANAGEMENT (ADMIN) ---
 router.get("/users", authenticateToken, isAdmin, userController.getAllUsers);
 router.post("/users", authenticateToken, isAdmin, userController.createUserByAdmin);
+router.put("/users/:id", authenticateToken, isAdmin, userController.updateUserByAdmin);
 router.put("/users/:id/role", authenticateToken, isAdmin, userController.updateUserRole);
+router.put("/users/:id/reset-password", authenticateToken, isAdmin, userController.resetCourierPassword);
 
 // --- CUSTOMER ADDRESS BOOK (BUKU ALAMAT PELANGGAN) ---
 router.get("/addresses", authenticateToken, addressController.getMyAddresses);
@@ -51,7 +54,7 @@ router.put("/addresses/:id", authenticateToken, addressController.updateAddress)
 router.put("/addresses/:id/default", authenticateToken, addressController.setDefaultAddress);
 router.delete("/addresses/:id", authenticateToken, addressController.deleteAddress);
 
-// --- SYSTEM SETTINGS (KUOTA SHIFT, TIMER GELOMBANG & ONGKIR) ---
+// --- SYSTEM SETTINGS (KUOTA SHIFT, TIMER SHIFT & ONGKIR) ---
 router.get("/settings", settingController.getPublicSettings);
 router.get("/settings/admin", authenticateToken, isAdmin, settingController.getAllSettingsAdmin);
 router.put("/settings", authenticateToken, isAdmin, settingController.updateSettings);
@@ -78,6 +81,7 @@ router.post(
   medicineController.uploadMedicineImage
 );
 router.post("/medicines/batches", authenticateToken, isAdmin, validateBatch, medicineController.addMedicineBatch);
+router.put("/medicines/batches/:batchId/pull", authenticateToken, isAdmin, medicineController.pullExpiredBatch);
 router.put("/medicines/batches/:batchId", authenticateToken, isAdmin, medicineController.updateMedicineBatch);
 router.delete("/medicines/batches/:batchId", authenticateToken, isAdmin, medicineController.deleteMedicineBatch);
 
@@ -101,9 +105,17 @@ router.post("/orders/:id/verify-payment", authenticateToken, orderController.ver
 router.post("/orders/:id/cancel", authenticateToken, orderController.cancelMyOrder);
 router.get("/orders/:id", authenticateToken, orderController.getOrderById);
 router.put("/orders/:id/status", authenticateToken, isAdmin, orderController.updateOrderStatus);
+router.put("/orders/:id/confirm-return", authenticateToken, isAdmin, orderController.confirmFailedPackageReturn);
 router.post("/webhooks/midtrans", webhookController.handleMidtransNotification);
 
 // --- SHIPPING LOGISTICS, COURIER TOGGLE & SHIFT WAVES ---
+router.post(
+  "/shipping/upload-proof",
+  authenticateToken,
+  isCourier,
+  uploadDeliveryProof.single("image"),
+  shippingController.uploadDeliveryProof
+);
 router.put("/shipping/courier-status", authenticateToken, isCourier, shippingController.updateCourierStatus);
 router.get("/shipping/jobs", authenticateToken, isCourier, shippingController.getAvailableJobs);
 router.get("/shipping/my-shipments", authenticateToken, isCourier, shippingController.getMyShipments);
@@ -117,11 +129,13 @@ router.post("/chats/message", authenticateToken, chatController.sendMessage);
 router.get("/chats/history", authenticateToken, chatController.getChatHistory);
 router.get("/chats/admin/rooms", authenticateToken, isAdmin, chatController.getAdminChatRooms);
 router.get("/chats/admin/history/:roomId", authenticateToken, isAdmin, chatController.getChatHistory);
+router.delete("/chats/admin/rooms/:roomId/end", authenticateToken, isAdmin, chatController.endChatSession);
 
 // --- NOTIFICATIONS SYSTEM ---
 router.get("/notifications", authenticateToken, notificationController.getMyNotifications);
 router.put("/notifications/:id/read", authenticateToken, notificationController.markAsRead);
 router.put("/notifications/read-all", authenticateToken, notificationController.markAllAsRead);
+router.delete("/notifications", authenticateToken, notificationController.deleteAllNotifications);
 router.delete("/notifications/:id", authenticateToken, notificationController.deleteNotification);
 
 module.exports = router;

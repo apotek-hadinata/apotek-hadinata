@@ -9,8 +9,13 @@ const escapeHtml = (str = "") =>
 
 const formatRp = (val) => `Rp ${Number(val || 0).toLocaleString("id-ID")}`;
 
-export function printOrderReceipt(order, paymentLabel = "Midtrans / QRIS") {
+export function printOrderReceipt(
+  order,
+  paymentLabel = "Transfer / QRIS",
+  options = { includeBatch: false }
+) {
   if (!order) return;
+  const includeBatch = Boolean(options?.includeBatch);
   const win = window.open("", "_blank", "width=720,height=820");
   if (!win) {
     window.print();
@@ -54,8 +59,8 @@ export function printOrderReceipt(order, paymentLabel = "Midtrans / QRIS") {
         <tr>
           <td>
             <strong>${name}</strong>
-            ${sku ? `<div class="muted">SKU: ${sku}</div>` : ""}
-            ${batchTags ? `<div class="batch">FEFO Batch: ${batchTags}</div>` : ""}
+            ${includeBatch && sku ? `<div class="muted">SKU: ${sku}</div>` : ""}
+            ${includeBatch && batchTags ? `<div class="batch">FEFO Batch: ${batchTags}</div>` : ""}
           </td>
           <td class="num">${formatRp(unitPrice)}</td>
           <td class="num">${it.quantity}</td>
@@ -128,7 +133,7 @@ export function printOrderReceipt(order, paymentLabel = "Midtrans / QRIS") {
         <table>
           <thead>
             <tr>
-              <th>Sediaan Obat & Kloter FEFO</th>
+              <th>${includeBatch ? "Sediaan Obat & Kloter FEFO" : "Produk Obat"}</th>
               <th class="num">Harga</th>
               <th class="num">Qty</th>
               <th class="num">Subtotal</th>
@@ -155,8 +160,8 @@ export function printOrderReceipt(order, paymentLabel = "Midtrans / QRIS") {
         </div>
 
         <div class="foot">
-          Terima kasih telah mempercayakan kebutuhan farmasi Anda di Apotek Hadinata.<br/>
-          Simpan bukti transaksi ini. Gunakan obat sesuai aturan pakai atau petunjuk Apoteker.
+          Terima kasih telah mempercayakan kebutuhan obat non-resep Anda di Apotek Hadinata.<br/>
+          Simpan bukti transaksi ini. Gunakan obat sesuai aturan pakai atau konsultasi Admin Apotek.
         </div>
       </div>
       <script>
