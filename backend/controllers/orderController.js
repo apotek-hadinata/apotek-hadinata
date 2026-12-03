@@ -187,7 +187,7 @@ const syncPendingMidtransOrders = async (extraWhere = {}, actorId = null) => {
   const pendingOrders = await Order.findAll({
     where: {
       ...extraWhere,
-      order_status: "pending_payment",
+      order_status: ["pending_payment", "pending"],
       payment_status: "unpaid",
     },
     include: [{ model: Payment }],
@@ -201,6 +201,8 @@ const syncPendingMidtransOrders = async (extraWhere = {}, actorId = null) => {
   );
   return results.filter((r) => r.status === "fulfilled" && r.value === true).length;
 };
+
+exports.syncPendingMidtransOrders = syncPendingMidtransOrders;
 
 const recordFefoAuditSafe = async ({
   createdItems,

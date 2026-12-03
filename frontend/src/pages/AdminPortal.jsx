@@ -10,6 +10,7 @@ import { AdminSettings } from "./AdminSettings";
 import { NotificationsPage } from "./NotificationsPage";
 import { NotificationBell } from "../components/NotificationBell";
 import { PortalFooter } from "../components/PortalFooter";
+import { StaffProfileModal } from "../components/StaffProfileModal";
 import {
   LayoutDashboard,
   Layers,
@@ -19,7 +20,7 @@ import {
   Bell,
   LogOut,
   ExternalLink,
-  ShieldCheck,
+  User,
   Menu,
   X,
   PanelLeftClose,
@@ -84,6 +85,7 @@ export const AdminPortal = () => {
   const [settingsSubTab, setSettingsSubTab] = useState("settings");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [navCounts, setNavCounts] = useState({ orders: 0, chats: 0 });
 
   useEffect(() => {
@@ -263,16 +265,6 @@ export const AdminPortal = () => {
             <ExternalLink size={16} />
             <span className="admin-sidebar-action-label">Etalase Toko</span>
           </button>
-
-          <button
-            type="button"
-            className="admin-sidebar-action is-danger"
-            onClick={handleLogout}
-            title="Keluar dari sesi Admin"
-          >
-            <LogOut size={16} />
-            <span className="admin-sidebar-action-label">Keluar</span>
-          </button>
         </div>
       </aside>
 
@@ -304,19 +296,22 @@ export const AdminPortal = () => {
 
             <button
               type="button"
-              className="portal-user-badge"
-              onClick={() => {
-                setSettingsSubTab("security");
-                setActiveTab("settings");
-              }}
-              title="Klik untuk ubah kata sandi Admin"
-              style={{ cursor: "pointer", background: "var(--color-bg)", textAlign: "left" }}
+              className="ml-header-action"
+              onClick={() => setIsProfileOpen(true)}
+              title="Profil & Keamanan Admin"
             >
-              <ShieldCheck size={16} className="text-primary" />
-              <div className="portal-user-info">
-                <span className="portal-user-name">{user?.name || "Admin Apotek"}</span>
-                <span className="portal-user-role">Admin • Ubah Sandi</span>
-              </div>
+              <User size={17} strokeWidth={1.6} />
+              <span>{user?.name?.split(" ")[0] || "Admin"}</span>
+            </button>
+
+            <button
+              type="button"
+              className="ml-header-action"
+              onClick={handleLogout}
+              aria-label="Keluar"
+              title="Keluar"
+            >
+              <LogOut size={17} strokeWidth={1.6} />
             </button>
           </div>
         </header>
@@ -356,6 +351,14 @@ export const AdminPortal = () => {
 
         <PortalFooter variant="portal" />
       </div>
+
+      <StaffProfileModal
+        isOpen={isProfileOpen}
+        onClose={() => setIsProfileOpen(false)}
+        user={user}
+        roleLabel="Admin Apotek"
+        onLogout={handleLogout}
+      />
     </div>
   );
 };

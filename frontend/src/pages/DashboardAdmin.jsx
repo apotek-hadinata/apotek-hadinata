@@ -46,8 +46,8 @@ export const DashboardAdmin = ({ onNavigate }) => {
   const [chatRooms, setChatRooms] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Daily filter state: 'all' | 'today' | 'yesterday' | 'last7' | 'date'
-  const [datePreset, setDatePreset] = useState("all");
+  // Daily filter state: 'today' | 'yesterday' | 'last7' | 'all' | 'date'
+  const [datePreset, setDatePreset] = useState("today");
   const [customDate, setCustomDate] = useState("");
 
   const fetchData = async (silent = false) => {

@@ -5,14 +5,14 @@ import { DashboardCourier } from "./DashboardCourier";
 import { NotificationsPage } from "./NotificationsPage";
 import { NotificationBell } from "../components/NotificationBell";
 import { PortalFooter } from "../components/PortalFooter";
-import {
-  LogOut,
-} from "lucide-react";
+import { StaffProfileModal } from "../components/StaffProfileModal";
+import { LogOut, User } from "lucide-react";
 
 export const CourierPortal = () => {
   const { user, isAuthenticated, role, logout } = useAuth();
   const { navigate } = useRouter();
   const [showNotifications, setShowNotifications] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
 
   // Route protection
   useEffect(() => {
@@ -62,9 +62,9 @@ export const CourierPortal = () => {
             />
             <div>
               <div className="portal-brand-title">
-                APOTEK <span>HADINATA</span>
+                Apotek <span>Hadinata</span>
               </div>
-              <div className="portal-brand-sub">Portal Logistik Kurir Internal Sampit</div>
+              <div className="portal-brand-sub">Portal Kurir Internal</div>
             </div>
           </div>
 
@@ -74,21 +74,24 @@ export const CourierPortal = () => {
               isActive={showNotifications}
             />
 
-            <div className="portal-user-badge">
-              <div className="portal-user-info">
-                <span className="portal-user-name">{user?.name || "Rizky Pratama"}</span>
-                <span className="portal-user-role">Kurir Internal</span>
-              </div>
-            </div>
+            <button
+              type="button"
+              className="ml-header-action"
+              onClick={() => setIsProfileOpen(true)}
+              title="Profil & Keamanan Kurir"
+            >
+              <User size={17} strokeWidth={1.6} />
+              <span>{user?.name?.split(" ")[0] || "Kurir"}</span>
+            </button>
 
             <button
               type="button"
-              className="btn btn-sm btn-danger-soft portal-logout-btn"
+              className="ml-header-action"
               onClick={handleLogout}
-              title="Keluar dari sesi Kurir"
+              aria-label="Keluar"
+              title="Keluar"
             >
-              <LogOut size={15} />
-              <span>Keluar</span>
+              <LogOut size={17} strokeWidth={1.6} />
             </button>
           </div>
         </div>
@@ -110,6 +113,14 @@ export const CourierPortal = () => {
       </main>
 
       <PortalFooter variant="portal" />
+
+      <StaffProfileModal
+        isOpen={isProfileOpen}
+        onClose={() => setIsProfileOpen(false)}
+        user={user}
+        roleLabel="Kurir Internal"
+        onLogout={handleLogout}
+      />
     </div>
   );
 };

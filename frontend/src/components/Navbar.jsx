@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
+import { DeliveryMapPicker } from "./DeliveryMapPicker";
 import {
   ShoppingBag,
   LogOut,
@@ -55,13 +56,78 @@ export const Navbar = ({
   const [loadingAddresses, setLoadingAddresses] = useState(false);
   const [showAddAddressForm, setShowAddAddressForm] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState(null);
+  const [storeOrigin, setStoreOrigin] = useState({ lat: -2.5332, lng: 112.9561 });
+  const [detectingGps, setDetectingGps] = useState(false);
+  const [addrEstimate, setAddrEstimate] = useState(null);
   const [newAddressForm, setNewAddressForm] = useState({
     label: "Rumah",
     recipient_name: "",
     recipient_phone: "",
     address: "",
+    latitude: null,
+    longitude: null,
     is_default: false,
   });
+
+  const requestAddressEstimate = async (lat, lng) => {
+    if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) {
+      setAddrEstimate(null);
+      return;
+    }
+    try {
+      const res = await api.estimateShipping({ latitude: Number(lat), longitude: Number(lng), subtotal: 0 });
+      if (res?.data) {
+        setAddrEstimate(res.data);
+      }
+    } catch {
+      setAddrEstimate(null);
+    }
+  };
+
+  const handleSelectAddressPin = async (loc) => {
+    if (!loc) return;
+    setNewAddressForm((prev) => ({
+      ...prev,
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      address: loc.address ? loc.address : prev.address,
+    }));
+    await requestAddressEstimate(loc.latitude, loc.longitude);
+  };
+
+  const handleDetectAddressGps = () => {
+    if (!navigator.geolocation) {
+      setProfileFeedback({ type: "error", text: "Browser tidak mendukung GPS." });
+      return;
+    }
+    setDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        let resolvedAddr = "";
+        try {
+          const rev = await api.reverseGeocode(lat, lng);
+          resolvedAddr = rev?.data?.address || "";
+        } catch {
+          // ignore
+        }
+        setNewAddressForm((prev) => ({
+          ...prev,
+          latitude: lat,
+          longitude: lng,
+          address: resolvedAddr || prev.address,
+        }));
+        await requestAddressEstimate(lat, lng);
+        setDetectingGps(false);
+      },
+      () => {
+        setDetectingGps(false);
+        setProfileFeedback({ type: "error", text: "Gagal mendeteksi GPS. Silakan klik lokasi langsung di peta." });
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   const fetchAddresses = async () => {
     try {
@@ -130,12 +196,26 @@ export const Navbar = ({
       recipient_name: user?.name || "",
       recipient_phone: user?.phone || "",
       address: "",
+      latitude: null,
+      longitude: null,
       is_default: false,
     });
+    setAddrEstimate(null);
     setShowAddAddressForm(false);
     setProfileFeedback({ type: "", text: "" });
     setIsProfileOpen(true);
     fetchAddresses();
+    api
+      .getPublicSettings()
+      .then((res) => {
+        const s = res?.data || {};
+        const lat = Number(s.apotek_latitude);
+        const lng = Number(s.apotek_longitude);
+        if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+          setStoreOrigin({ lat, lng });
+        }
+      })
+      .catch(() => {});
   };
 
   const handleSetDefaultAddress = async (id) => {
@@ -167,13 +247,20 @@ export const Navbar = ({
 
   const handleStartEditAddress = (addr) => {
     setEditingAddressId(addr.id);
+    const hasCoords = Number.isFinite(Number(addr.latitude)) && Number.isFinite(Number(addr.longitude)) && Number(addr.latitude) !== 0;
     setNewAddressForm({
       label: addr.label || "Rumah",
       recipient_name: addr.recipient_name || "",
       recipient_phone: addr.recipient_phone || "",
       address: addr.address || "",
+      latitude: hasCoords ? Number(addr.latitude) : null,
+      longitude: hasCoords ? Number(addr.longitude) : null,
       is_default: Boolean(addr.is_default),
     });
+    setAddrEstimate(null);
+    if (hasCoords) {
+      requestAddressEstimate(Number(addr.latitude), Number(addr.longitude));
+    }
     setShowAddAddressForm(true);
     setProfileFeedback({ type: "", text: "" });
   };
@@ -183,11 +270,27 @@ export const Navbar = ({
     try {
       setProfileSaving(true);
       setProfileFeedback({ type: "", text: "" });
+      let lat = newAddressForm.latitude;
+      let lng = newAddressForm.longitude;
+      if ((!lat || !lng) && newAddressForm.address?.trim()) {
+        try {
+          const geo = await api.geocodeAddress(newAddressForm.address.trim());
+          const first = Array.isArray(geo?.data) && geo.data[0];
+          if (first) {
+            lat = first.latitude;
+            lng = first.longitude;
+          }
+        } catch {
+          // fallback to backend default if geocode unavailable
+        }
+      }
       const payload = {
         label: newAddressForm.label || "Rumah",
         recipient_name: newAddressForm.recipient_name || user?.name || "Penerima",
         recipient_phone: newAddressForm.recipient_phone || user?.phone || "08123456789",
         address: newAddressForm.address,
+        latitude: lat ?? undefined,
+        longitude: lng ?? undefined,
         is_default: Boolean(newAddressForm.is_default),
       };
       if (editingAddressId) {
@@ -197,11 +300,14 @@ export const Navbar = ({
       }
       setShowAddAddressForm(false);
       setEditingAddressId(null);
+      setAddrEstimate(null);
       setNewAddressForm({
         label: "Rumah",
         recipient_name: user?.name || "",
         recipient_phone: user?.phone || "",
         address: "",
+        latitude: null,
+        longitude: null,
         is_default: false,
       });
       await fetchAddresses();
@@ -460,19 +566,23 @@ export const Navbar = ({
       {/* MODAL: EDIT USER PROFILE & CHANGE PASSWORD */}
       {isProfileOpen && (
         <div className="modal-overlay" onClick={() => setIsProfileOpen(false)}>
-          <div className="modal-container" style={{ maxWidth: "540px" }} onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-container"
+            style={{ maxWidth: profileTab === "addresses" && showAddAddressForm ? "660px" : "520px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <div>
-                <h3 style={{ fontSize: "1.05rem" }}>Pengaturan Profil & Keamanan</h3>
-                <span style={{ fontSize: "0.76rem", color: "var(--color-text-muted)" }}>
-                  {user?.email} • Peran: {role}
+                <h3 style={{ fontSize: "1.02rem", fontWeight: 600 }}>Profil &amp; Keamanan</h3>
+                <span style={{ fontSize: "0.76rem", color: "#6b7280" }}>
+                  {user?.email} • Pelanggan
                 </span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  style={{ color: "var(--color-danger)", padding: "5px 10px", fontSize: "0.76rem" }}
+                  style={{ color: "#b91c1c", padding: "5px 10px", fontSize: "0.76rem" }}
                   onClick={() => {
                     setIsProfileOpen(false);
                     logout();
@@ -483,59 +593,52 @@ export const Navbar = ({
                 <button
                   type="button"
                   onClick={() => setIsProfileOpen(false)}
-                  style={{ background: "none", border: "none", cursor: "pointer" }}
+                  style={{ background: "none", border: "none", cursor: "pointer", color: "#6b7280" }}
                 >
                   <X size={18} />
                 </button>
               </div>
             </div>
 
-            {/* Modal Tab Switcher */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: role === "user" ? "1fr 1.15fr 1fr" : "1fr 1fr",
-                gap: "8px",
-                padding: "12px 20px 0",
-              }}
-            >
+            {/* Unified Modal Tab Switcher */}
+            <div className="admin-subtabs" style={{ padding: "0 20px", marginBottom: 0 }}>
               <button
                 type="button"
-                className={`btn btn-sm ${profileTab === "biodata" ? "btn-primary" : "btn-secondary"}`}
+                className={`admin-subtab-btn ${profileTab === "biodata" ? "is-active" : ""}`}
                 onClick={() => {
                   setProfileTab("biodata");
                   setProfileFeedback({ type: "", text: "" });
                 }}
               >
-                <User size={14} /> Biodata
+                <User size={14} strokeWidth={1.6} /> Biodata
               </button>
               {role === "user" && (
                 <button
                   type="button"
-                  className={`btn btn-sm ${profileTab === "addresses" ? "btn-primary" : "btn-secondary"}`}
+                  className={`admin-subtab-btn ${profileTab === "addresses" ? "is-active" : ""}`}
                   onClick={() => {
                     setProfileTab("addresses");
                     setProfileFeedback({ type: "", text: "" });
                     fetchAddresses();
                   }}
                 >
-                  <MapPin size={14} /> Buku Alamat
+                  <MapPin size={14} strokeWidth={1.6} /> Buku Alamat
                 </button>
               )}
               <button
                 type="button"
-                className={`btn btn-sm ${profileTab === "password" ? "btn-primary" : "btn-secondary"}`}
+                className={`admin-subtab-btn ${profileTab === "password" ? "is-active" : ""}`}
                 onClick={() => {
                   setProfileTab("password");
                   setProfileFeedback({ type: "", text: "" });
                 }}
               >
-                <KeyRound size={14} /> Password
+                <KeyRound size={14} strokeWidth={1.6} /> Kata Sandi
               </button>
             </div>
 
             {profileTab === "addresses" && (
-              <div className="modal-body" style={{ maxHeight: "65vh", overflowY: "auto" }}>
+              <div className="modal-body" style={{ maxHeight: "72vh", overflowY: "auto" }}>
                 {profileFeedback.text && (
                   <div
                     className={`alert alert-${profileFeedback.type === "error" ? "danger" : "success"}`}
@@ -547,9 +650,14 @@ export const Navbar = ({
                 )}
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-                  <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--color-text-main)" }}>
-                    Buku Alamat Pengantaran
-                  </span>
+                  <div>
+                    <span style={{ fontSize: "0.86rem", fontWeight: 600, color: "#111827", display: "block" }}>
+                      Buku Alamat Pengantaran
+                    </span>
+                    <span style={{ fontSize: "0.75rem", color: "#6b7280" }}>
+                      Simpan titik peta sekaligus agar ongkir otomatis terhitung saat checkout
+                    </span>
+                  </div>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
@@ -557,13 +665,17 @@ export const Navbar = ({
                       if (showAddAddressForm) {
                         setShowAddAddressForm(false);
                         setEditingAddressId(null);
+                        setAddrEstimate(null);
                       } else {
                         setEditingAddressId(null);
+                        setAddrEstimate(null);
                         setNewAddressForm({
                           label: "Rumah",
                           recipient_name: user?.name || "",
                           recipient_phone: user?.phone || "",
                           address: "",
+                          latitude: null,
+                          longitude: null,
                           is_default: false,
                         });
                         setShowAddAddressForm(true);
@@ -576,10 +688,39 @@ export const Navbar = ({
                 </div>
 
                 {showAddAddressForm && (
-                  <form onSubmit={handleSaveAddress} style={{ background: "var(--color-bg)", border: "1px solid var(--color-border)", padding: "14px", borderRadius: "var(--radius-sm)", marginBottom: "16px" }}>
-                    <div style={{ fontSize: "0.8rem", fontWeight: 700, marginBottom: "10px", color: "#1d2a38" }}>
-                      {editingAddressId ? "Ubah Alamat Pengantaran" : "Tambah Alamat Baru"}
+                  <form onSubmit={handleSaveAddress} style={{ background: "#f7f9f8", border: "1px solid rgba(17,24,39,0.09)", padding: "16px", borderRadius: "10px", marginBottom: "16px" }}>
+                    <div style={{ fontSize: "0.84rem", fontWeight: 600, marginBottom: "12px", color: "#111827" }}>
+                      {editingAddressId ? "Ubah Alamat & Titik Peta" : "Tambah Alamat & Titik Peta Baru"}
                     </div>
+
+                    <div style={{ marginBottom: "12px" }}>
+                      <DeliveryMapPicker
+                        originLat={storeOrigin.lat}
+                        originLng={storeOrigin.lng}
+                        destLat={newAddressForm.latitude}
+                        destLng={newAddressForm.longitude}
+                        routeGeometry={addrEstimate?.route_geometry || null}
+                        routeSource={addrEstimate?.route_source || "osrm"}
+                        onSelectLocation={handleSelectAddressPin}
+                        onDetectGps={handleDetectAddressGps}
+                        detectingGps={detectingGps}
+                      />
+                    </div>
+
+                    {addrEstimate && (
+                      <div
+                        className={`alert ${addrEstimate.is_within_range === false ? "alert-danger" : "alert-success"}`}
+                        style={{ marginBottom: "12px", padding: "8px 12px", fontSize: "0.78rem" }}
+                      >
+                        <MapPin size={14} />
+                        <span>
+                          {addrEstimate.is_within_range === false
+                            ? `Jarak rute ${addrEstimate.distance_km} km melebihi batas maksimal pengantaran apotek.`
+                            : `Titik terkunci • Jarak rute ${addrEstimate.distance_km} km • Estimasi ongkir Rp ${Number(addrEstimate.shipping_cost || 0).toLocaleString("id-ID")}`}
+                        </span>
+                      </div>
+                    )}
+
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
                       <div className="form-group" style={{ margin: 0 }}>
                         <label className="form-label" style={{ fontSize: "0.75rem" }}>Label (Rumah/Kantor)</label>
@@ -616,7 +757,7 @@ export const Navbar = ({
                       />
                     </div>
                     <div className="form-group" style={{ marginBottom: "10px" }}>
-                      <label className="form-label" style={{ fontSize: "0.75rem" }}>Alamat Lengkap</label>
+                      <label className="form-label" style={{ fontSize: "0.75rem" }}>Alamat Lengkap (terisi otomatis dari peta, bisa ditambah patokan)</label>
                       <textarea
                         rows={2}
                         required
@@ -671,6 +812,11 @@ export const Navbar = ({
                                 Utama
                               </span>
                             )}
+                            {Number(addr.latitude) && Number(addr.longitude) ? (
+                              <span className="badge" style={{ fontSize: "0.68rem", background: "#edf7f6", color: "#0f766e", border: "1px solid rgba(15,118,110,0.2)" }}>
+                                <MapPin size={10} /> Titik peta tersimpan
+                              </span>
+                            ) : null}
                           </div>
                           <div style={{ display: "flex", gap: "6px" }}>
                             {!addr.is_default && (

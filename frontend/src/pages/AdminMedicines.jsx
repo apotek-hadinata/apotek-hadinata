@@ -26,7 +26,7 @@ export const AdminMedicines = () => {
   const [medicines, setMedicines] = useState([]);
   const [categories, setCategories] = useState([]);
   const [stockLogs, setStockLogs] = useState([]);
-  const [logDatePreset, setLogDatePreset] = useState("all");
+  const [logDatePreset, setLogDatePreset] = useState("today");
   const [logCustomDate, setLogCustomDate] = useState("");
   const [expiredBatches, setExpiredBatches] = useState([]);
   const [expiredFilterDays, setExpiredFilterDays] = useState(90);

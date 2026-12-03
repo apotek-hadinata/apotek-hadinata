@@ -389,6 +389,8 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
       body: { shipping_status: "delivered" },
     });
     assert.equal(deliverRes.status, 200);
+    // Setelah paket terakhir selesai, kurir tetap 'on_delivery' (kembali ke apotek) sampai menekan 'Standby di Apotek'
+    assert.equal(deliverRes.data.courier_status, "on_delivery");
 
     const completedOrd = await Order.findByPk(firstOrderId);
     assert.equal(completedOrd.order_status, "completed");

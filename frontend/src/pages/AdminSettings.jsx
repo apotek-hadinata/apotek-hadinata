@@ -72,13 +72,13 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
   const [logs, setLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logFilterAction, setLogFilterAction] = useState("");
-  const [logDatePreset, setLogDatePreset] = useState("all");
+  const [logDatePreset, setLogDatePreset] = useState("today");
   const [logCustomDate, setLogCustomDate] = useState("");
 
   // Delivery Batches State
   const [batches, setBatches] = useState([]);
   const [batchesLoading, setBatchesLoading] = useState(false);
-  const [batchDatePreset, setBatchDatePreset] = useState("all");
+  const [batchDatePreset, setBatchDatePreset] = useState("today");
   const [batchCustomDate, setBatchCustomDate] = useState("");
 
   // Load Settings

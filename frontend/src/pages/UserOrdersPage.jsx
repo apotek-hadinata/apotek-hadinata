@@ -125,7 +125,6 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
   const [statusTab, setStatusTab] = useState("all"); // 'all' | 'active' | 'completed' | 'closed'
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [verifyingId, setVerifyingId] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
   const [simOrder, setSimOrder] = useState(null);
   const [verifyFeedback, setVerifyFeedback] = useState({ type: "", text: "" });
@@ -184,26 +183,6 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
     }
   };
 
-  const handleVerifyMidtrans = async (orderId, simulateSandbox = false) => {
-    try {
-      setVerifyingId(orderId);
-      setVerifyFeedback({ type: "", text: "" });
-      const res = await api.verifyOrderPayment(orderId, simulateSandbox);
-      setVerifyFeedback({
-        type: res?.payment_status === "paid" ? "success" : "info",
-        text: res?.message || "Status pembayaran diperbarui.",
-      });
-      await fetchOrders(true);
-    } catch (err) {
-      setVerifyFeedback({
-        type: "error",
-        text: err.message || "Gagal memverifikasi status pembayaran.",
-      });
-    } finally {
-      setVerifyingId(null);
-    }
-  };
-
   useEffect(() => {
     fetchOrders();
     const params = new URLSearchParams(window.location.search);
@@ -228,7 +207,7 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
     if (!hasPendingMidtrans) return undefined;
 
     const refreshSilent = () => fetchOrders(true);
-    const interval = setInterval(refreshSilent, 10000);
+    const interval = setInterval(refreshSilent, 5000);
     const onFocus = () => refreshSilent();
     const onVisibility = () => {
       if (document.visibilityState === "visible") refreshSilent();
@@ -613,16 +592,9 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                           </button>
                         ) : (
                           <>
-                            <button
-                              type="button"
-                              className="uo-secondary-btn is-sm"
-                              disabled={verifyingId === order.id}
-                              onClick={() => handleVerifyMidtrans(order.id, false)}
-                              title="Sinkronkan status pembayaran langsung dari Midtrans API"
-                            >
-                              <RefreshCw size={13} strokeWidth={1.5} />
-                              <span>{verifyingId === order.id ? "Mengecek" : "Cek status bayar"}</span>
-                            </button>
+                            <span style={{ fontSize: "0.75rem", color: "#6b7280" }}>
+                              Verifikasi otomatis aktif
+                            </span>
                             <a
                               href={payment.qr_string}
                               target="_blank"

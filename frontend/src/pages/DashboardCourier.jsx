@@ -289,6 +289,9 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
         proof_photo: proof_photo || undefined,
       });
       setProofModal((prev) => ({ ...prev, open: false }));
+      if (res?.courier_status) {
+        setCourierStatus(res.courier_status);
+      }
       setMessage(
         res?.message ||
           (status === "delivered"
@@ -297,7 +300,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
       );
       await loadData();
       setActiveTab("history");
-      setTimeout(() => setMessage(""), 4500);
+      setTimeout(() => setMessage(""), 5500);
     } catch (err) {
       showToast(err.message || "Gagal memperbarui status pengiriman", "error");
     } finally {
@@ -313,6 +316,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
   const historyDeliveries = myShipments.filter(
     (s) => s.shipping_status === "delivered" || s.shipping_status === "failed"
   );
+  const isReturningToPharmacy = courierStatus === "on_delivery" && activeDeliveries.length === 0;
 
   return (
     <div className="animate-fade-in">
@@ -331,15 +335,31 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
           {(courierStatus === "on_delivery" || activeDeliveries.length > 0) && (
             <span
               className="badge"
-              style={{
-                background: "#dbeafe",
-                color: "#1d4ed8",
-                border: "1px solid #93c5fd",
-                padding: "6px 10px",
-              }}
-              title="Status otomatis aktif saat membawa paket pengantaran"
+              style={
+                isReturningToPharmacy
+                  ? {
+                      background: "#fef3c7",
+                      color: "#b45309",
+                      border: "1px solid #fcd34d",
+                      padding: "6px 10px",
+                    }
+                  : {
+                      background: "#dbeafe",
+                      color: "#1d4ed8",
+                      border: "1px solid #93c5fd",
+                      padding: "6px 10px",
+                    }
+              }
+              title={
+                isReturningToPharmacy
+                  ? "Semua paket selesai — klik 'Saya Sudah Tiba di Apotek' setibanya kembali di apotek"
+                  : "Status otomatis aktif saat membawa paket pengantaran"
+              }
             >
-              <Truck size={13} /> Sedang di Jalan ({activeDeliveries.length} paket)
+              <Truck size={13} />{" "}
+              {isReturningToPharmacy
+                ? "Kembali ke Apotek"
+                : `Sedang di Jalan (${activeDeliveries.length} paket)`}
             </span>
           )}
           <div style={{ display: "inline-flex", gap: "4px", background: "var(--color-bg)", padding: "4px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)" }}>
@@ -368,6 +388,46 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
           </button>
         </div>
       </div>
+
+      {isReturningToPharmacy && (
+        <div
+          className="alert alert-warning animate-fade-in"
+          style={{
+            marginBottom: "18px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "0.86rem" }}>
+            <Navigation size={17} />
+            <span>
+              <strong>Semua paket sudah selesai diantar — perjalanan kembali ke apotek.</strong>{" "}
+              Tekan tombol di samping setelah Anda tiba di apotek agar Admin dapat langsung ACC pesanan berikutnya.
+            </span>
+          </div>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={actionLoading}
+              onClick={() => handleChangeCourierStatus("available")}
+            >
+              <CheckCircle2 size={14} /> Saya Sudah Tiba di Apotek
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={actionLoading}
+              onClick={() => handleChangeCourierStatus("offline")}
+            >
+              Offline / Istirahat
+            </button>
+          </div>
+        </div>
+      )}
 
       {message && (
         <div className="alert alert-success animate-fade-in" style={{ marginBottom: "20px" }}>

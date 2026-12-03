@@ -55,7 +55,7 @@ export const AdminOrders = () => {
   const [courierSummary, setCourierSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState(null);
-  const [datePreset, setDatePreset] = useState("all");
+  const [datePreset, setDatePreset] = useState("today");
   const [customDate, setCustomDate] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");

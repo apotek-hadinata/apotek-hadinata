@@ -346,15 +346,22 @@ exports.claimDeliveryWave = async (req, res, next) => {
     }
 
     const now = new Date();
+    const actuallyClaimed = [];
     for (const s of claimableShippings) {
-      await s.update(
+      // Atomic conditional update: mencegah 2 kurir mengambil paket yang sama bersamaan
+      const [affected] = await Shipping.update(
         {
           admin_id: courierId,
           shipping_status: "shipping",
           shipped_at: now,
         },
-        { transaction: t }
+        {
+          where: { id: s.id, shipping_status: "pending", admin_id: null },
+          transaction: t,
+        }
       );
+      if (affected === 0) continue;
+      actuallyClaimed.push(s);
       await Order.update(
         { order_status: "shipping" },
         { where: { id: s.order_id }, transaction: t }
@@ -371,14 +378,27 @@ exports.claimDeliveryWave = async (req, res, next) => {
       ).catch(() => {});
     }
 
-    await wave.update({ status: "dispatching" }, { transaction: t });
+    if (actuallyClaimed.length === 0) {
+      await t.rollback();
+      return res.status(409).json({
+        message: "Seluruh paket siap antar pada Shift ini baru saja diambil oleh kurir lain.",
+      });
+    }
+
+    const remainingPendingInWave = await Shipping.count({
+      where: { delivery_batch_id: wave.id, shipping_status: "pending", admin_id: null },
+      transaction: t,
+    });
+    if (remainingPendingInWave === 0) {
+      await wave.update({ status: "dispatching" }, { transaction: t });
+    }
     if (courier) {
       await courier.update({ courier_status: "on_delivery" }, { transaction: t });
     }
 
     await t.commit();
 
-    for (const s of claimableShippings) {
+    for (const s of actuallyClaimed) {
       if (s.Order?.user_id) {
         await createSafeNotification({
           user_id: s.Order.user_id,
@@ -392,7 +412,7 @@ exports.claimDeliveryWave = async (req, res, next) => {
 
     return res.status(200).json({
       status: "success",
-      message: `Tugas Shift ${wave.batch_number} #${wave.wave_number} (${claimableShippings.length} paket) berhasil diambil!`,
+      message: `Tugas Shift ${wave.batch_number} #${wave.wave_number} (${actuallyClaimed.length} paket) berhasil diambil!`,
       courier_status: "on_delivery",
       data: wave,
     });
@@ -457,7 +477,8 @@ exports.pickupOrder = async (req, res, next) => {
     const now = new Date();
     const todayStr = now.toISOString().slice(0, 10);
 
-    await shipping.update(
+    // Atomic lock agar 2 kurir tidak bisa mengambil paket yang sama bersamaan
+    const [claimedRows] = await Shipping.update(
       {
         admin_id: courierId,
         shipping_status: "shipping",
@@ -465,11 +486,27 @@ exports.pickupOrder = async (req, res, next) => {
         delivery_batch_id: deliveryBatch?.id || shipping.delivery_batch_id,
         delivery_date: deliveryBatch?.delivery_date || todayStr,
       },
-      { transaction: t }
+      {
+        where: { id: shipping.id, shipping_status: "pending", admin_id: null },
+        transaction: t,
+      }
     );
 
+    if (claimedRows === 0) {
+      await t.rollback();
+      return res.status(409).json({
+        message: "Paket ini baru saja diambil oleh kurir lain.",
+      });
+    }
+
     if (deliveryBatch) {
-      await deliveryBatch.update({ status: "dispatching" }, { transaction: t });
+      const remainingPending = await Shipping.count({
+        where: { delivery_batch_id: deliveryBatch.id, shipping_status: "pending", admin_id: null },
+        transaction: t,
+      });
+      if (remainingPending === 0) {
+        await deliveryBatch.update({ status: "dispatching" }, { transaction: t });
+      }
     }
 
     if (courier) {
@@ -616,7 +653,8 @@ exports.updateShippingStatus = async (req, res, next) => {
       }
     }
 
-    // Jika seluruh tugas pengantaran yang dipegang kurir telah selesai/gagal, pulihkan kesiapan kurir
+    // Hitung sisa paket aktif kurir; jika sudah 0, kurir TETAP 'on_delivery' (perjalanan kembali ke apotek)
+    // sampai kurir secara eksplisit menekan 'Saya Sudah Tiba di Apotek' -> 'available'
     const activeShipmentsCount = await Shipping.count({
       where: {
         admin_id: courierId,
@@ -624,12 +662,7 @@ exports.updateShippingStatus = async (req, res, next) => {
       },
       transaction: t,
     });
-    if (activeShipmentsCount === 0) {
-      await User.update(
-        { courier_status: "available" },
-        { where: { id: courierId }, transaction: t }
-      );
-    }
+    const nextCourierStatus = courierUser?.courier_status === "offline" ? "offline" : "on_delivery";
 
     await t.commit();
 
@@ -675,9 +708,13 @@ exports.updateShippingStatus = async (req, res, next) => {
 
     return res.status(200).json({
       status: "success",
+      courier_status: nextCourierStatus,
+      active_deliveries_count: activeShipmentsCount,
       message:
         shipping_status === "delivered"
-          ? "Pengantaran selesai & nota digital dikirim via WhatsApp."
+          ? activeShipmentsCount === 0
+            ? "Pengantaran selesai & nota dikirim via WhatsApp. Tekan 'Saya Sudah Tiba di Apotek' setibanya kembali di apotek."
+            : "Pengantaran selesai & nota digital dikirim via WhatsApp."
           : "Status gagal antar dicatat. Silakan serahkan paket kembali & setoran COD ke Admin di apotek.",
       data: shipping,
       wa_receipt: waReceipt,
