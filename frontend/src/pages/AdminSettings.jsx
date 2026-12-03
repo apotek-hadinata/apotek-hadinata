@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
 import { useDialog } from "../context/DialogContext";
+import { AdminDateFilterBar } from "../components/AdminDateFilterBar";
+import { matchesDateFilter } from "../utils/dateFilter";
 import {
   SlidersHorizontal,
   Users,
@@ -14,12 +16,34 @@ import {
   Search,
   Building2,
   Coins,
-  ArrowLeft,
+  KeyRound,
+  Lock,
 } from "lucide-react";
 
-export const AdminSettings = ({ onBack }) => {
+const BATCH_STATUS_MAP = {
+  collecting: { label: "Mengumpulkan", cls: "badge-admin" },
+  ready: { label: "Siap Antar", cls: "badge-user" },
+  waiting_courier: { label: "Menunggu Kurir", cls: "badge-danger" },
+  dispatching: { label: "Sedang Dikirim", cls: "badge-kurir" },
+  done: { label: "Selesai", cls: "badge-user" },
+};
+
+export const AdminSettings = ({ initialTab = "settings" }) => {
   const { confirm, prompt, showToast } = useDialog();
-  const [activeTab, setActiveTab] = useState("settings"); // 'settings' | 'users' | 'activity' | 'batches'
+  const [activeTab, setActiveTab] = useState(initialTab); // 'settings' | 'users' | 'activity' | 'batches' | 'security'
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
+
+  // Admin Change Password State
+  const [pwdForm, setPwdForm] = useState({
+    current_password: "",
+    new_password: "",
+    confirm_password: "",
+  });
+  const [pwdSaving, setPwdSaving] = useState(false);
+  const [pwdFeedback, setPwdFeedback] = useState({ type: "", text: "" });
 
   // Settings State
   const [settings, setSettings] = useState({});
@@ -48,10 +72,14 @@ export const AdminSettings = ({ onBack }) => {
   const [logs, setLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logFilterAction, setLogFilterAction] = useState("");
+  const [logDatePreset, setLogDatePreset] = useState("all");
+  const [logCustomDate, setLogCustomDate] = useState("");
 
   // Delivery Batches State
   const [batches, setBatches] = useState([]);
   const [batchesLoading, setBatchesLoading] = useState(false);
+  const [batchDatePreset, setBatchDatePreset] = useState("all");
+  const [batchCustomDate, setBatchCustomDate] = useState("");
 
   // Load Settings
   const fetchSettings = async () => {
@@ -152,6 +180,8 @@ export const AdminSettings = ({ onBack }) => {
         "shift_1_end",
         "shift_2_start",
         "shift_2_end",
+        "shift_1_enabled",
+        "shift_2_enabled",
         "order_cutoff_time",
         "cod_max_amount",
         "max_delivery_distance_km",
@@ -178,6 +208,37 @@ export const AdminSettings = ({ onBack }) => {
       });
     } finally {
       setSettingsSaving(false);
+    }
+  };
+
+  // Handle Admin Change Password
+  const handleChangeAdminPassword = async (e) => {
+    e.preventDefault();
+    setPwdFeedback({ type: "", text: "" });
+    if (pwdForm.new_password.length < 6) {
+      setPwdFeedback({ type: "error", text: "Kata sandi baru minimal 6 karakter." });
+      return;
+    }
+    if (pwdForm.new_password !== pwdForm.confirm_password) {
+      setPwdFeedback({ type: "error", text: "Konfirmasi kata sandi baru tidak cocok." });
+      return;
+    }
+    try {
+      setPwdSaving(true);
+      await api.changePassword({
+        current_password: pwdForm.current_password,
+        new_password: pwdForm.new_password,
+      });
+      setPwdForm({ current_password: "", new_password: "", confirm_password: "" });
+      setPwdFeedback({ type: "success", text: "Kata sandi akun Admin berhasil diperbarui." });
+      showToast("Kata sandi akun Admin berhasil diperbarui.", "success");
+    } catch (err) {
+      setPwdFeedback({
+        type: "error",
+        text: err.message || "Gagal memperbarui kata sandi Admin.",
+      });
+    } finally {
+      setPwdSaving(false);
     }
   };
 
@@ -269,7 +330,10 @@ export const AdminSettings = ({ onBack }) => {
   };
 
   const handlePrintActivityLogs = () => {
-    const rowsHtml = logs
+    const printableLogs = logs.filter((l) =>
+      matchesDateFilter(l.createdAt, logDatePreset, logCustomDate)
+    );
+    const rowsHtml = printableLogs
       .map(
         (l) => `
       <tr>
@@ -321,90 +385,80 @@ export const AdminSettings = ({ onBack }) => {
     });
   };
 
+  const filteredBatches = batches.filter((b) =>
+    matchesDateFilter(b.delivery_date || b.createdAt, batchDatePreset, batchCustomDate)
+  );
+  const filteredLogs = logs.filter((l) =>
+    matchesDateFilter(l.createdAt, logDatePreset, logCustomDate)
+  );
+
   return (
-    <div className="animate-fade-in" style={{ maxWidth: "1120px", margin: "0 auto" }}>
-      {/* Top Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
-        <div>
-          {onBack && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={onBack}
-              style={{ marginBottom: "8px" }}
-            >
-              <ArrowLeft size={14} /> Kembali ke Ringkasan
-            </button>
-          )}
-          <h1 style={{ fontSize: "1.55rem" }}>Pengaturan Operasional, Kurir Internal &amp; Riwayat Aktivitas</h1>
-          <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem" }}>
-            Pusat konfigurasi gerai Sampit, manajemen akun Kurir Internal, jadwal Shift pengantaran, serta riwayat aktivitas sistem.
-          </p>
+    <div className="animate-fade-in">
+      {/* Unified Sub-Tabs + Contextual Action */}
+      <div className="admin-page-bar" style={{ marginBottom: "16px" }}>
+        <div className="admin-subtabs" style={{ marginBottom: 0, flex: 1 }}>
+          <button
+            type="button"
+            className={`admin-subtab-btn ${activeTab === "settings" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("settings")}
+          >
+            <SlidersHorizontal size={15} strokeWidth={1.6} /> Operasional &amp; Ongkir
+          </button>
+          <button
+            type="button"
+            className={`admin-subtab-btn ${activeTab === "users" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("users")}
+          >
+            <Users size={15} strokeWidth={1.6} /> Kurir &amp; Akun
+          </button>
+          <button
+            type="button"
+            className={`admin-subtab-btn ${activeTab === "batches" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("batches")}
+          >
+            <Truck size={15} strokeWidth={1.6} /> Jadwal Shift
+          </button>
+          <button
+            type="button"
+            className={`admin-subtab-btn ${activeTab === "activity" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("activity")}
+          >
+            <ScrollText size={15} strokeWidth={1.6} /> Riwayat Aktivitas
+          </button>
+          <button
+            type="button"
+            className={`admin-subtab-btn ${activeTab === "security" ? "is-active" : ""}`}
+            onClick={() => {
+              setPwdFeedback({ type: "", text: "" });
+              setActiveTab("security");
+            }}
+          >
+            <KeyRound size={15} strokeWidth={1.6} /> Ubah Sandi
+          </button>
         </div>
 
-        <div style={{ display: "flex", gap: "8px" }}>
+        <div className="admin-page-bar-right">
           {activeTab === "settings" && (
-            <button className="btn btn-secondary btn-sm" onClick={fetchSettings} disabled={settingsLoading}>
-              <RefreshCw size={14} /> Segarkan
+            <button type="button" className="btn btn-secondary btn-sm" onClick={fetchSettings} disabled={settingsLoading}>
+              <RefreshCw size={14} strokeWidth={1.6} /> Segarkan
             </button>
           )}
           {activeTab === "users" && (
-            <button className="btn btn-primary btn-sm" onClick={() => setShowAddUserModal(true)}>
-              <Plus size={14} /> Tambah Kurir Internal
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowAddUserModal(true)}>
+              <Plus size={14} strokeWidth={1.6} /> Tambah Kurir
             </button>
           )}
           {activeTab === "activity" && (
-            <button className="btn btn-secondary btn-sm" onClick={fetchLogs} disabled={logsLoading}>
-              <RefreshCw size={14} /> Segarkan Log
+            <button type="button" className="btn btn-secondary btn-sm" onClick={fetchLogs} disabled={logsLoading}>
+              <RefreshCw size={14} strokeWidth={1.6} /> Segarkan Log
             </button>
           )}
           {activeTab === "batches" && (
-            <button className="btn btn-secondary btn-sm" onClick={fetchBatches} disabled={batchesLoading}>
-              <RefreshCw size={14} /> Segarkan Jadwal Shift
+            <button type="button" className="btn btn-secondary btn-sm" onClick={fetchBatches} disabled={batchesLoading}>
+              <RefreshCw size={14} strokeWidth={1.6} /> Segarkan Shift
             </button>
           )}
         </div>
-      </div>
-
-      {/* Main Tab Navigation */}
-      <div
-        style={{
-          display: "flex",
-          gap: "8px",
-          borderBottom: "1px solid var(--color-border)",
-          paddingBottom: "8px",
-          marginBottom: "20px",
-          overflowX: "auto",
-        }}
-      >
-        <button
-          type="button"
-          className={`btn btn-sm ${activeTab === "settings" ? "btn-primary" : "btn-secondary"}`}
-          onClick={() => setActiveTab("settings")}
-        >
-          <SlidersHorizontal size={14} /> Pengaturan Operasional
-        </button>
-        <button
-          type="button"
-          className={`btn btn-sm ${activeTab === "users" ? "btn-primary" : "btn-secondary"}`}
-          onClick={() => setActiveTab("users")}
-        >
-          <Users size={14} /> Kelola Kurir &amp; Pelanggan
-        </button>
-        <button
-          type="button"
-          className={`btn btn-sm ${activeTab === "batches" ? "btn-primary" : "btn-secondary"}`}
-          onClick={() => setActiveTab("batches")}
-        >
-          <Truck size={14} /> Jadwal Shift Pengantaran
-        </button>
-        <button
-          type="button"
-          className={`btn btn-sm ${activeTab === "activity" ? "btn-primary" : "btn-secondary"}`}
-          onClick={() => setActiveTab("activity")}
-        >
-          <ScrollText size={14} /> Riwayat Aktivitas
-        </button>
       </div>
 
       {/* TAB 1: SYSTEM SETTINGS */}
@@ -489,21 +543,68 @@ export const AdminSettings = ({ onBack }) => {
                     Tarif Logistik &amp; Geolocation
                   </h3>
 
-                  <div className="form-group">
-                    <label className="form-label">Tarif Standar Ongkir Kurir Internal (Rupiah) *</label>
-                    <input
-                      type="number"
-                      required
-                      min={0}
-                      step={1000}
-                      className="form-input"
-                      value={settings.shipping_cost_default || "10000"}
-                      onChange={(e) => setSettings({ ...settings, shipping_cost_default: e.target.value })}
-                    />
-                    <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-                      Biaya pengantaran untuk cakupan wilayah Sampit, Kotawaringin Timur (radius maks. 25 km).
-                    </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                    <div className="form-group">
+                      <label className="form-label">Tarif Dasar Ongkir (Rp) *</label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        step={500}
+                        className="form-input"
+                        value={settings.shipping_base_fee ?? settings.shipping_cost_default ?? "8000"}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            shipping_base_fee: e.target.value,
+                            shipping_cost_default: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Jarak Dasar (KM) *</label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        step={0.5}
+                        className="form-input"
+                        value={settings.shipping_base_distance_km || "3"}
+                        onChange={(e) => setSettings({ ...settings, shipping_base_distance_km: e.target.value })}
+                      />
+                    </div>
                   </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                    <div className="form-group">
+                      <label className="form-label">Tarif Tambahan / KM (Rp) *</label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        step={500}
+                        className="form-input"
+                        value={settings.shipping_per_km_fee || "2500"}
+                        onChange={(e) => setSettings({ ...settings, shipping_per_km_fee: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Batas Jarak Maks. (KM) *</label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        step={1}
+                        className="form-input"
+                        value={settings.max_delivery_distance_km || "25"}
+                        onChange={(e) => setSettings({ ...settings, max_delivery_distance_km: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", display: "block", marginTop: "-8px", marginBottom: "14px" }}>
+                    Jarak dihitung otomatis mengikuti rute jalan raya (OSRM OpenStreetMap, fallback faktor kelok 1,35×).
+                  </span>
 
                   <div className="form-group">
                     <label className="form-label">Ambang Belanja Bebas Ongkir (Rupiah) *</label>
@@ -605,6 +706,28 @@ export const AdminSettings = ({ onBack }) => {
                       </div>
                     </div>
                     <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label">Status Shift 1</label>
+                      <select
+                        className="form-input"
+                        value={settings.shift_1_enabled || "true"}
+                        onChange={(e) => setSettings({ ...settings, shift_1_enabled: e.target.value })}
+                      >
+                        <option value="true">Buka (Aktif)</option>
+                        <option value="false">Tutup Sementara</option>
+                      </select>
+                    </div>
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label">Status Shift 2</label>
+                      <select
+                        className="form-input"
+                        value={settings.shift_2_enabled || "true"}
+                        onChange={(e) => setSettings({ ...settings, shift_2_enabled: e.target.value })}
+                      >
+                        <option value="true">Buka (Aktif)</option>
+                        <option value="false">Tutup Sementara</option>
+                      </select>
+                    </div>
+                    <div className="form-group" style={{ margin: 0 }}>
                       <label className="form-label">Batas Terima Pesanan Online</label>
                       <input
                         type="text"
@@ -691,8 +814,8 @@ export const AdminSettings = ({ onBack }) => {
               <p style={{ color: "var(--color-text-muted)" }}>Memuat daftar akun...</p>
             </div>
           ) : (
-            <div className="table-responsive">
-              <table className="table">
+            <div className="table-container">
+              <table className="data-table">
                 <thead>
                   <tr>
                     <th>ID</th>
@@ -802,24 +925,37 @@ export const AdminSettings = ({ onBack }) => {
 
       {/* TAB 3: COURIER DELIVERY BATCHES */}
       {activeTab === "batches" && (
-        <div className="card" style={{ padding: "20px" }}>
-          <h3 style={{ fontSize: "1.1rem", marginBottom: "8px" }}>Jadwal Shift Pengantaran Kurir Internal Sampit</h3>
-          <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", marginBottom: "16px" }}>
-            Shift 1 (07.00–11.00 WIB) &amp; Shift 2 (13.00–16.30 WIB, batas terima pesanan pukul 16.00 WIB). Kuota bawaan 10 pesanan per shift, berangkat saat terkumpul 5 paket, tunggu 30 menit, atau saat jam tutup shift.
-          </p>
+        <div>
+          <div className="admin-toolbar">
+            <AdminDateFilterBar
+              preset={batchDatePreset}
+              customDate={batchCustomDate}
+              onPresetChange={(p) => {
+                setBatchDatePreset(p);
+                if (p !== "date") setBatchCustomDate("");
+              }}
+              onDateChange={(val) => {
+                setBatchDatePreset("date");
+                setBatchCustomDate(val);
+              }}
+            />
+            <span style={{ fontSize: "0.8rem", color: "#6b7280", fontVariantNumeric: "tabular-nums" }}>
+              {filteredBatches.length} kloter shift tercatat
+            </span>
+          </div>
 
           {batchesLoading ? (
-            <div style={{ textAlign: "center", padding: "40px" }}>
+            <div className="card" style={{ textAlign: "center", padding: "40px" }}>
               <div className="spinner" style={{ margin: "0 auto 12px" }}></div>
               <p style={{ color: "var(--color-text-muted)" }}>Memuat jadwal pengantaran kurir...</p>
             </div>
-          ) : batches.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "30px", color: "var(--color-text-muted)" }}>
-              Belum ada antrean shift pengantaran tercatat.
+          ) : filteredBatches.length === 0 ? (
+            <div className="card" style={{ textAlign: "center", padding: "36px", color: "var(--color-text-muted)" }}>
+              Tidak ada antrean shift pengantaran pada tanggal ini.
             </div>
           ) : (
-            <div className="table-responsive">
-              <table className="table">
+            <div className="table-container">
+              <table className="data-table">
                 <thead>
                   <tr>
                     <th>ID</th>
@@ -832,27 +968,30 @@ export const AdminSettings = ({ onBack }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {batches.map((b) => (
-                    <tr key={b.id}>
-                      <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700 }}>#{b.id}</td>
-                      <td>{b.delivery_date}</td>
-                      <td>
-                        <span className={`badge ${b.batch_number === 1 ? "badge-kurir" : "badge-admin"}`}>
-                          Shift {b.batch_number} ({b.start_time || "07:00"}–{b.end_time || "11:00"}) • Kloter #{b.wave_number || 1}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="badge badge-user">{b.status || "collecting"}</span>
-                      </td>
-                      <td style={{ fontSize: "0.8rem" }}>{b.dispatch_trigger || "-"}</td>
-                      <td style={{ fontWeight: 600 }}>
-                        {b.shippings?.length || 0} / {b.capacity || 10} paket
-                      </td>
-                      <td style={{ fontSize: "0.82rem", color: "var(--color-text-muted)" }}>
-                        {formatDateTime(b.createdAt)}
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredBatches.map((b) => {
+                    const st = BATCH_STATUS_MAP[b.status] || { label: b.status || "Mengumpulkan", cls: "badge-kurir" };
+                    return (
+                      <tr key={b.id}>
+                        <td style={{ fontFamily: "var(--font-mono)", fontWeight: 600 }}>#{b.id}</td>
+                        <td>{b.delivery_date}</td>
+                        <td>
+                          <span className={`badge ${b.batch_number === 1 ? "badge-kurir" : "badge-admin"}`}>
+                            Shift {b.batch_number} ({b.start_time || "07:00"}–{b.end_time || "11:00"}) • Kloter #{b.wave_number || 1}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`badge ${st.cls}`}>{st.label}</span>
+                        </td>
+                        <td style={{ fontSize: "0.8rem", color: "#4b5563" }}>{b.dispatch_trigger || "-"}</td>
+                        <td style={{ fontWeight: 600 }}>
+                          {b.shippings?.length || 0} / {b.capacity || 10} paket
+                        </td>
+                        <td style={{ fontSize: "0.8rem", color: "#6b7280" }}>
+                          {formatDateTime(b.createdAt)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -862,54 +1001,68 @@ export const AdminSettings = ({ onBack }) => {
 
       {/* TAB 4: AUDIT ACTIVITY LOGS */}
       {activeTab === "activity" && (
-        <div className="card" style={{ padding: "20px" }}>
-          {/* Filter Bar */}
-          <div style={{ display: "flex", gap: "12px", marginBottom: "16px", flexWrap: "wrap", alignItems: "center" }}>
-            <select
-              className="form-input"
-              style={{ width: "240px" }}
-              value={logFilterAction}
-              onChange={(e) => {
-                setLogFilterAction(e.target.value);
+        <div>
+          {/* Daily & Action Filter Bar */}
+          <div className="admin-toolbar">
+            <AdminDateFilterBar
+              preset={logDatePreset}
+              customDate={logCustomDate}
+              onPresetChange={(p) => {
+                setLogDatePreset(p);
+                if (p !== "date") setLogCustomDate("");
               }}
-            >
-              <option value="">Semua Jenis Aksi</option>
-              <option value="UPDATE_ORDER_STATUS">Perubahan Status Pesanan</option>
-              <option value="CREATE_MEDICINE">Tambah Obat</option>
-              <option value="UPDATE_MEDICINE">Ubah Data Obat</option>
-              <option value="DELETE_MEDICINE">Hapus Obat</option>
-              <option value="ADD_MEDICINE_BATCH">Penerimaan Kloter Obat</option>
-              <option value="UPDATE_MEDICINE_BATCH">Koreksi Kloter Obat</option>
-              <option value="DELETE_MEDICINE_BATCH">Hapus Kloter Obat</option>
-              <option value="UPDATE_SYSTEM_SETTINGS">Pembaruan Pengaturan</option>
-              <option value="CREATE_COURIER_ACCOUNT">Pendaftaran Kurir Internal</option>
-              <option value="RESET_COURIER_PASSWORD">Reset Kata Sandi Kurir</option>
-              <option value="PULL_EXPIRED_BATCH">Penarikan Kloter Kedaluwarsa</option>
-              <option value="CONFIRM_FAILED_RETURN">Konfirmasi Paket Gagal Kembali</option>
-              <option value="UPDATE_USER_BY_ADMIN">Perubahan Data / Status Akun</option>
-              <option value="UPDATE_USER_ROLE">Perubahan Peran Akun</option>
-              <option value="SYSTEM_INITIALIZE">Inisialisasi Sistem</option>
-            </select>
-            <button className="btn btn-secondary btn-sm" onClick={fetchLogs}>
-              <RefreshCw size={14} /> Filter &amp; Segarkan
-            </button>
-            <button className="btn btn-secondary btn-sm" onClick={handlePrintActivityLogs}>
-              Cetak Riwayat Aktivitas
-            </button>
+              onDateChange={(val) => {
+                setLogDatePreset("date");
+                setLogCustomDate(val);
+              }}
+            />
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+              <select
+                className="form-input"
+                style={{ width: "220px" }}
+                value={logFilterAction}
+                onChange={(e) => {
+                  setLogFilterAction(e.target.value);
+                }}
+              >
+                <option value="">Semua Jenis Aksi</option>
+                <option value="UPDATE_ORDER_STATUS">Perubahan Status Pesanan</option>
+                <option value="CREATE_MEDICINE">Tambah Obat</option>
+                <option value="UPDATE_MEDICINE">Ubah Data Obat</option>
+                <option value="DELETE_MEDICINE">Hapus Obat</option>
+                <option value="ADD_MEDICINE_BATCH">Penerimaan Kloter Obat</option>
+                <option value="UPDATE_MEDICINE_BATCH">Koreksi Kloter Obat</option>
+                <option value="DELETE_MEDICINE_BATCH">Hapus Kloter Obat</option>
+                <option value="UPDATE_SYSTEM_SETTINGS">Pembaruan Pengaturan</option>
+                <option value="CREATE_COURIER_ACCOUNT">Pendaftaran Kurir Internal</option>
+                <option value="RESET_COURIER_PASSWORD">Reset Kata Sandi Kurir</option>
+                <option value="PULL_EXPIRED_BATCH">Penarikan Kloter Kedaluwarsa</option>
+                <option value="CONFIRM_FAILED_RETURN">Konfirmasi Paket Gagal Kembali</option>
+                <option value="UPDATE_USER_BY_ADMIN">Perubahan Data / Status Akun</option>
+                <option value="UPDATE_USER_ROLE">Perubahan Peran Akun</option>
+                <option value="SYSTEM_INITIALIZE">Inisialisasi Sistem</option>
+              </select>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={fetchLogs}>
+                <RefreshCw size={14} /> Terapkan
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handlePrintActivityLogs}>
+                Cetak Log
+              </button>
+            </div>
           </div>
 
           {logsLoading ? (
-            <div style={{ textAlign: "center", padding: "40px" }}>
+            <div className="card" style={{ textAlign: "center", padding: "40px" }}>
               <div className="spinner" style={{ margin: "0 auto 12px" }}></div>
               <p style={{ color: "var(--color-text-muted)" }}>Memuat rekam jejak aktivitas...</p>
             </div>
-          ) : logs.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "30px", color: "var(--color-text-muted)" }}>
-              Belum ada log aktivitas tercatat.
+          ) : filteredLogs.length === 0 ? (
+            <div className="card" style={{ textAlign: "center", padding: "36px", color: "var(--color-text-muted)" }}>
+              Tidak ada log aktivitas pada filter tanggal ini.
             </div>
           ) : (
-            <div className="table-responsive">
-              <table className="table">
+            <div className="table-container">
+              <table className="data-table">
                 <thead>
                   <tr>
                     <th>Waktu</th>
@@ -921,7 +1074,7 @@ export const AdminSettings = ({ onBack }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {logs.map((log) => (
+                  {filteredLogs.map((log) => (
                     <tr key={log.id}>
                       <td style={{ fontSize: "0.78rem", fontFamily: "var(--font-mono)", whiteSpace: "nowrap" }}>
                         {formatDateTime(log.createdAt)}
@@ -949,6 +1102,76 @@ export const AdminSettings = ({ onBack }) => {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB 5: KEAMANAN AKUN ADMIN (UBAH KATA SANDI) */}
+      {activeTab === "security" && (
+        <div className="card" style={{ padding: "28px", maxWidth: "560px" }}>
+          <h3 style={{ fontSize: "1.15rem", marginBottom: "6px", display: "flex", alignItems: "center", gap: "8px" }}>
+            <Lock size={18} color="var(--color-primary)" />
+            Ubah Kata Sandi Akun Admin
+          </h3>
+          <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", marginBottom: "20px" }}>
+            Perbarui kata sandi akun Administrator Apotek Hadinata secara berkala untuk menjaga keamanan panel operasional.
+          </p>
+
+          {pwdFeedback.text && (
+            <div
+              className={`alert alert-${pwdFeedback.type === "error" ? "danger" : "success"}`}
+              style={{ marginBottom: "18px" }}
+            >
+              {pwdFeedback.type === "error" ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
+              <span>{pwdFeedback.text}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleChangeAdminPassword}>
+            <div className="form-group">
+              <label className="form-label">Kata Sandi Saat Ini *</label>
+              <input
+                type="password"
+                required
+                className="form-input"
+                placeholder="Masukkan kata sandi Admin saat ini"
+                value={pwdForm.current_password}
+                onChange={(e) => setPwdForm({ ...pwdForm, current_password: e.target.value })}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Kata Sandi Baru * (Min. 6 Karakter)</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                className="form-input"
+                placeholder="Masukkan kata sandi baru"
+                value={pwdForm.new_password}
+                onChange={(e) => setPwdForm({ ...pwdForm, new_password: e.target.value })}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Konfirmasi Kata Sandi Baru *</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                className="form-input"
+                placeholder="Ketik ulang kata sandi baru"
+                value={pwdForm.confirm_password}
+                onChange={(e) => setPwdForm({ ...pwdForm, confirm_password: e.target.value })}
+              />
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "20px" }}>
+              <button type="submit" className="btn btn-primary" disabled={pwdSaving}>
+                <KeyRound size={15} />
+                {pwdSaving ? "Memperbarui..." : "Simpan Kata Sandi Baru"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

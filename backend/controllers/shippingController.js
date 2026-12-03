@@ -17,6 +17,11 @@ const {
   evaluateWavesDispatchState,
 } = require("../utils/deliveryWaveService");
 const { sendWhatsAppMessage, formatReceiptWhatsAppMessage } = require("../utils/whatsappService");
+const {
+  calculateShippingEstimate,
+  searchAddressSampit,
+  reverseGeocodeCoords,
+} = require("../utils/shippingCalculator");
 
 const serializeShipment = (shipInstance) => {
   const plain = shipInstance.toJSON ? shipInstance.toJSON() : shipInstance;
@@ -46,6 +51,52 @@ const shipmentOrderInclude = {
     },
     { model: Payment },
   ],
+};
+
+// 0A. Estimasi Jarak Jalan Raya (OSRM) & Ongkos Kirim Dinamis (Tarif Dasar + Per KM)
+exports.estimateShipping = async (req, res, next) => {
+  try {
+    const { latitude, longitude, subtotal } = req.body || {};
+    const estimate = await calculateShippingEstimate({
+      latitude,
+      longitude,
+      subtotal: Number(subtotal || 0),
+    });
+
+    return res.status(200).json({
+      status: "success",
+      data: estimate,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// 0B. Pencarian Alamat & Reverse Geocode Wilayah Sampit (OpenStreetMap Nominatim)
+exports.geocodeAddress = async (req, res, next) => {
+  try {
+    const q = String(req.query.q || "").trim();
+    if (q.length < 3) {
+      return res.status(200).json({ status: "success", data: [] });
+    }
+    const results = await searchAddressSampit(q);
+    return res.status(200).json({ status: "success", data: results });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.reverseGeocode = async (req, res, next) => {
+  try {
+    const { lat, lng } = req.query;
+    const address = await reverseGeocodeCoords(lat, lng);
+    return res.status(200).json({
+      status: "success",
+      data: { address },
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 // 0. Unggah Foto Bukti Serah Terima / Gagal Kirim Kurir (Multer)
@@ -79,7 +130,7 @@ exports.updateCourierStatus = async (req, res, next) => {
     if (!["offline", "available", "on_delivery"].includes(courier_status)) {
       return res.status(400).json({
         message:
-          "Status kesiapan kurir hanya boleh 'offline' (Belum Siap), 'available' (Sudah di Apotek), atau 'on_delivery' (Sedang di Jalan).",
+          "Status kesiapan kurir hanya boleh 'offline' (Offline / Istirahat), 'available' (Standby di Apotek), atau 'on_delivery' (Sedang di Jalan).",
       });
     }
 
@@ -95,7 +146,7 @@ exports.updateCourierStatus = async (req, res, next) => {
       if (activeCount > 0) {
         return res.status(400).json({
           message:
-            "Tidak dapat beralih ke 'Belum Siap' saat Anda masih memiliki paket yang sedang diantar.",
+            "Tidak dapat beralih ke 'Offline / Istirahat' saat Anda masih memiliki paket yang sedang diantar.",
         });
       }
     }
@@ -105,11 +156,36 @@ exports.updateCourierStatus = async (req, res, next) => {
     // Jika kurir mengetuk 'Sudah di Apotek', tugas pengantaran Shift yang tertahan menunggu kurir otomatis dibuka
     await evaluateWavesDispatchState();
 
+    // Jika kurir baru kembali/standby di Apotek dan ada pesanan menunggu ACC, kirim notifikasi ke Admin
+    if (courier_status === "available") {
+      try {
+        const waitingAccCount = await Order.count({
+          where: { order_status: ["pending", "paid"] },
+        });
+        if (waitingAccCount > 0) {
+          const admins = await User.findAll({
+            where: { role: "admin" },
+            attributes: ["id"],
+          });
+          for (const adm of admins) {
+            await createSafeNotification({
+              user_id: adm.id,
+              title: "Kurir Standby di Apotek — Pesanan Siap Di-ACC",
+              message: `${courier.name || "Kurir Internal"} kini Standby di Apotek. Ada ${waitingAccCount} pesanan pelanggan yang dapat segera Anda ACC.`,
+              type: "new_order",
+            });
+          }
+        }
+      } catch (notifErr) {
+        console.warn("Courier standby admin alert warning:", notifErr.message);
+      }
+    }
+
     const statusText =
       courier_status === "available"
-        ? "Sudah di Apotek (siap mengambil tugas pengantaran Shift)."
+        ? "Standby di Apotek (siap mengambil paket yang sudah disiapkan Admin)."
         : courier_status === "offline"
-        ? "Belum Siap / Istirahat."
+        ? "Offline / Istirahat."
         : "Sedang di Jalan.";
 
     return res.status(200).json({
@@ -163,13 +239,25 @@ exports.getAvailableJobs = async (req, res, next) => {
       ],
     });
 
-    const serializedWaves = waves.map((w) => {
-      const plain = w.toJSON ? w.toJSON() : w;
-      plain.shippings = (plain.shippings || [])
-        .map(serializeShipment)
-        .sort((a, b) => (a.route_order || 1) - (b.route_order || 1));
-      return plain;
-    });
+    const serializedWaves = waves
+      .map((w) => {
+        const plain = w.toJSON ? w.toJSON() : w;
+        const activeShippings = (plain.shippings || [])
+          .filter(
+            (s) =>
+              s.shipping_status === "pending" &&
+              s.admin_id === null &&
+              ["processing", "ready_to_ship"].includes(s.Order?.order_status)
+          )
+          .map(serializeShipment)
+          .sort((a, b) => (a.route_order || 1) - (b.route_order || 1));
+
+        plain.shippings = activeShippings;
+        plain.ready_count = activeShippings.filter((s) => s.Order?.order_status === "ready_to_ship").length;
+        plain.preparing_count = activeShippings.filter((s) => s.Order?.order_status === "processing").length;
+        return plain;
+      })
+      .filter((w) => w.shippings.length > 0);
 
     return res.status(200).json({
       status: "success",
@@ -225,7 +313,7 @@ exports.claimDeliveryWave = async (req, res, next) => {
     if (!courier || courier.courier_status !== "available") {
       await t.rollback();
       return res.status(400).json({
-        message: "Aktifkan status kesiapan menjadi 'Sudah di Apotek' terlebih dahulu sebelum mengambil tugas antar.",
+        message: "Aktifkan status kehadiran menjadi 'Standby di Apotek' terlebih dahulu sebelum mengambil tugas antar.",
       });
     }
 
@@ -239,13 +327,22 @@ exports.claimDeliveryWave = async (req, res, next) => {
       return res.status(404).json({ message: "Antrean pengantaran Shift tidak ditemukan." });
     }
 
-    const claimableShippings = (wave.shippings || []).filter(
+    const pendingShippings = (wave.shippings || []).filter(
       (s) => s.shipping_status === "pending" && s.admin_id === null
+    );
+    const claimableShippings = pendingShippings.filter(
+      (s) => s.Order?.order_status === "ready_to_ship"
     );
 
     if (claimableShippings.length === 0) {
       await t.rollback();
-      return res.status(400).json({ message: "Tidak ada paket tersedia pada antrean Shift ini." });
+      const stillPreparing = pendingShippings.some((s) => s.Order?.order_status === "processing");
+      return res.status(400).json({
+        code: stillPreparing ? "ORDER_NOT_READY_TO_SHIP" : "NO_CLAIMABLE_PACKAGES",
+        message: stillPreparing
+          ? "Pesanan pada Shift ini masih sedang disiapkan oleh Admin Apotek. Tunggu hingga Admin menandai 'Siap Diantar'."
+          : "Tidak ada paket siap antar pada antrean Shift ini.",
+      });
     }
 
     const now = new Date();
@@ -327,11 +424,22 @@ exports.pickupOrder = async (req, res, next) => {
       return res.status(400).json({ message: "Pesanan sudah diambil oleh kurir lain atau tidak tersedia" });
     }
 
+    if (shipping.Order?.order_status !== "ready_to_ship") {
+      await t.rollback();
+      return res.status(400).json({
+        code: "ORDER_NOT_READY_TO_SHIP",
+        message:
+          shipping.Order?.order_status === "processing"
+            ? `Pesanan #${shipping.order_id} masih sedang disiapkan/dikemas oleh Admin Apotek. Tunggu hingga Admin menandai 'Siap Diantar'.`
+            : `Pesanan #${shipping.order_id} belum berstatus siap diantar oleh Admin.`,
+      });
+    }
+
     const courier = await User.findByPk(courierId, { transaction: t });
     if (!courier || courier.courier_status !== "available") {
       await t.rollback();
       return res.status(400).json({
-        message: "Aktifkan status 'Sudah di Apotek' terlebih dahulu sebelum mengambil tugas baru.",
+        message: "Aktifkan status 'Standby di Apotek' terlebih dahulu sebelum mengambil tugas baru.",
       });
     }
 

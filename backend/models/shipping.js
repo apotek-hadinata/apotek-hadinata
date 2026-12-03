@@ -40,6 +40,10 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.DATEONLY,
         allowNull: true,
       },
+      preferred_shift: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+      },
       distance: {
         type: DataTypes.FLOAT,
         allowNull: false,

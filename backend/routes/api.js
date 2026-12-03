@@ -109,6 +109,9 @@ router.put("/orders/:id/confirm-return", authenticateToken, isAdmin, orderContro
 router.post("/webhooks/midtrans", webhookController.handleMidtransNotification);
 
 // --- SHIPPING LOGISTICS, COURIER TOGGLE & SHIFT WAVES ---
+router.post("/shipping/estimate", authenticateToken, shippingController.estimateShipping);
+router.get("/shipping/geocode", authenticateToken, shippingController.geocodeAddress);
+router.get("/shipping/reverse-geocode", authenticateToken, shippingController.reverseGeocode);
 router.post(
   "/shipping/upload-proof",
   authenticateToken,

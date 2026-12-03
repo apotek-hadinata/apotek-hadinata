@@ -30,9 +30,13 @@ function AppContent() {
     );
   }
 
-  // 1. Halaman Login Khusus Portal Admin
+  // 1. Halaman Login & Lupa Sandi Khusus Portal Admin
   if (currentPath === "/admin/login") {
     return <LoginPage portal="admin" />;
+  }
+
+  if (currentPath === "/admin/forgot-password") {
+    return <ForgotPasswordPage portal="admin" />;
   }
 
   // 2. Halaman / Layout Khusus Portal Admin

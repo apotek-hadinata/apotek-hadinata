@@ -17,10 +17,8 @@ import {
   HeartPulse,
   ShieldCheck,
   Thermometer,
-  Sparkles,
   Stethoscope,
   Droplets,
-  Star,
   ChevronRight,
   LayoutGrid,
   List,
@@ -38,15 +36,15 @@ const getPackagingUnit = (name = "", category = "") => {
     text.includes("tetes") ||
     text.includes("botol")
   ) {
-    return { unit: "/ Botol", form: "SIRUP / CAIR" };
+    return { unit: "/ Botol", form: "Sirup / Cair" };
   }
   if (text.includes("salep") || text.includes("krim") || text.includes("gel") || text.includes("tube")) {
-    return { unit: "/ Tube", form: "KRIM / TOPIKAL" };
+    return { unit: "/ Tube", form: "Krim / Topikal" };
   }
   if (text.includes("kapsul")) {
-    return { unit: "/ Strip", form: "KAPSUL" };
+    return { unit: "/ Strip", form: "Kapsul" };
   }
-  return { unit: "/ Strip", form: "TABLET / KAPLET" };
+  return { unit: "/ Strip", form: "Tablet / Kaplet" };
 };
 
 const getValidActiveBatches = (batches = []) => {
@@ -65,25 +63,24 @@ const getValidActiveBatches = (batches = []) => {
 const getValidTotalStock = (batches = []) =>
   getValidActiveBatches(batches).reduce((sum, b) => sum + (b.stock || 0), 0);
 
-const CATEGORY_CIRCLE_PALETTES = [
-  { bg: "#F4F5F7", iconColor: "#24AEB1", Icon: Pill },
-  { bg: "#F7F5EE", iconColor: "#D97706", Icon: Thermometer },
-  { bg: "#EEF8F4", iconColor: "#3DA627", Icon: HeartPulse },
-  { bg: "#EEF7FA", iconColor: "#0284C7", Icon: Droplets },
-  { bg: "#FDF2F8", iconColor: "#EB3A7B", Icon: Sparkles },
-  { bg: "#F0FDF4", iconColor: "#16A34A", Icon: ShieldCheck },
-  { bg: "#EFF6FF", iconColor: "#2563EB", Icon: Stethoscope },
+const CATEGORY_ICONS = [
+  Pill,
+  Thermometer,
+  HeartPulse,
+  Droplets,
+  ShieldCheck,
+  Stethoscope,
 ];
 
 const FEATURED_BRANDS = [
-  { name: "Sanmol", sub: "Pereda Demam & Nyeri", color: "#24AEB1" },
-  { name: "Panadol", sub: "Analgesik Harian", color: "#1D2A38" },
-  { name: "Enervon-C", sub: "Multivitamin & B-Kompleks", color: "#D97706" },
-  { name: "Promag", sub: "Kenyamanan Lambung", color: "#16A34A" },
-  { name: "OBH Combi", sub: "Batuk & Tenggorokan", color: "#0284C7" },
-  { name: "Betadine", sub: "Antiseptik & P3K", color: "#EB3A7B" },
-  { name: "Imboost", sub: "Daya Tahan Tubuh", color: "#84BE52" },
-  { name: "Insto", sub: "Kesehatan Mata", color: "#0F766E" },
+  { name: "Sanmol", sub: "Pereda demam & nyeri" },
+  { name: "Panadol", sub: "Analgesik harian" },
+  { name: "Enervon-C", sub: "Multivitamin & B-kompleks" },
+  { name: "Promag", sub: "Kenyamanan lambung" },
+  { name: "OBH Combi", sub: "Batuk & tenggorokan" },
+  { name: "Betadine", sub: "Antiseptik & P3K" },
+  { name: "Imboost", sub: "Daya tahan tubuh" },
+  { name: "Insto", sub: "Kesehatan mata" },
 ];
 
 export const DashboardUser = ({
@@ -95,6 +92,7 @@ export const DashboardUser = ({
   selectedCategory = "",
   onSelectCategory,
   onOpenCatalog,
+  onAskProduct,
   searchTrigger = 0,
 }) => {
   const { isAuthenticated } = useAuth();
@@ -274,6 +272,24 @@ export const DashboardUser = ({
       setModalQty(1);
     };
 
+    const askThisMedicine = () => {
+      const payload = {
+        id: med.id,
+        name: med.name,
+        price: med.price,
+        image: med.image || "",
+        category: med.Category?.name || "Obat & Kesehatan",
+        stock: totalStock,
+        unit: pkg.unit,
+      };
+      setActiveModalMed(null);
+      if (onAskProduct) {
+        onAskProduct(payload);
+      } else {
+        onNavigate(isAuthenticated ? "chat" : "login");
+      }
+    };
+
     const detailsBlock = (
       <div style={{ flex: 1 }}>
         <div className="ml-product-cat">{med.Category?.name || "Obat & Kesehatan"}</div>
@@ -282,10 +298,9 @@ export const DashboardUser = ({
           {med.name}
         </h3>
 
-        <div className="ml-stars-row" aria-label="Rating 5 bintang">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <Star key={i} size={12} fill="#FFB400" color="#FFB400" />
-          ))}
+        <div className={`ml-stock-meta ${isOutOfStock ? "is-empty" : ""}`}>
+          <span className={`ml-stock-dot ${isOutOfStock ? "is-empty" : ""}`} aria-hidden="true" />
+          <span>{isOutOfStock ? "Stok habis" : `Tersedia • ${totalStock} unit`}</span>
         </div>
 
         <div className="ml-price-row">
@@ -296,17 +311,26 @@ export const DashboardUser = ({
     );
 
     const ctaButton = (
-      <button
-        type="button"
-        className="ml-atc-pill"
-        onClick={() => handleAdd(med, 1)}
-        disabled={isOutOfStock}
-      >
-        <span className="ml-atc-circle">
-          <ShoppingBag size={16} />
-        </span>
-        <span>{isOutOfStock ? "Stok Habis" : "Tambah ke Troli"}</span>
-      </button>
+      <div className="ml-card-cta-row">
+        <button
+          type="button"
+          className="ml-atc-pill"
+          onClick={() => handleAdd(med, 1)}
+          disabled={isOutOfStock}
+        >
+          <ShoppingBag size={15} strokeWidth={1.5} />
+          <span>{isOutOfStock ? "Stok habis" : "Tambah ke troli"}</span>
+        </button>
+        <button
+          type="button"
+          className="ml-card-ask-btn"
+          onClick={askThisMedicine}
+          title="Tanya produk ini ke Admin Apotek"
+          aria-label={`Tanya tentang ${med.name} ke Admin Apotek`}
+        >
+          <MessageSquare size={15} strokeWidth={1.6} />
+        </button>
+      </div>
     );
 
     if (isShop) {
@@ -415,7 +439,7 @@ export const DashboardUser = ({
               {/* LEFT SIDEBAR: KATEGORI + FILTER HARGA */}
               <aside className="ml-shop-sidebar">
                 <div className="ml-sidebar-card">
-                  <h2 className="ml-sidebar-title">Categories</h2>
+                  <h2 className="ml-sidebar-title">Kategori</h2>
                   <div className="ml-sidebar-cat-list">
                     <button
                       type="button"
@@ -678,8 +702,8 @@ export const DashboardUser = ({
                     className="ml-service-item"
                     onClick={() => goCatalog({ search: "", category: "" })}
                   >
-                    <span className="ml-service-circle" style={{ background: "#41CDCF" }}>
-                      <Pill size={19} />
+                    <span className="ml-service-circle">
+                      <Pill size={18} strokeWidth={1.5} />
                     </span>
                     <span className="ml-service-name">Obat &amp; Terapi</span>
                     <span className="ml-service-desc">Produk resmi BPOM</span>
@@ -690,11 +714,11 @@ export const DashboardUser = ({
                     className="ml-service-item"
                     onClick={() => handleFilterByKeyword("Vitamin")}
                   >
-                    <span className="ml-service-circle" style={{ background: "#F54F9A" }}>
-                      <HeartPulse size={19} />
+                    <span className="ml-service-circle">
+                      <HeartPulse size={18} strokeWidth={1.5} />
                     </span>
                     <span className="ml-service-name">Vitamin &amp; Imun</span>
-                    <span className="ml-service-desc">Suplemen kesehatan</span>
+                    <span className="ml-service-desc">Suplemen harian</span>
                   </button>
 
                   <button
@@ -702,8 +726,8 @@ export const DashboardUser = ({
                     className="ml-service-item"
                     onClick={() => handleQuickAction("chat")}
                   >
-                    <span className="ml-service-circle" style={{ background: "#83C847" }}>
-                      <MessageSquare size={19} />
+                    <span className="ml-service-circle">
+                      <MessageSquare size={18} strokeWidth={1.5} />
                     </span>
                     <span className="ml-service-name">Konsultasi Obat</span>
                     <span className="ml-service-desc">Tanya dosis &amp; pakai</span>
@@ -714,8 +738,8 @@ export const DashboardUser = ({
                     className="ml-service-item"
                     onClick={() => handleQuickAction("orders")}
                   >
-                    <span className="ml-service-circle" style={{ background: "#51ACF6" }}>
-                      <Package size={19} />
+                    <span className="ml-service-circle">
+                      <Package size={18} strokeWidth={1.5} />
                     </span>
                     <span className="ml-service-name">Lacak Pesanan</span>
                     <span className="ml-service-desc">Pantau status antar</span>
@@ -726,8 +750,8 @@ export const DashboardUser = ({
                     className="ml-service-item"
                     onClick={() => handleQuickAction("cart")}
                   >
-                    <span className="ml-service-circle" style={{ background: "#FFB61B" }}>
-                      <ShoppingBag size={19} />
+                    <span className="ml-service-circle">
+                      <ShoppingBag size={18} strokeWidth={1.5} />
                     </span>
                     <span className="ml-service-name">Troli Belanja</span>
                     <span className="ml-service-desc">Transfer, QRIS &amp; COD</span>
@@ -737,87 +761,87 @@ export const DashboardUser = ({
             </div>
           </section>
 
-          {/* 2. 4-COLUMN PROMO BANNER STRIP */}
-          <section className="ml-section-white" style={{ paddingBottom: "28px" }}>
+          {/* 2. 4-COLUMN CLINICAL HIGHLIGHT STRIP (QUIET SURFACES, NO RAINBOW GRADIENTS) */}
+          <section className="ml-section-white" style={{ paddingBottom: "24px" }}>
             <div className="ml-container">
               <div className="ml-promo-grid">
-                <div
+                <button
+                  type="button"
                   className="ml-promo-card"
-                  style={{ background: "linear-gradient(135deg, #00B4DB 0%, #38D3F0 100%)" }}
                   onClick={() => goCatalog({ search: "", category: "" })}
                 >
-                  <div>
-                    <div className="ml-promo-eyebrow">KEBUTUHAN HARIAN</div>
-                    <div className="ml-promo-title">Semua Obat di Satu Tempat</div>
+                  <div className="ml-promo-icon-box">
+                    <Pill size={18} strokeWidth={1.5} />
+                  </div>
+                  <div className="ml-promo-body">
+                    <div className="ml-promo-eyebrow">Kebutuhan harian</div>
+                    <div className="ml-promo-title">Obat non-resep resmi BPOM</div>
                   </div>
                   <div className="ml-promo-cta">
-                    <span className="ml-promo-cta-circle">
-                      <ArrowRight size={15} />
-                    </span>
-                    <span>BELANJA</span>
+                    <span>Lihat katalog</span>
+                    <ArrowRight size={15} strokeWidth={1.5} />
                   </div>
-                  <Pill size={96} className="ml-promo-deco" />
-                </div>
+                </button>
 
-                <div
-                  className="ml-promo-card"
-                  style={{ background: "linear-gradient(135deg, #3DA627 0%, #68C23B 100%)" }}
+                <button
+                  type="button"
+                  className="ml-promo-card is-accent"
                   onClick={() => goCatalog({ search: "", category: "" })}
                 >
-                  <div>
-                    <div className="ml-promo-eyebrow">GRATIS ONGKOS KIRIM</div>
-                    <div className="ml-promo-title">Belanja Min. Rp 150.000</div>
+                  <div className="ml-promo-icon-box">
+                    <ShieldCheck size={18} strokeWidth={1.5} />
+                  </div>
+                  <div className="ml-promo-body">
+                    <div className="ml-promo-eyebrow">Gratis ongkos kirim</div>
+                    <div className="ml-promo-title">Belanja min. Rp 150.000</div>
                   </div>
                   <div className="ml-promo-cta">
-                    <span className="ml-promo-cta-circle">
-                      <ArrowRight size={15} />
-                    </span>
-                    <span>BELANJA</span>
+                    <span>Belanja sekarang</span>
+                    <ArrowRight size={15} strokeWidth={1.5} />
                   </div>
-                  <ShieldCheck size={96} className="ml-promo-deco" />
-                </div>
+                </button>
 
-                <div
+                <button
+                  type="button"
                   className="ml-promo-card"
-                  style={{ background: "linear-gradient(135deg, #C21E79 0%, #F15E7B 100%)" }}
                   onClick={() => handleFilterByKeyword("Vitamin")}
                 >
-                  <div>
-                    <div className="ml-promo-eyebrow">PILIHAN KELUARGA</div>
-                    <div className="ml-promo-title">Vitamin &amp; Daya Tahan</div>
+                  <div className="ml-promo-icon-box">
+                    <HeartPulse size={18} strokeWidth={1.5} />
+                  </div>
+                  <div className="ml-promo-body">
+                    <div className="ml-promo-eyebrow">Pilihan keluarga</div>
+                    <div className="ml-promo-title">Vitamin &amp; daya tahan</div>
                   </div>
                   <div className="ml-promo-cta">
-                    <span className="ml-promo-cta-circle">
-                      <ArrowRight size={15} />
-                    </span>
-                    <span>BELANJA</span>
+                    <span>Cari vitamin</span>
+                    <ArrowRight size={15} strokeWidth={1.5} />
                   </div>
-                  <HeartPulse size={96} className="ml-promo-deco" />
-                </div>
+                </button>
 
-                <div
+                <button
+                  type="button"
                   className="ml-promo-card"
-                  style={{ background: "linear-gradient(135deg, #72BD2A 0%, #A1DA46 100%)" }}
                   onClick={() => handleQuickAction("chat")}
                 >
-                  <div>
-                    <div className="ml-promo-eyebrow">LAYANAN KONSULTASI</div>
-                    <div className="ml-promo-title">Tanya Admin Apotek Gratis</div>
+                  <div className="ml-promo-icon-box">
+                    <MessageSquare size={18} strokeWidth={1.5} />
+                  </div>
+                  <div className="ml-promo-body">
+                    <div className="ml-promo-eyebrow">Layanan konsultasi</div>
+                    <div className="ml-promo-title">Tanya Admin Apotek gratis</div>
                   </div>
                   <div className="ml-promo-cta">
-                    <span className="ml-promo-cta-circle">
-                      <ArrowRight size={15} />
-                    </span>
-                    <span>KONSULTASI</span>
+                    <span>Mulai konsultasi</span>
+                    <ArrowRight size={15} strokeWidth={1.5} />
                   </div>
-                  <MessageSquare size={96} className="ml-promo-deco" />
-                </div>
+                </button>
               </div>
             </div>
           </section>
 
-          {/* 3. POPULAR CATEGORIES CIRCULAR ROW */}
-          <section className="ml-section-white" style={{ paddingTop: "32px", paddingBottom: "64px" }}>
+          {/* 3. POPULAR CATEGORIES ROW */}
+          <section className="ml-section-white" style={{ paddingTop: "32px", paddingBottom: "56px" }}>
             <div className="ml-container">
               <h2 className="ml-section-heading">Kategori Populer</h2>
 
@@ -827,15 +851,14 @@ export const DashboardUser = ({
                   className="ml-cat-item"
                   onClick={() => goCatalog({ search: "", category: "" })}
                 >
-                  <span className="ml-cat-circle" style={{ background: "#EEF7FA", color: "#24AEB1" }}>
-                    <Stethoscope size={42} strokeWidth={1.6} />
+                  <span className="ml-cat-circle">
+                    <Stethoscope size={28} strokeWidth={1.5} />
                   </span>
                   <span className="ml-cat-label">Semua Produk</span>
                 </button>
 
                 {categories.slice(0, 6).map((cat, idx) => {
-                  const pal = CATEGORY_CIRCLE_PALETTES[idx % CATEGORY_CIRCLE_PALETTES.length];
-                  const Icon = pal.Icon;
+                  const Icon = CATEGORY_ICONS[idx % CATEGORY_ICONS.length];
                   return (
                     <button
                       key={cat.id}
@@ -843,11 +866,8 @@ export const DashboardUser = ({
                       className="ml-cat-item"
                       onClick={() => goCatalog({ search: "", category: String(cat.id) })}
                     >
-                      <span
-                        className="ml-cat-circle"
-                        style={{ background: pal.bg, color: pal.iconColor }}
-                      >
-                        <Icon size={42} strokeWidth={1.6} />
+                      <span className="ml-cat-circle">
+                        <Icon size={28} strokeWidth={1.5} />
                       </span>
                       <span className="ml-cat-label">{cat.name}</span>
                     </button>
@@ -888,20 +908,20 @@ export const DashboardUser = ({
             </div>
           </section>
 
-          {/* 5. FULL-WIDTH MID-PAGE GREEN BOKEH BANNER */}
+          {/* 5. FULL-WIDTH MID-PAGE BANNER */}
           <section className="ml-mid-banner">
             <div className="ml-container">
               <div className="ml-mid-content">
-                <div className="ml-mid-eyebrow">APOTEK HADINATA SAMPIT</div>
+                <div className="ml-mid-eyebrow">Apotek Hadinata Sampit</div>
                 <h2 className="ml-mid-title">Obat bebas &amp; vitamin resmi diantar kurir apotek</h2>
-                <div className="ml-mid-offer">GRATIS ONGKOS KIRIM MIN. BELANJA RP 150.000</div>
+                <div className="ml-mid-offer">Gratis ongkos kirim untuk belanja minimal Rp 150.000</div>
                 <button
                   type="button"
                   className="ml-btn-pill-white"
                   onClick={() => goCatalog({ search: "", category: "" })}
                 >
-                  <span>Belanja Sekarang</span>
-                  <ArrowRight size={15} />
+                  <span>Belanja sekarang</span>
+                  <ArrowRight size={15} strokeWidth={1.5} />
                 </button>
               </div>
             </div>
@@ -996,47 +1016,35 @@ export const DashboardUser = ({
                 </div>
 
                 <div>
-                  <div className="ml-about-eyebrow">SELAMAT DATANG DI APOTEK HADINATA</div>
-                  <h2 className="ml-about-title">Apotek Terpercaya di Sampit</h2>
+                  <div className="ml-about-eyebrow">Apotek Hadinata Sampit</div>
+                  <h2 className="ml-about-title">Apotek tepercaya di Sampit</h2>
                   <p className="ml-about-copy">
-                    Apotek Hadinata menghadirkan layanan pemesanan obat bebas, vitamin, dan kebutuhan P3K secara online langsung dari gerai fisik kami di Sampit dengan pengiriman cepat oleh kurir internal apotek.
+                    Apotek Hadinata menghadirkan layanan pemesanan obat bebas, vitamin, dan kebutuhan P3K secara online langsung dari gerai fisik kami di Sampit dengan pengantaran kurir internal apotek.
                   </p>
 
                   <div className="ml-about-feature">
-                    <div
-                      className="ml-about-orb"
-                      style={{
-                        background: "radial-gradient(circle at 30% 30%, #ECFCCB, #D9F99D)",
-                        color: "#4D7C0F",
-                      }}
-                    >
-                      <ShieldCheck size={26} strokeWidth={1.8} />
+                    <div className="ml-about-orb">
+                      <ShieldCheck size={20} strokeWidth={1.5} />
                     </div>
                     <div>
-                      <h4 style={{ fontSize: "17px", fontWeight: 700, marginBottom: "4px" }}>
-                        Jaminan Produk Resmi BPOM
+                      <h4 style={{ fontSize: "16px", fontWeight: 600, marginBottom: "4px", color: "#111827" }}>
+                        Jaminan produk resmi BPOM
                       </h4>
-                      <p style={{ fontSize: "14px", color: "#7d879c", lineHeight: 1.6 }}>
-                        Seluruh obat dan suplemen berasal dari distributor resmi dengan pemeriksaan kualitas berkala.
+                      <p style={{ fontSize: "14px", color: "#4b5563", lineHeight: 1.6 }}>
+                        Seluruh obat dan suplemen berasal dari distributor resmi dengan pemeriksaan mutu dan masa kedaluwarsa berkala.
                       </p>
                     </div>
                   </div>
 
                   <div className="ml-about-feature" style={{ marginBottom: "28px" }}>
-                    <div
-                      className="ml-about-orb"
-                      style={{
-                        background: "radial-gradient(circle at 30% 30%, #E0F2FE, #BAE6FD)",
-                        color: "#0284C7",
-                      }}
-                    >
-                      <MessageSquare size={24} strokeWidth={1.8} />
+                    <div className="ml-about-orb">
+                      <MessageSquare size={20} strokeWidth={1.5} />
                     </div>
                     <div>
-                      <h4 style={{ fontSize: "17px", fontWeight: 700, marginBottom: "4px" }}>
-                        Konsultasi Obat Langsung
+                      <h4 style={{ fontSize: "16px", fontWeight: 600, marginBottom: "4px", color: "#111827" }}>
+                        Konsultasi obat langsung
                       </h4>
-                      <p style={{ fontSize: "14px", color: "#7d879c", lineHeight: 1.6 }}>
+                      <p style={{ fontSize: "14px", color: "#4b5563", lineHeight: 1.6 }}>
                         Tanyakan dosis, aturan pakai, maupun kecocokan obat non-resep melalui live chat apotek.
                       </p>
                     </div>
@@ -1047,8 +1055,8 @@ export const DashboardUser = ({
                     className="ml-btn-pill-teal"
                     onClick={() => handleQuickAction("chat")}
                   >
-                    <span>Konsultasi Sekarang</span>
-                    <ArrowRight size={15} />
+                    <span>Konsultasi sekarang</span>
+                    <ArrowRight size={15} strokeWidth={1.5} />
                   </button>
                 </div>
               </div>
@@ -1067,18 +1075,8 @@ export const DashboardUser = ({
                     className="ml-brand-card"
                     onClick={() => handleFilterByKeyword(brand.name)}
                   >
-                    <span
-                      style={{
-                        fontFamily: "var(--font-display)",
-                        fontSize: "22px",
-                        fontWeight: 800,
-                        color: brand.color,
-                        letterSpacing: "-0.02em",
-                      }}
-                    >
-                      {brand.name}
-                    </span>
-                    <span style={{ fontSize: "12px", color: "#7d879c" }}>{brand.sub}</span>
+                    <span className="ml-brand-card-name">{brand.name}</span>
+                    <span style={{ fontSize: "12.5px", color: "#6b7280" }}>{brand.sub}</span>
                   </button>
                 ))}
               </div>
@@ -1167,6 +1165,39 @@ export const DashboardUser = ({
                   </strong>
                 </div>
               </div>
+
+              <div className="ml-modal-ask-bar">
+                <div>
+                  <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#111827" }}>
+                    Masih ragu soal dosis atau kecocokan obat ini?
+                  </div>
+                  <div style={{ fontSize: "0.76rem", color: "#6b7280" }}>
+                    Tanyakan langsung ke Admin Apotek — nama produk otomatis terlampir di chat.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    const med = activeModalMed;
+                    const pkg = getPackagingUnit(med.name, med.Category?.name);
+                    const payload = {
+                      id: med.id,
+                      name: med.name,
+                      price: med.price,
+                      image: med.image || "",
+                      category: med.Category?.name || "Obat & Kesehatan",
+                      stock: getValidTotalStock(med.batches || []),
+                      unit: pkg.unit,
+                    };
+                    setActiveModalMed(null);
+                    if (onAskProduct) onAskProduct(payload);
+                    else onNavigate(isAuthenticated ? "chat" : "login");
+                  }}
+                >
+                  <MessageSquare size={14} strokeWidth={1.6} /> Tanya Obat Ini
+                </button>
+              </div>
             </div>
 
             <div className="modal-footer" style={{ justifyContent: "space-between", alignItems: "center" }}>
@@ -1177,10 +1208,11 @@ export const DashboardUser = ({
                 </div>
                 <div
                   style={{
-                    fontFamily: "var(--font-display)",
-                    fontSize: "1.22rem",
-                    fontWeight: 800,
-                    color: "#eb3a7b",
+                    fontFamily: "var(--font-mono)",
+                    fontSize: "1.18rem",
+                    fontWeight: 600,
+                    fontVariantNumeric: "tabular-nums",
+                    color: "#111827",
                   }}
                 >
                   Rp {((activeModalMed.price || 0) * modalQty).toLocaleString("id-ID")}

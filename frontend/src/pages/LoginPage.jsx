@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
+import { PortalFooter } from "../components/PortalFooter";
 import {
   AlertCircle,
   Lock,
@@ -47,7 +48,7 @@ export const LoginPage = ({ portal }) => {
       } else {
         if (role === "admin") navigate("/admin");
         else if (role === "kurir") navigate("/kurir");
-        else navigate("/");
+        else navigate(sessionStorage.getItem("apotek_chat_draft_product") ? "/chat" : "/");
       }
     }
   }, [isAuthenticated, role, isAdmin, isKurir, navigate]);
@@ -84,7 +85,7 @@ export const LoginPage = ({ portal }) => {
         } else if (loggedUser?.role === "kurir") {
           navigate("/kurir");
         } else {
-          navigate("/");
+          navigate(sessionStorage.getItem("apotek_chat_draft_product") ? "/chat" : "/");
         }
       }
     } catch (err) {
@@ -177,8 +178,8 @@ export const LoginPage = ({ portal }) => {
           {isPelanggan && (
             <div className="auth-logo-pill">
               <img src="/logo-apotek.png" alt="Logo Apotek Hadinata" className="auth-logo-img" />
-              <div className="auth-logo-text">
-                APOTEK <span>HADINATA</span>
+              <div className="auth-logo-text" style={{ textTransform: "none", letterSpacing: "-0.01em", fontWeight: 600 }}>
+                Apotek Hadinata
               </div>
             </div>
           )}
@@ -190,11 +191,11 @@ export const LoginPage = ({ portal }) => {
           </h1>
           <p className="auth-subtitle">
             {isAdmin &&
-              "Khusus untuk Admin Pengelola Apotek Hadinata."}
+              "Khusus untuk Admin Pengelola Apotek Hadinata"}
             {isKurir &&
-              "Khusus untuk Petugas Kurir Internal Apotek Hadinata."}
+              "Khusus untuk Petugas Kurir Internal Apotek Hadinata"}
             {isPelanggan &&
-              "Gunakan akun Anda untuk memesan obat non-resep, konsultasi dengan Admin Apotek, dan melacak pesanan."}
+              "Pesan obat non-resep, konsultasi dengan Admin Apotek, dan pantau pengantaran Anda"}
           </p>
         </div>
 
@@ -251,11 +252,11 @@ export const LoginPage = ({ portal }) => {
               >
                 Kata Sandi
               </label>
-              {isPelanggan && (
+              {(isPelanggan || isAdmin) && (
                 <button
                   type="button"
                   className="link-subtle"
-                  onClick={() => navigate("/forgot-password")}
+                  onClick={() => navigate(isAdmin ? "/admin/forgot-password" : "/forgot-password")}
                 >
                   Lupa sandi?
                 </button>
@@ -336,61 +337,43 @@ export const LoginPage = ({ portal }) => {
             </p>
           )}
 
-          {/* Quick Portal Nav Switchers */}
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              gap: "12px",
-              flexWrap: "wrap",
-              marginTop: "4px",
-              paddingTop: "10px",
-              borderTop: "1px dashed var(--color-border)",
-              fontSize: "0.82rem",
-            }}
-          >
-            {!isPelanggan && (
+          {/* Navigation link back to storefront on staff portals */}
+          {!isPelanggan && (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                gap: "12px",
+                flexWrap: "wrap",
+                marginTop: "4px",
+                paddingTop: "10px",
+                borderTop: "1px dashed var(--color-border)",
+                fontSize: "0.82rem",
+              }}
+            >
               <button
                 type="button"
                 className="link-subtle"
-                onClick={() => navigate("/login")}
+                onClick={() => navigate("/")}
               >
-                &larr; Login Pelanggan Toko
+                &larr; Kembali ke Beranda Toko
               </button>
-            )}
-            {!isAdmin && (
-              <button
-                type="button"
-                className="link-subtle"
-                onClick={() => navigate("/admin/login")}
-              >
-                Portal Login Admin &rarr;
-              </button>
-            )}
-            {!isKurir && (
-              <button
-                type="button"
-                className="link-subtle"
-                onClick={() => navigate("/kurir/login")}
-              >
-                Portal Login Kurir &rarr;
-              </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
-        {/* Quick Demo Login Cards (For Examiner / Capstone Demo) */}
+        {/* Quick Demo Login Cards (Scoped strictly to each portal) */}
         <div className="demo-credentials-box">
           <div className="demo-credentials-title">
             <span>
               {isAdmin && "Akses Cepat Pengujian Administrator:"}
               {isKurir && "Akses Cepat Pengujian Kurir Internal:"}
-              {isPelanggan && "Akses Cepat Demo Pengujian (3 Role):"}
+              {isPelanggan && "Akun Demo Pengujian Pelanggan:"}
             </span>
           </div>
 
           <div className="demo-buttons-grid">
-            {(isPelanggan || isAdmin) && (
+            {isAdmin && (
               <button
                 type="button"
                 className="demo-btn admin"
@@ -430,7 +413,7 @@ export const LoginPage = ({ portal }) => {
               </button>
             )}
 
-            {(isPelanggan || isKurir) && (
+            {isKurir && (
               <button
                 type="button"
                 className="demo-btn kurir"
@@ -452,6 +435,8 @@ export const LoginPage = ({ portal }) => {
           </div>
         </div>
       </div>
+
+      <PortalFooter variant="auth" />
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { api } from "../services/api";
 import { useRouter } from "../context/RouterContext";
+import { PortalFooter } from "../components/PortalFooter";
 import {
   AlertCircle,
   CheckCircle2,
@@ -11,8 +12,10 @@ import {
   ArrowLeft,
 } from "lucide-react";
 
-export const ForgotPasswordPage = () => {
-  const { navigate } = useRouter();
+export const ForgotPasswordPage = ({ portal }) => {
+  const { currentPath, navigate } = useRouter();
+  const isAdmin = portal === "admin" || currentPath === "/admin/forgot-password";
+  const loginPath = isAdmin ? "/admin/login" : "/login";
 
   const [step, setStep] = useState(1); // 1 = request token, 2 = reset password
   const [email, setEmail] = useState("");
@@ -66,7 +69,7 @@ export const ForgotPasswordPage = () => {
       });
       setSuccess(res?.message || "Kata sandi berhasil direset! Mengalihkan ke halaman login...");
       setTimeout(() => {
-        navigate("/login");
+        navigate(loginPath);
       }, 1500);
     } catch (err) {
       setError(err.message || "Token reset tidak valid atau sudah kedaluwarsa.");
@@ -81,10 +84,10 @@ export const ForgotPasswordPage = () => {
         <button
           type="button"
           className="btn-back-link"
-          onClick={() => navigate("/login")}
+          onClick={() => navigate(loginPath)}
         >
           <ArrowLeft size={16} />
-          <span>Kembali ke Halaman Masuk</span>
+          <span>{isAdmin ? "Kembali ke Login Admin" : "Kembali ke Halaman Masuk"}</span>
         </button>
       </div>
 
@@ -97,11 +100,19 @@ export const ForgotPasswordPage = () => {
             </div>
           </div>
           <h1 className="auth-title">
-            {step === 1 ? "Lupa Kata Sandi" : "Atur Kata Sandi Baru"}
+            {step === 1
+              ? isAdmin
+                ? "Lupa Kata Sandi Admin"
+                : "Lupa Kata Sandi"
+              : "Atur Kata Sandi Baru"}
           </h1>
           <p className="auth-subtitle">
             {step === 1
-              ? "Khusus Akun Pelanggan — Masukkan email terdaftar untuk mendapatkan kode OTP reset kata sandi (berlaku 15 menit)."
+              ? isAdmin
+                ? "Akun Admin Apotek — Masukkan email atau nomor WhatsApp Admin terdaftar untuk mendapatkan kode OTP reset kata sandi (berlaku 15 menit)."
+                : "Akun Pelanggan — Masukkan email atau nomor WhatsApp terdaftar untuk mendapatkan kode OTP reset kata sandi (berlaku 15 menit)."
+              : isAdmin
+              ? "Masukkan kode OTP pemulihan dan buat kata sandi baru untuk mengamankan akun Admin Apotek Anda."
               : "Masukkan kode OTP pemulihan dan buat kata sandi baru untuk mengamankan akun Pelanggan Anda."}
           </p>
         </div>
@@ -143,7 +154,9 @@ export const ForgotPasswordPage = () => {
           <form onSubmit={handleRequestToken} className="auth-form">
             <div className="form-group">
               <label className="form-label" htmlFor="fp-email">
-                Email atau Nomor WhatsApp Akun Pelanggan
+                {isAdmin
+                  ? "Email atau Nomor WhatsApp Akun Admin"
+                  : "Email atau Nomor WhatsApp Akun Pelanggan"}
               </label>
               <div className="input-with-icon">
                 <Mail size={18} className="input-icon" />
@@ -152,7 +165,11 @@ export const ForgotPasswordPage = () => {
                   type="text"
                   required
                   className="form-input"
-                  placeholder="budi@gmail.com atau 0813xxxxxxxx"
+                  placeholder={
+                    isAdmin
+                      ? "admin@apotekhadinata.com atau 0812xxxxxxxx"
+                      : "budi@gmail.com atau 0813xxxxxxxx"
+                  }
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
@@ -232,12 +249,14 @@ export const ForgotPasswordPage = () => {
           <button
             type="button"
             className="link-subtle"
-            onClick={() => navigate("/login")}
+            onClick={() => navigate(loginPath)}
           >
-            ← Kembali ke Halaman Masuk
+            ← {isAdmin ? "Kembali ke Login Admin" : "Kembali ke Halaman Masuk"}
           </button>
         </div>
       </div>
+
+      <PortalFooter variant="auth" />
     </div>
   );
 };

@@ -15,18 +15,20 @@ import {
   Receipt,
   RefreshCw,
   Printer,
+  MapPin,
+  XCircle,
 } from "lucide-react";
 
 const getPaymentMethodInfo = (payment) => {
   if (!payment) return { isCod: false, label: "Transfer / QRIS" };
   if (payment.transaction_reference?.startsWith("COD-")) {
-    return { isCod: true, label: "Bayar di Tempat (COD)" };
+    return { isCod: true, label: "COD (Bayar di tempat)" };
   }
   if (payment.raw_response) {
     try {
       const parsed = JSON.parse(payment.raw_response);
       if (parsed.method === "COD") {
-        return { isCod: true, label: "Bayar di Tempat (COD)" };
+        return { isCod: true, label: "COD (Bayar di tempat)" };
       }
     } catch {
       // ignore
@@ -35,10 +37,94 @@ const getPaymentMethodInfo = (payment) => {
   return { isCod: false, label: "Transfer / QRIS" };
 };
 
+const isClosedOrder = (status) => ["expired", "cancelled", "rejected"].includes(status);
+
+const getOrderStatusMeta = (orderStatus, isCod = false) => {
+  switch (orderStatus) {
+    case "pending_payment":
+      return { label: "Menunggu pembayaran", tone: "amber", icon: Clock };
+    case "pending":
+      return {
+        label: isCod ? "Menunggu ACC apotek" : "Menunggu pembayaran",
+        tone: "amber",
+        icon: Clock,
+      };
+    case "paid":
+      return { label: "Lunas • Menunggu ACC", tone: "teal", icon: CheckCircle2 };
+    case "processing":
+      return { label: "Disiapkan apotek", tone: "blue", icon: Package };
+    case "ready_to_ship":
+      return { label: "Siap diantar kurir", tone: "teal", icon: Package };
+    case "shipping":
+      return { label: "Sedang diantar", tone: "blue", icon: Truck };
+    case "completed":
+      return { label: "Selesai", tone: "green", icon: CheckCircle2 };
+    case "expired":
+      return { label: "Kedaluwarsa", tone: "red", icon: Clock };
+    case "cancelled":
+    case "rejected":
+      return { label: "Dibatalkan", tone: "red", icon: XCircle };
+    default:
+      return { label: orderStatus, tone: "neutral", icon: Package };
+  }
+};
+
+const getPaymentStatusMeta = (order, isCod) => {
+  if (order.order_status === "expired" || order.payment_status === "expired") {
+    return { label: "Batas bayar habis", tone: "red" };
+  }
+  if (order.order_status === "cancelled" || order.order_status === "rejected") {
+    return { label: "Transaksi dibatalkan", tone: "red" };
+  }
+  if (order.payment_status === "paid") {
+    return { label: "Lunas", tone: "green" };
+  }
+  if (isCod) {
+    return { label: "Bayar tunai ke kurir", tone: "neutral" };
+  }
+  return { label: "Belum dibayar", tone: "amber" };
+};
+
+const getProgressStepIndex = (orderStatus) => {
+  switch (orderStatus) {
+    case "pending":
+    case "pending_payment":
+    case "paid":
+      return 0;
+    case "processing":
+    case "ready_to_ship":
+      return 1;
+    case "shipping":
+      return 2;
+    case "completed":
+      return 3;
+    default:
+      return -1;
+  }
+};
+
+const formatOrderDate = (isoStr) => {
+  if (!isoStr) return "-";
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const formatRupiah = (amount) => `Rp ${Number(amount || 0).toLocaleString("id-ID")}`;
+
 export const UserOrdersPage = ({ onBackToCatalog }) => {
   const { prompt } = useDialog();
   const [orders, setOrders] = useState([]);
+  const [courierSummary, setCourierSummary] = useState(null);
+  const [statusTab, setStatusTab] = useState("all"); // 'all' | 'active' | 'completed' | 'closed'
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [verifyingId, setVerifyingId] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
   const [simOrder, setSimOrder] = useState(null);
@@ -50,6 +136,7 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
       const res = await api.getMyOrders();
       if (res?.data && Array.isArray(res.data)) {
         setOrders(res.data);
+        setCourierSummary(res.courier_summary || null);
       } else {
         setOrders([]);
       }
@@ -58,6 +145,12 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
     } finally {
       if (!silent) setLoading(false);
     }
+  };
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    await fetchOrders(true);
+    setRefreshing(false);
   };
 
   const handleCancelOrder = async (orderId) => {
@@ -113,388 +206,458 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
 
   useEffect(() => {
     fetchOrders();
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("order_id") || params.has("transaction_status") || params.has("status_code")) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
   }, []);
 
-  const getStatusBadge = (orderStatus, isCod = false) => {
-    switch (orderStatus) {
-      case "pending":
-      case "pending_payment":
-        return (
-          <span className="badge badge-admin">
-            <Clock size={12} /> {isCod ? "Menunggu Konfirmasi" : "Menunggu Pembayaran"}
-          </span>
-        );
-      case "paid":
-        return (
-          <span className="badge badge-user">
-            <CheckCircle2 size={12} /> Lunas
-          </span>
-        );
-      case "processing":
-      case "ready_to_ship":
-        return (
-          <span className="badge badge-kurir">
-            <Package size={12} /> Sedang Disiapkan
-          </span>
-        );
-      case "shipping":
-        return (
-          <span className="badge badge-kurir">
-            <Truck size={12} /> Sedang Diantar
-          </span>
-        );
-      case "completed":
-        return (
-          <span className="badge badge-user">
-            <CheckCircle2 size={12} /> Selesai
-          </span>
-        );
-      case "expired":
-        return (
-          <span className="badge badge-danger">
-            <Clock size={12} /> Kedaluwarsa
-          </span>
-        );
-      case "cancelled":
-      case "rejected":
-        return (
-          <span className="badge badge-danger">
-            <AlertCircle size={12} /> Dibatalkan
-          </span>
-        );
-      default:
-        return <span className="badge">{orderStatus}</span>;
-    }
+  // Auto-sinkronisasi pembayaran Midtrans saat pelanggan kembali ke tab atau setiap 10 detik
+  useEffect(() => {
+    const hasPendingMidtrans = orders.some((o) => {
+      const payment = (o.Payments && o.Payments[0]) || null;
+      const payInfo = getPaymentMethodInfo(payment);
+      return (
+        !payInfo.isCod &&
+        (o.order_status === "pending_payment" || o.order_status === "pending") &&
+        o.payment_status !== "paid" &&
+        payment?.qr_string &&
+        !payment.qr_string.includes("simulated-order-")
+      );
+    });
+    if (!hasPendingMidtrans) return undefined;
+
+    const refreshSilent = () => fetchOrders(true);
+    const interval = setInterval(refreshSilent, 10000);
+    const onFocus = () => refreshSilent();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refreshSilent();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [orders]);
+
+  const counts = {
+    all: orders.length,
+    active: orders.filter((o) => !isClosedOrder(o.order_status) && o.order_status !== "completed").length,
+    completed: orders.filter((o) => o.order_status === "completed").length,
+    closed: orders.filter((o) => isClosedOrder(o.order_status)).length,
   };
+
+  const filteredOrders = orders.filter((o) => {
+    if (statusTab === "active") return !isClosedOrder(o.order_status) && o.order_status !== "completed";
+    if (statusTab === "completed") return o.order_status === "completed";
+    if (statusTab === "closed") return isClosedOrder(o.order_status);
+    return true;
+  });
 
   if (loading) {
     return (
-      <div className="card" style={{ padding: "60px 20px", textAlign: "center", maxWidth: "800px", margin: "0 auto" }}>
-        <div className="spinner" style={{ margin: "0 auto 16px" }}></div>
-        <p style={{ color: "var(--color-text-muted)", fontWeight: 600 }}>Memuat riwayat pesanan Anda...</p>
+      <div className="uo-page">
+        <div className="uo-empty-card">
+          <div className="spinner" style={{ margin: "0 auto 12px" }} />
+          <p className="uo-empty-desc">Memuat riwayat pesanan Anda</p>
+        </div>
       </div>
     );
   }
 
   if (orders.length === 0) {
     return (
-      <div className="card animate-fade-in" style={{ padding: "52px 24px", textAlign: "center", maxWidth: "560px", margin: "0 auto" }}>
-        <div
-          style={{
-            width: "48px",
-            height: "48px",
-            borderRadius: "var(--radius-md)",
-            background: "var(--color-bg)",
-            border: "1px solid var(--color-border)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            margin: "0 auto 16px",
-            color: "var(--color-text-muted)",
-          }}
-        >
-          <Receipt size={22} />
+      <div className="uo-page">
+        <div className="uo-empty-card">
+          <div className="uo-empty-icon">
+            <Receipt size={20} strokeWidth={1.5} />
+          </div>
+          <h2 className="uo-empty-title">Belum ada riwayat pesanan</h2>
+          <p className="uo-empty-desc">
+            Anda belum membuat pesanan obat online. Telusuri katalog untuk memesan obat dan vitamin resmi BPOM.
+          </p>
+          <button type="button" className="uo-primary-btn" onClick={onBackToCatalog}>
+            <span>Mulai belanja obat</span>
+            <ArrowRight size={16} strokeWidth={1.5} />
+          </button>
         </div>
-        <h2 style={{ fontSize: "1.35rem", marginBottom: "8px" }}>Belum Ada Riwayat Pesanan</h2>
-        <p style={{ color: "var(--color-text-muted)", marginBottom: "24px", fontSize: "0.9rem" }}>
-          Anda belum melakukan pemesanan obat online. Telusuri katalog kami untuk memesan sediaan farmasi resmi.
-        </p>
-        <button className="btn btn-primary" onClick={onBackToCatalog}>
-          Mulai Belanja Obat
-          <ArrowRight size={16} />
-        </button>
       </div>
     );
   }
 
   return (
     <>
-    <div className="animate-fade-in" style={{ maxWidth: "900px", margin: "0 auto" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px", flexWrap: "wrap", gap: "10px" }}>
-        <div>
-          <h1 style={{ fontSize: "1.55rem" }}>Riwayat & Pelacakan Pesanan</h1>
-          <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem" }}>
-            Pantau status pesanan dan pengantaran Anda secara langsung.
-          </p>
+      <div className="uo-page">
+        {/* Page Header */}
+        <header className="uo-header">
+          <div>
+            <h1 className="uo-title">Pesanan Saya</h1>
+            <p className="uo-subtitle">
+              Pantau status pembayaran, rincian biaya, dan tahap pengantaran pesanan Anda
+            </p>
+          </div>
+          <div className="uo-header-actions">
+            <button
+              type="button"
+              className="uo-secondary-btn"
+              onClick={handleManualRefresh}
+              disabled={refreshing}
+            >
+              <RefreshCw size={15} strokeWidth={1.5} className={refreshing ? "uc-spin" : ""} />
+              <span>Segarkan</span>
+            </button>
+            <button type="button" className="uo-primary-btn" onClick={onBackToCatalog}>
+              <span>Belanja lagi</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Status Filter Tabs */}
+        <div className="uo-tabs" role="tablist" aria-label="Filter status pesanan">
+          {[
+            { id: "all", label: "Semua", count: counts.all },
+            { id: "active", label: "Berlangsung", count: counts.active },
+            { id: "completed", label: "Selesai", count: counts.completed },
+            { id: "closed", label: "Dibatalkan", count: counts.closed },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={statusTab === tab.id}
+              className={`uo-tab ${statusTab === tab.id ? "is-active" : ""}`}
+              onClick={() => setStatusTab(tab.id)}
+            >
+              <span>{tab.label}</span>
+              <span className="uo-tab-count">{tab.count}</span>
+            </button>
+          ))}
         </div>
-        <div style={{ display: "flex", gap: "8px" }}>
-          <button className="btn btn-secondary btn-sm" onClick={() => fetchOrders(false)}>
-            <RefreshCw size={14} /> Segarkan
-          </button>
-          <button className="btn btn-primary btn-sm" onClick={onBackToCatalog}>
-            Belanja Lagi
-          </button>
-        </div>
-      </div>
 
-      {verifyFeedback.text && (
-        <div
-          className={`alert alert-${
-            verifyFeedback.type === "error"
-              ? "danger"
-              : verifyFeedback.type === "success"
-              ? "success"
-              : "info"
-          }`}
-        >
-          {verifyFeedback.type === "error" ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}
-          <span>{verifyFeedback.text}</span>
-        </div>
-      )}
+        {verifyFeedback.text && (
+          <div
+            className={`alert alert-${
+              verifyFeedback.type === "error"
+                ? "danger"
+                : verifyFeedback.type === "success"
+                ? "success"
+                : "info"
+            }`}
+            style={{ marginBottom: "16px" }}
+          >
+            {verifyFeedback.type === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
+            <span>{verifyFeedback.text}</span>
+          </div>
+        )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-        {orders.map((order) => {
-          const dateStr = new Date(order.createdAt).toLocaleDateString("id-ID", {
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-          });
+        {filteredOrders.length === 0 ? (
+          <div className="uo-empty-card">
+            <p className="uo-empty-desc">Tidak ada pesanan pada kategori ini.</p>
+          </div>
+        ) : (
+          <div className="uo-list">
+            {filteredOrders.map((order) => {
+              const items = order.items || order.OrderItems || [];
+              const payment = (order.Payments && order.Payments[0]) || null;
+              const payInfo = getPaymentMethodInfo(payment);
+              const shipping = order.Shipping || null;
+              const batchInfo = shipping?.deliveryBatch || shipping?.DeliveryBatch || null;
+              const closed = isClosedOrder(order.order_status);
 
-          const items = order.items || order.OrderItems || [];
-          const payment = (order.Payments && order.Payments[0]) || null;
-          const payInfo = getPaymentMethodInfo(payment);
-          const shipping = order.Shipping || null;
-          const batchInfo = shipping?.deliveryBatch || shipping?.DeliveryBatch || null;
+              const statusMeta = getOrderStatusMeta(order.order_status, payInfo.isCod);
+              const StatusIcon = statusMeta.icon;
+              const payStatusMeta = getPaymentStatusMeta(order, payInfo.isCod);
+              const stepIndex = getProgressStepIndex(order.order_status);
 
-          let shippingText = "Pesanan diterima, sedang diproses oleh apotek";
-          if (shipping) {
-            if (shipping.shipping_status === "delivered") {
-              shippingText = `Tiba di tujuan${shipping.recipient_received_by ? ` (diterima oleh ${shipping.recipient_received_by})` : ""}`;
-            } else if (shipping.shipping_status === "shipping" || shipping.shipping_status === "in_transit") {
-              shippingText = `Sedang diantar oleh kurir${shipping.admin?.name ? ` (${shipping.admin.name}${shipping.admin.license_plate ? ` • Plat ${shipping.admin.license_plate}` : ""})` : ""}`;
-            } else if (shipping.shipping_status === "failed") {
-              shippingText = `Pengantaran terkendala / gagal${shipping.failure_reason ? ` (${shipping.failure_reason})` : ""}`;
-            } else if (order.order_status === "processing") {
-              shippingText = "Pesanan sedang disiapkan untuk pengantaran";
-            }
-          }
+              const itemsSubtotal =
+                Number(order.total_items_price) > 0
+                  ? Number(order.total_items_price)
+                  : items.reduce(
+                      (sum, it) =>
+                        sum +
+                        Number(it.subtotal || (it.price_at_purchase || it.Medicine?.price || 0) * it.quantity),
+                      0
+                    );
+              const totalPayment = Number(order.total_payment || 0);
+              const shippingCost =
+                order.shipping_cost !== undefined && order.shipping_cost !== null
+                  ? Number(order.shipping_cost)
+                  : Math.max(0, totalPayment - itemsSubtotal);
 
-          return (
-            <div key={order.id} className="card order-card-item">
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  borderBottom: "1px solid var(--color-border)",
-                  paddingBottom: "12px",
-                  marginBottom: "14px",
-                  flexWrap: "wrap",
-                  gap: "8px",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                  <span style={{ fontWeight: 700, fontSize: "1.05rem" }}>Nota #{order.id}</span>
-                  <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>• {dateStr}</span>
-                  <span
-                    style={{
-                      fontSize: "0.72rem",
-                      fontWeight: 700,
-                      padding: "2px 8px",
-                      borderRadius: "4px",
-                      background: "var(--color-bg)",
-                      border: "1px solid var(--color-border)",
-                    }}
-                  >
-                    {payInfo.label}
-                  </span>
-                </div>
-                <div>{getStatusBadge(order.order_status, payInfo.isCod)}</div>
-              </div>
+              const deadlineStr = order.payment_deadline
+                ? new Date(order.payment_deadline).toLocaleTimeString("id-ID", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
+                : "";
 
-              {/* Items in this order */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "14px" }}>
-                {items.map((item, idx) => (
-                  <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", fontSize: "0.95rem", gap: "10px" }}>
-                    <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
-                      <span className="order-item-qty">{item.quantity}x</span>
-                      <div style={{ fontWeight: 600 }}>{item.medicine_name || item.Medicine?.name || "Obat"}</div>
+              let deliveryHeadline = "";
+              if (order.order_status === "expired") {
+                deliveryHeadline =
+                  "Pembayaran tidak diselesaikan dalam batas waktu 30 menit. Stok obat otomatis dikembalikan ke apotek.";
+              } else if (order.order_status === "cancelled" || order.order_status === "rejected") {
+                deliveryHeadline = "Pesanan dibatalkan dan tidak dilanjutkan ke pengantaran.";
+              } else if (shipping?.shipping_status === "delivered" || order.order_status === "completed") {
+                deliveryHeadline = shipping?.recipient_received_by
+                  ? `Diterima oleh ${shipping.recipient_received_by}`
+                  : "Pesanan telah tiba di alamat tujuan";
+              } else if (shipping?.shipping_status === "shipping" || shipping?.shipping_status === "in_transit") {
+                const courierLabel = shipping?.admin?.name
+                  ? `${shipping.admin.name}${shipping.admin.license_plate ? ` (${shipping.admin.license_plate})` : ""}`
+                  : "kurir apotek";
+                deliveryHeadline = `Sedang diantar oleh ${courierLabel}`;
+              } else if (shipping?.shipping_status === "failed") {
+                deliveryHeadline = `Pengantaran terkendala${shipping.failure_reason ? `: ${shipping.failure_reason}` : ""}`;
+              } else if (order.order_status === "processing" || order.order_status === "ready_to_ship") {
+                deliveryHeadline = "Sedang disiapkan apotek untuk pengantaran kurir";
+              } else if (order.order_status === "pending_payment") {
+                deliveryHeadline = deadlineStr
+                  ? `Selesaikan pembayaran sebelum ${deadlineStr} WIB agar pesanan segera diproses`
+                  : "Menunggu penyelesaian pembayaran Midtrans (verifikasi otomatis)";
+              } else if (
+                (order.order_status === "pending" || order.order_status === "paid") &&
+                courierSummary &&
+                !courierSummary.has_available
+              ) {
+                const prefix = order.order_status === "paid" ? "Pembayaran lunas" : "Pesanan COD diterima";
+                deliveryHeadline =
+                  courierSummary.on_delivery > 0
+                    ? `${prefix} — menunggu kurir kembali dari pengantaran sebelumnya untuk segera di-ACC`
+                    : `${prefix} — menunggu kurir standby di apotek untuk proses ACC`;
+              } else if (order.order_status === "paid") {
+                deliveryHeadline = "Pembayaran lunas — menunggu ACC dari Admin Apotek";
+              } else {
+                deliveryHeadline = "Pesanan COD diterima — menunggu ACC dari Admin Apotek";
+              }
+
+              const shiftLabel = batchInfo
+                ? `Shift ${batchInfo.batch_number} • ${String(batchInfo.start_time || "").replace(":", ".")}–${String(batchInfo.end_time || "").replace(":", ".")} WIB`
+                : shipping?.preferred_shift
+                ? `Shift ${shipping.preferred_shift}`
+                : null;
+
+              const deliveryAddress = order.shipping_address || shipping?.shipping_address || "";
+              const canCancel =
+                (order.order_status === "pending" || order.order_status === "pending_payment") &&
+                order.payment_status !== "paid";
+              const canPayMidtrans =
+                !payInfo.isCod &&
+                (order.order_status === "pending" || order.order_status === "pending_payment") &&
+                order.payment_status !== "paid" &&
+                Boolean(payment?.qr_string);
+
+              return (
+                <article key={order.id} className={`uo-card ${closed ? "is-closed" : ""}`}>
+                  {/* Card Top Row: Nota, Date, Payment Method & Primary Status */}
+                  <div className="uo-card-head">
+                    <div className="uo-card-meta">
+                      <span className="uo-nota">Nota #{order.id}</span>
+                      <span className="uo-meta-sep" aria-hidden="true">•</span>
+                      <span className="uo-date">{formatOrderDate(order.createdAt)}</span>
+                      <span className="uo-meta-sep" aria-hidden="true">•</span>
+                      <span className="uo-pay-method">{payInfo.label}</span>
                     </div>
-                    <span style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}>
-                      Rp {(item.subtotal || (item.price_at_purchase || item.Medicine?.price || 0) * item.quantity).toLocaleString("id-ID")}
+                    <span className={`uo-status-pill is-${statusMeta.tone}`}>
+                      <StatusIcon size={13} strokeWidth={1.75} />
+                      <span>{statusMeta.label}</span>
                     </span>
                   </div>
-                ))}
-              </div>
 
-              {/* Shipping & Payment Deadline info */}
-              {(shipping || (order.payment_deadline && order.payment_status !== "paid" && order.order_status !== "expired")) && (
-                <div
-                  style={{
-                    background: "var(--color-bg)",
-                    padding: "10px 14px",
-                    borderRadius: "var(--radius-sm)",
-                    fontSize: "0.85rem",
-                    color: "var(--color-text-muted)",
-                    marginBottom: "14px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "4px",
-                  }}
-                >
-                  {shipping && (
-                    <>
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                        <Truck size={14} color="var(--color-primary)" />
-                        <strong style={{ color: "var(--color-text-main)" }}>Pengiriman:</strong> {shippingText}
-                        {batchInfo && (
-                          <span className="badge badge-kurir" style={{ fontSize: "0.72rem" }}>
-                            Shift {batchInfo.batch_number} ({batchInfo.start_time}–{batchInfo.end_time}) • Kloter #{batchInfo.wave_number}
-                            {shipping.route_order ? ` • Rute #${shipping.route_order}` : ""}
-                          </span>
+                  {/* Stepper for Active & Completed Orders */}
+                  {!closed && stepIndex >= 0 && (
+                    <div className="uo-stepper" aria-label="Tahap pesanan">
+                      {[
+                        order.order_status === "pending_payment" ? "Menunggu bayar" : "Pesanan masuk",
+                        "Disiapkan",
+                        "Diantar kurir",
+                        "Selesai",
+                      ].map((stepLabel, idx) => {
+                        const isDone = idx < stepIndex || order.order_status === "completed";
+                        const isCurrent = idx === stepIndex && order.order_status !== "completed";
+                        return (
+                          <div
+                            key={stepLabel}
+                            className={`uo-step ${isDone ? "is-done" : ""} ${isCurrent ? "is-current" : ""}`}
+                          >
+                            <div className="uo-step-track">
+                              <span className="uo-step-dot" />
+                              {idx < 3 && <span className="uo-step-line" />}
+                            </div>
+                            <span className="uo-step-label">{stepLabel}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Card Body: Left Items + Delivery Info, Right Receipt Summary */}
+                  <div className="uo-card-body">
+                    <div className="uo-body-main">
+                      {/* Ordered Items */}
+                      <div className="uo-items">
+                        {items.map((item, idx) => {
+                          const lineSubtotal =
+                            item.subtotal ||
+                            (item.price_at_purchase || item.Medicine?.price || 0) * item.quantity;
+                          return (
+                            <div key={idx} className="uo-item-row">
+                              <div className="uo-item-left">
+                                <span className="uo-item-qty">{item.quantity}x</span>
+                                <span className="uo-item-name">
+                                  {item.medicine_name || item.Medicine?.name || "Obat"}
+                                </span>
+                              </div>
+                              <span className="uo-item-price">{formatRupiah(lineSubtotal)}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Honest Delivery / Closed Status Box */}
+                      <div className={`uo-info-box ${closed ? "is-muted" : ""}`}>
+                        <div className="uo-info-headline">
+                          {closed ? (
+                            <AlertCircle size={15} strokeWidth={1.5} className="uo-info-icon is-red" />
+                          ) : (
+                            <Truck size={15} strokeWidth={1.5} className="uo-info-icon" />
+                          )}
+                          <span>{deliveryHeadline}</span>
+                        </div>
+
+                        {!closed && (
+                          <div className="uo-info-details">
+                            {shiftLabel && <span className="uo-shift-tag">{shiftLabel}</span>}
+                            {deliveryAddress && (
+                              <div className="uo-address-line">
+                                <MapPin size={13} strokeWidth={1.5} />
+                                <span>
+                                  {deliveryAddress}
+                                  {shipping?.distance ? ` (${shipping.distance} km)` : ""}
+                                </span>
+                              </div>
+                            )}
+                            {shipping?.proof_photo && (
+                              <a
+                                href={shipping.proof_photo}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="uo-proof-link"
+                              >
+                                Lihat foto bukti pengantaran
+                                <ExternalLink size={12} strokeWidth={1.5} />
+                              </a>
+                            )}
+                          </div>
                         )}
                       </div>
-                      <div>Alamat: {order.shipping_address || shipping.shipping_address}</div>
-                      {shipping.proof_photo && (
-                        <div>
-                          <a
-                            href={shipping.proof_photo}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ color: "var(--color-primary)", fontWeight: 600, fontSize: "0.78rem" }}
-                          >
-                            Lihat Foto Bukti Pengantaran &rarr;
-                          </a>
-                        </div>
-                      )}
-                    </>
-                  )}
-                  {!payInfo.isCod &&
-                    order.payment_deadline &&
-                    order.payment_status !== "paid" &&
-                    ["pending", "pending_payment"].includes(order.order_status) && (
-                      <div style={{ color: "var(--color-warning)", fontWeight: 600 }}>
-                        Selesaikan pembayaran sebelum:{" "}
-                        {new Date(order.payment_deadline).toLocaleTimeString("id-ID", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}{" "}
-                        WIB.
+                    </div>
+
+                    {/* Right Receipt Summary */}
+                    <div className="uo-cost-box">
+                      <div className="uo-cost-row">
+                        <span>Subtotal obat</span>
+                        <span className="uo-num">{formatRupiah(itemsSubtotal)}</span>
                       </div>
-                    )}
-                </div>
-              )}
+                      <div className="uo-cost-row">
+                        <span>Ongkos kirim</span>
+                        <span className="uo-num">
+                          {shippingCost === 0 ? "Gratis" : formatRupiah(shippingCost)}
+                        </span>
+                      </div>
+                      <div className="uo-cost-total">
+                        <span>Total tagihan</span>
+                        <span className="uo-total-val">{formatRupiah(totalPayment)}</span>
+                      </div>
+                      <div className={`uo-pay-state is-${payStatusMeta.tone}`}>
+                        {payStatusMeta.label}
+                      </div>
+                    </div>
+                  </div>
 
-              {/* Order Footer & Actions */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  paddingTop: "12px",
-                  borderTop: "1px solid var(--color-border)",
-                  flexWrap: "wrap",
-                  gap: "10px",
-                }}
-              >
-                <div>
-                  <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)", marginRight: "8px" }}>
-                    Total Tagihan:
-                  </span>
-                  <strong style={{ fontSize: "1.15rem", fontFamily: "var(--font-display)", color: "var(--accent-price)" }}>
-                    Rp {(order.total_payment || 0).toLocaleString("id-ID")}
-                  </strong>
-                  <span
-                    style={{
-                      marginLeft: "8px",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                      color: order.payment_status === "paid" ? "var(--color-primary)" : "var(--color-warning)",
-                    }}
-                  >
-                    ({order.payment_status === "paid" ? "LUNAS" : payInfo.isCod ? "BAYAR TUNAI KURIR" : "MENUNGGU BAYAR"})
-                  </span>
-                </div>
+                  {/* Card Footer Actions */}
+                  <div className="uo-card-foot">
+                    <button
+                      type="button"
+                      className="uo-secondary-btn is-sm"
+                      onClick={() => printOrderReceipt(order, payInfo.label)}
+                    >
+                      <Printer size={14} strokeWidth={1.5} />
+                      <span>Cetak nota</span>
+                    </button>
 
-                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => printOrderReceipt(order, payInfo.label)}
-                  >
-                    <Printer size={14} />
-                    Cetak Nota
-                  </button>
-
-                  {(order.order_status === "pending" || order.order_status === "pending_payment") &&
-                    order.payment_status !== "paid" && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ color: "var(--color-danger)", borderColor: "rgba(220, 38, 38, 0.3)" }}
-                        disabled={cancellingId === order.id}
-                        onClick={() => handleCancelOrder(order.id)}
-                        title="Batalkan pesanan dan pulihkan stok obat ke apotek"
-                      >
-                        <AlertCircle size={13} />
-                        {cancellingId === order.id ? "Membatalkan..." : "Batalkan Pesanan"}
-                      </button>
-                    )}
-
-                  {!payInfo.isCod &&
-                    (order.order_status === "pending" || order.order_status === "pending_payment") &&
-                    order.payment_status !== "paid" &&
-                    payment &&
-                    payment.qr_string && (
-                      payment.qr_string.includes("simulated-order-") ? (
+                    <div className="uo-foot-right">
+                      {canCancel && (
                         <button
                           type="button"
-                          className="btn btn-primary btn-sm"
-                          onClick={() => setSimOrder(order)}
+                          className="uo-danger-btn is-sm"
+                          disabled={cancellingId === order.id}
+                          onClick={() => handleCancelOrder(order.id)}
                         >
-                          <CreditCard size={14} />
-                          Bayar Sekarang
+                          <XCircle size={14} strokeWidth={1.5} />
+                          <span>{cancellingId === order.id ? "Membatalkan" : "Batalkan"}</span>
                         </button>
-                      ) : (
-                        <>
+                      )}
+
+                      {canPayMidtrans &&
+                        (payment.qr_string.includes("simulated-order-") ? (
                           <button
                             type="button"
-                            className="btn btn-outline-primary btn-sm"
-                            disabled={verifyingId === order.id}
-                            onClick={() => handleVerifyMidtrans(order.id, false)}
-                            title="Sinkronkan status pembayaran langsung dari Midtrans API"
+                            className="uo-primary-btn is-sm"
+                            onClick={() => setSimOrder(order)}
                           >
-                            <RefreshCw size={13} />
-                            {verifyingId === order.id ? "Mengecek..." : "Cek Status Bayar"}
+                            <CreditCard size={14} strokeWidth={1.5} />
+                            <span>Bayar sekarang</span>
                           </button>
-
-                          <a
-                            href={payment.qr_string}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn btn-primary btn-sm"
-                          >
-                            <CreditCard size={14} />
-                            Bayar Sekarang
-                            <ExternalLink size={12} />
-                          </a>
-                        </>
-                      )
-                    )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="uo-secondary-btn is-sm"
+                              disabled={verifyingId === order.id}
+                              onClick={() => handleVerifyMidtrans(order.id, false)}
+                              title="Sinkronkan status pembayaran langsung dari Midtrans API"
+                            >
+                              <RefreshCw size={13} strokeWidth={1.5} />
+                              <span>{verifyingId === order.id ? "Mengecek" : "Cek status bayar"}</span>
+                            </button>
+                            <a
+                              href={payment.qr_string}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="uo-primary-btn is-sm"
+                            >
+                              <CreditCard size={14} strokeWidth={1.5} />
+                              <span>Bayar sekarang</span>
+                              <ExternalLink size={12} strokeWidth={1.5} />
+                            </a>
+                          </>
+                        ))}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </div>
-    </div>
 
-    <SimulatedMidtransModal
-      isOpen={Boolean(simOrder)}
-      onClose={() => setSimOrder(null)}
-      orderId={simOrder?.id}
-      amount={simOrder?.total_payment}
-      paymentDeadline={simOrder?.payment_deadline}
-      onSuccess={async (res) => {
-        setVerifyFeedback({
-          type: "success",
-          text: res?.message || "Pembayaran berhasil dikonfirmasi LUNAS.",
-        });
-        await fetchOrders(true);
-      }}
-    />
+      <SimulatedMidtransModal
+        isOpen={Boolean(simOrder)}
+        onClose={() => setSimOrder(null)}
+        orderId={simOrder?.id}
+        amount={simOrder?.total_payment}
+        paymentDeadline={simOrder?.payment_deadline}
+        onSuccess={async (res) => {
+          setVerifyFeedback({
+            type: "success",
+            text: res?.message || "Pembayaran berhasil dikonfirmasi LUNAS.",
+          });
+          await fetchOrders(true);
+        }}
+      />
     </>
   );
 };

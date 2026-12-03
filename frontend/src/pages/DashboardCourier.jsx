@@ -42,6 +42,62 @@ const formatWhatsAppUrl = (phone, recipientName, orderId) => {
   return `https://wa.me/${digits}?text=${text}`;
 };
 
+const getOrderStatusBadge = (orderStatus, shippingStatus) => {
+  if (shippingStatus === "failed") {
+    return {
+      label: "Gagal Antar",
+      style: { background: "#fee2e2", color: "#b91c1c", border: "1px solid #fecaca" },
+    };
+  }
+  if (shippingStatus === "delivered" || orderStatus === "completed") {
+    return {
+      label: "Selesai • Terkirim",
+      style: { background: "#dcfce7", color: "#15803d", border: "1px solid #bbf7d0" },
+    };
+  }
+  if (shippingStatus === "shipping" || shippingStatus === "in_transit" || orderStatus === "shipping") {
+    return {
+      label: "Sedang Diantar",
+      style: { background: "#dbeafe", color: "#1d4ed8", border: "1px solid #93c5fd" },
+    };
+  }
+  if (orderStatus === "ready_to_ship") {
+    return {
+      label: "Siap Diantar",
+      style: { background: "#dcfce7", color: "#0f766e", border: "1px solid #99f6e4" },
+    };
+  }
+  if (orderStatus === "processing") {
+    return {
+      label: "Belum Siap • Disiapkan Admin",
+      style: { background: "#fef3c7", color: "#b45309", border: "1px solid #fcd34d" },
+    };
+  }
+  return {
+    label: orderStatus || "Menunggu",
+    style: { background: "#f1f5f9", color: "#475569", border: "1px solid #cbd5e1" },
+  };
+};
+
+const getPaymentBadge = (order, isCod) => {
+  if (order?.payment_status === "paid") {
+    return {
+      label: isCod ? "COD Lunas" : "Lunas Midtrans",
+      style: { background: "#ecfdf5", color: "#047857", border: "1px solid #a7f3d0" },
+    };
+  }
+  if (isCod) {
+    return {
+      label: `COD • Tagih Rp ${(order?.total_payment || 0).toLocaleString("id-ID")}`,
+      style: { background: "#fffbeb", color: "#b45309", border: "1px solid #fde68a" },
+    };
+  }
+  return {
+    label: "Belum Bayar",
+    style: { background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca" },
+  };
+};
+
 const buildGoogleMapsUrl = (ship) => {
   const addr = ship.shipping_address || ship.Order?.shipping_address || "";
   if (addr) {
@@ -92,9 +148,9 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
     }
   };
 
-  const loadData = async () => {
+  const loadData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [jobsRes, shipRes] = await Promise.allSettled([
         api.getAvailableJobs(),
         api.getMyShipments(),
@@ -113,19 +169,21 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
     } catch (err) {
       console.error("Gagal mengambil data kurir:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadData();
+    const interval = setInterval(() => loadData(true), 15000);
+    return () => clearInterval(interval);
   }, []);
 
   const handleChangeCourierStatus = async (nextStatus) => {
     if (nextStatus === courierStatus) return;
     const labels = {
-      offline: "Belum Siap",
-      available: "Sudah di Apotek",
+      offline: "Offline / Istirahat",
+      available: "Standby di Apotek",
       on_delivery: "Sedang di Jalan",
     };
     try {
@@ -133,7 +191,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
       await api.updateCourierStatus(nextStatus);
       setCourierStatus(nextStatus);
       setMessage(`Status kehadiran diperbarui menjadi: ${labels[nextStatus] || nextStatus}`);
-      await loadData();
+      await loadData(true);
       setTimeout(() => setMessage(""), 3500);
     } catch (err) {
       showToast(err.message || "Gagal memperbarui status kehadiran kurir", "error");
@@ -270,24 +328,42 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
         </div>
 
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+          {(courierStatus === "on_delivery" || activeDeliveries.length > 0) && (
+            <span
+              className="badge"
+              style={{
+                background: "#dbeafe",
+                color: "#1d4ed8",
+                border: "1px solid #93c5fd",
+                padding: "6px 10px",
+              }}
+              title="Status otomatis aktif saat membawa paket pengantaran"
+            >
+              <Truck size={13} /> Sedang di Jalan ({activeDeliveries.length} paket)
+            </span>
+          )}
           <div style={{ display: "inline-flex", gap: "4px", background: "var(--color-bg)", padding: "4px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)" }}>
             {[
-              { key: "offline", label: "Belum Siap" },
-              { key: "available", label: "Sudah di Apotek" },
-              { key: "on_delivery", label: "Sedang di Jalan" },
+              { key: "offline", label: "Offline / Istirahat" },
+              { key: "available", label: "Standby di Apotek" },
             ].map((st) => (
               <button
                 key={st.key}
                 type="button"
                 className={`btn btn-sm ${courierStatus === st.key ? "btn-primary" : "btn-secondary"}`}
                 onClick={() => handleChangeCourierStatus(st.key)}
-                disabled={actionLoading}
+                disabled={actionLoading || activeDeliveries.length > 0}
+                title={
+                  activeDeliveries.length > 0
+                    ? "Selesaikan semua pengantaran aktif terlebih dahulu sebelum mengubah kehadiran"
+                    : `Ubah status kehadiran menjadi ${st.label}`
+                }
               >
                 {st.label}
               </button>
             ))}
           </div>
-          <button className="btn btn-secondary btn-sm" onClick={loadData} disabled={loading}>
+          <button className="btn btn-secondary btn-sm" onClick={() => loadData()} disabled={loading}>
             <RefreshCw size={14} /> Segarkan Tugas
           </button>
         </div>
@@ -339,10 +415,20 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                 const waveStatusMap = {
                   collecting: { label: "Mengumpulkan Pesanan (Timer 30m)", cls: "badge-admin" },
                   ready: { label: "Siap Diantar Kurir", cls: "badge-user" },
-                  waiting_courier: { label: "Menunggu Kurir Kembali", cls: "badge-danger" },
+                  waiting_courier: { label: "Menunggu Kurir Standby", cls: "badge-danger" },
                   dispatching: { label: "Sedang Dikirim", cls: "badge-kurir" },
                 };
                 const st = waveStatusMap[wave.status] || { label: wave.status, cls: "badge-kurir" };
+                const waveShippings = Array.isArray(wave.shippings) ? wave.shippings : [];
+                const readyCount =
+                  typeof wave.ready_count === "number"
+                    ? wave.ready_count
+                    : waveShippings.filter((s) => s.Order?.order_status === "ready_to_ship").length;
+                const preparingCount =
+                  typeof wave.preparing_count === "number"
+                    ? wave.preparing_count
+                    : waveShippings.filter((s) => s.Order?.order_status === "processing").length;
+                const canClaimWave = !actionLoading && readyCount > 0 && courierStatus === "available";
 
                 return (
                   <div key={wave.id} className="card" style={{ borderLeft: "4px solid var(--color-primary)" }}>
@@ -353,16 +439,28 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                       <span className={`badge ${st.cls}`}>{st.label}</span>
                     </div>
                     <div style={{ fontSize: "0.82rem", color: "var(--color-text-muted)", marginBottom: "10px" }}>
-                      Tanggal: {wave.delivery_date} • Paket: <strong>{wave.shippings?.length || 0}/{wave.capacity}</strong>
-                      {wave.dispatch_trigger ? ` • Pemicu: ${wave.dispatch_trigger}` : ""}
+                      Tanggal: {wave.delivery_date} • Siap antar: <strong>{readyCount}</strong>
+                      {preparingCount > 0 ? ` • Disiapkan Admin: ${preparingCount}` : ""} • Kapasitas: {waveShippings.length}/{wave.capacity}
                     </div>
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={actionLoading || (wave.shippings?.length || 0) === 0}
+                      className={`btn btn-sm ${canClaimWave ? "btn-primary" : "btn-secondary"}`}
+                      disabled={!canClaimWave}
                       onClick={() => handleClaimWave(wave.id)}
                     >
-                      <Truck size={14} /> Ambil Semua Paket Tugas Shift Ini
+                      {readyCount === 0 ? (
+                        <>
+                          <Clock size={14} /> Menunggu Admin Siapkan Obat
+                        </>
+                      ) : courierStatus !== "available" ? (
+                        <>
+                          <Clock size={14} /> Aktifkan Standby di Apotek
+                        </>
+                      ) : (
+                        <>
+                          <Truck size={14} /> Ambil Semua Paket Siap Antar ({readyCount})
+                        </>
+                      )}
                     </button>
                   </div>
                 );
@@ -388,10 +486,14 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                 const items = ord.items || ord.OrderItems || [];
                 const waUrl = formatWhatsAppUrl(recipientPhone, recipientName, job.order_id);
                 const batch = job.deliveryBatch || job.DeliveryBatch || null;
+                const isReadyToShip = ord.order_status === "ready_to_ship";
+                const orderBadge = getOrderStatusBadge(ord.order_status, job.shipping_status);
+                const paymentBadge = getPaymentBadge(ord, isCod);
+                const canPickup = !actionLoading && isReadyToShip && courierStatus === "available";
 
                 return (
                   <div key={job.id} className="card">
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", gap: "6px", flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "12px", gap: "8px", flexWrap: "wrap" }}>
                       <div>
                         <span style={{ fontWeight: 800, fontSize: "1.05rem", color: "var(--color-text-main)" }}>
                           Pesanan #{job.order_id}
@@ -401,13 +503,13 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                           {batch ? ` • Shift ${batch.batch_number} Kloter #${batch.wave_number}` : ""}
                         </div>
                       </div>
-                      <div style={{ display: "flex", gap: "6px" }}>
-                        {isCod && ord.payment_status !== "paid" && (
-                          <span className="badge badge-admin">
-                            <Banknote size={12} /> COD Rp {(ord.total_payment || 0).toLocaleString("id-ID")}
-                          </span>
-                        )}
-                        <span className="badge badge-kurir">Siap Pickup</span>
+                      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                        <span className="badge" style={orderBadge.style}>
+                          {isReadyToShip ? <Package size={12} /> : <Clock size={12} />} {orderBadge.label}
+                        </span>
+                        <span className="badge" style={paymentBadge.style}>
+                          <Banknote size={12} /> {paymentBadge.label}
+                        </span>
                       </div>
                     </div>
 
@@ -456,11 +558,23 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                     </div>
 
                     <button
-                      className="btn btn-primary btn-block"
-                      disabled={actionLoading}
+                      className={`btn btn-block ${canPickup ? "btn-primary" : "btn-secondary"}`}
+                      disabled={!canPickup}
                       onClick={() => handlePickup(job.id)}
                     >
-                      <Truck size={16} /> Ambil Tugas Pengantaran Ini
+                      {!isReadyToShip ? (
+                        <>
+                          <Clock size={16} /> Menunggu Admin Siapkan Obat
+                        </>
+                      ) : courierStatus !== "available" ? (
+                        <>
+                          <Clock size={16} /> Aktifkan Standby di Apotek
+                        </>
+                      ) : (
+                        <>
+                          <Truck size={16} /> Ambil Tugas Pengantaran Ini
+                        </>
+                      )}
                     </button>
                   </div>
                 );
@@ -489,10 +603,13 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                 const waUrl = formatWhatsAppUrl(recipientPhone, recipientName, ship.order_id);
                 const mapsUrl = buildGoogleMapsUrl(ship);
                 const batch = ship.deliveryBatch || ship.DeliveryBatch || null;
+                const items = ord.items || ord.OrderItems || [];
+                const orderBadge = getOrderStatusBadge(ord.order_status, ship.shipping_status);
+                const paymentBadge = getPaymentBadge(ord, isCod);
 
                 return (
                   <div key={ship.id} className="card" style={{ borderColor: "var(--color-primary)" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "12px", gap: "8px", flexWrap: "wrap" }}>
                       <div>
                         <span style={{ fontWeight: 800, fontSize: "1.05rem" }}>Pesanan #{ship.order_id}</span>
                         {(ship.route_order || batch) && (
@@ -503,7 +620,14 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                           </div>
                         )}
                       </div>
-                      <span className="badge badge-kurir">SEDANG DIANTAR</span>
+                      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                        <span className="badge" style={orderBadge.style}>
+                          <Truck size={12} /> {orderBadge.label}
+                        </span>
+                        <span className="badge" style={paymentBadge.style}>
+                          <Banknote size={12} /> {paymentBadge.label}
+                        </span>
+                      </div>
                     </div>
 
                     {isCod && ord.payment_status !== "paid" && (
@@ -523,6 +647,12 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                         <MapPin size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} />
                         {ship.shipping_address || ord.shipping_address}
                       </div>
+                      {items.length > 0 && (
+                        <div style={{ background: "var(--color-bg)", padding: "8px 10px", borderRadius: "var(--radius-sm)", fontSize: "0.8rem" }}>
+                          <strong>Paket Obat ({items.length} jenis):</strong>{" "}
+                          {items.map((it) => `${it.quantity}x ${it.medicine_name || it.Medicine?.name || "Obat"}`).join(", ")}
+                        </div>
+                      )}
                     </div>
 
                     {/* Navigation & Contact Quick Actions */}
@@ -589,15 +719,23 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
               {historyDeliveries.map((ship) => {
                 const isDelivered = ship.shipping_status === "delivered";
                 const ord = ship.Order || {};
+                const isCod = checkIsCod(ord);
                 const recipientName = ord.recipient_name || ord.customer?.name || ord.User?.name || "Pelanggan";
+                const orderBadge = getOrderStatusBadge(ord.order_status, ship.shipping_status);
+                const paymentBadge = getPaymentBadge(ord, isCod);
 
                 return (
                   <div key={ship.id} className="card">
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "10px", gap: "8px", flexWrap: "wrap" }}>
                       <span style={{ fontWeight: 700, fontSize: "1rem" }}>Pesanan #{ship.order_id}</span>
-                      <span className={`badge ${isDelivered ? "badge-user" : "badge-danger"}`}>
-                        {isDelivered ? "TERKIRIM" : "GAGAL ANTAR"}
-                      </span>
+                      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                        <span className="badge" style={orderBadge.style}>
+                          {orderBadge.label}
+                        </span>
+                        <span className="badge" style={paymentBadge.style}>
+                          {paymentBadge.label}
+                        </span>
+                      </div>
                     </div>
 
                     <div style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>

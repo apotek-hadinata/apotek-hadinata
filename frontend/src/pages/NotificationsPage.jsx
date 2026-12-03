@@ -17,11 +17,11 @@ import {
 } from "lucide-react";
 
 const CATEGORY_META = {
-  pesanan: { label: "Pesanan", icon: Package, color: "#24aeb1", bg: "#e9f7f8" },
-  pembayaran: { label: "Pembayaran", icon: CreditCard, color: "#0284c7", bg: "#e0f2fe" },
-  konsultasi: { label: "Konsultasi", icon: MessageSquare, color: "#059669", bg: "#d1fae5" },
-  stok: { label: "Stok & FEFO", icon: Layers, color: "#d97706", bg: "#fef3c7" },
-  sistem: { label: "Sistem & Lainnya", icon: Info, color: "#64748b", bg: "#f1f5f9" },
+  pesanan: { label: "Pesanan", icon: Package, color: "#0f766e", bg: "#edf7f6" },
+  pembayaran: { label: "Pembayaran", icon: CreditCard, color: "#1d4ed8", bg: "#eff6ff" },
+  konsultasi: { label: "Konsultasi", icon: MessageSquare, color: "#15803d", bg: "#ecfdf5" },
+  stok: { label: "Stok & FEFO", icon: Layers, color: "#b45309", bg: "#fffbeb" },
+  sistem: { label: "Sistem & Lainnya", icon: Info, color: "#4b5563", bg: "#f3f4f6" },
 };
 
 const classifyNotification = (notif) => {
@@ -188,10 +188,10 @@ export const NotificationsPage = ({
 
   const subtitleText =
     role === "admin"
-      ? "Pusat pemberitahuan pesanan masuk, peringatan batch FEFO, setoran COD, dan konsultasi pelanggan."
+      ? "Pemberitahuan pesanan masuk, peringatan batch FEFO, setoran COD, dan konsultasi pelanggan"
       : role === "kurir"
-      ? "Pemberitahuan tugas gelombang pengantaran aktif, pengingat shift, dan status paket."
-      : "Pemberitahuan aktivitas pesanan, status pembayaran, pengantaran, dan balasan konsultasi Anda.";
+      ? "Pemberitahuan tugas gelombang pengantaran aktif, pengingat shift, dan status paket"
+      : "Pemberitahuan pesanan, pembayaran, pengantaran, dan balasan konsultasi Anda";
 
   return (
     <div className="notif-page-shell animate-fade-in">
@@ -199,32 +199,27 @@ export const NotificationsPage = ({
       <div className="notif-page-header">
         <div>
           {onBack && (
-            <button
-              type="button"
-              className="btn btn-sm btn-outline"
-              onClick={onBack}
-              style={{ marginBottom: "10px", display: "inline-flex", alignItems: "center", gap: "6px" }}
-            >
-              <ArrowLeft size={15} />
+            <button type="button" className="uc-back-link" onClick={onBack}>
+              <ArrowLeft size={16} strokeWidth={1.5} />
               <span>Kembali</span>
             </button>
           )}
           <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-            <h1 className="notif-page-title">Pusat Notifikasi</h1>
+            <h1 className="notif-page-title">Notifikasi</h1>
             {unreadCount > 0 && (
-              <span className="notif-unread-pill">{unreadCount} Belum Dibaca</span>
+              <span className="notif-unread-pill">{unreadCount} belum dibaca</span>
             )}
           </div>
           <p className="notif-page-sub">{subtitleText}</p>
         </div>
       </div>
 
-      {/* 2-Column Notification Layout matching Wireframe */}
+      {/* 2-Column Notification Layout */}
       <div className="notif-layout">
         {/* Left Category Sidebar */}
         <aside className="notif-sidebar">
           <div className="notif-sidebar-card">
-            <div className="notif-sidebar-heading">KATEGORI</div>
+            <div className="notif-sidebar-heading">Kategori</div>
             <div className="notif-cat-list">
               {categories.map((cat) => {
                 const Icon = cat.icon;

@@ -1,7 +1,7 @@
 "use strict";
 
 const crypto = require("crypto");
-const { Order, Payment } = require("../models");
+const { Order, Payment, User, Notification, OrderStatusHistory } = require("../models");
 const { restockOrderFefo, finalizeReservedOrderStock } = require("../utils/fefoRestock");
 
 exports.handleMidtransNotification = async (req, res, next) => {
@@ -54,9 +54,44 @@ exports.handleMidtransNotification = async (req, res, next) => {
       if (fraudStatus === "challenge") {
         await order.update({ payment_status: "unpaid", order_status: "pending_payment" });
       } else {
+        const wasAlreadyPaid = order.payment_status === "paid";
+        const prevStatus = order.order_status;
+        const nextOrderStatus =
+          order.order_status === "pending" || order.order_status === "pending_payment"
+            ? "paid"
+            : order.order_status;
+
         await finalizeReservedOrderStock({ orderId: order.id });
-        await order.update({ payment_status: "paid", order_status: "paid" });
+        await order.update({ payment_status: "paid", order_status: nextOrderStatus });
         await payment.update({ payment_status: "success", raw_response: JSON.stringify(statusResponse) });
+
+        if (!wasAlreadyPaid) {
+          await OrderStatusHistory.create({
+            order_id: order.id,
+            changed_by: order.user_id,
+            old_status: prevStatus,
+            new_status: nextOrderStatus,
+            notes: "Pembayaran Non-Tunai Midtrans otomatis terverifikasi LUNAS via webhook; menunggu ACC Admin",
+          }).catch(() => {});
+
+          const admins = await User.findAll({ where: { role: "admin" }, attributes: ["id"] });
+          await Notification.bulkCreate([
+            {
+              user_id: order.user_id,
+              title: `Pembayaran Pesanan #${order.id} Lunas`,
+              message: `Pembayaran pesanan #${order.id} telah otomatis terverifikasi LUNAS dan tinggal menunggu ACC dari Admin Apotek.`,
+              type: "order_status",
+              order_id: order.id,
+            },
+            ...admins.map((a) => ({
+              user_id: a.id,
+              title: `Pembayaran Lunas #${order.id} Siap ACC`,
+              message: `Pesanan #${order.id} telah lunas otomatis via Midtrans dan menunggu ACC Admin untuk masuk antrean pengantaran Shift.`,
+              type: "order_status",
+              order_id: order.id,
+            })),
+          ]).catch(() => {});
+        }
       }
     } else if (
       transactionStatus === "cancel" ||

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
+import { PortalFooter } from "../components/PortalFooter";
 import {
   AlertCircle,
   CheckCircle2,
@@ -369,6 +370,8 @@ export const RegisterPage = () => {
           </button>
         </div>
       </div>
+
+      <PortalFooter variant="auth" />
     </div>
   );
 };

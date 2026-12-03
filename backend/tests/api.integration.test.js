@@ -342,7 +342,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     });
     assert.equal(blockedCancel.status, 400);
 
-    // Admin ACC pesanan lunas -> masuk antrean tugas Shift pengantaran ('processing')
+    // Admin ACC pesanan lunas -> masuk tahap 'processing' (sedang disiapkan Admin)
     const adminAccPaid = await apiCall(`/orders/${onlineOrderId}/status`, {
       method: "PUT",
       token: adminToken,
@@ -352,14 +352,28 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     assert.equal(adminAccPaid.data.data.order_status, "processing");
   });
 
-  it("Modul 5: Logistik Kurir Internal (Pickup -> Delivered) & Restock Otomatis bila Gagal Antar (Failed)", async () => {
+  it("Modul 5: Logistik Kurir Internal (Siap Diantar -> Pickup -> Delivered) & Restock Otomatis bila Gagal Antar (Failed)", async () => {
     const firstOrderId = createdOrderIds[0];
 
-    // 1. Kurir melihat antrean job yang sudah berstatus 'processing'
+    // 1. Kurir melihat pesanan yang masih 'processing', tetapi pickup wajib ditolak sebelum Admin klik 'ready_to_ship'
     const jobsRes = await apiCall("/shipping/jobs", { token: courierToken });
     assert.equal(jobsRes.status, 200);
     const targetJob = jobsRes.data.data.find((j) => j.order_id === firstOrderId);
-    assert.ok(targetJob, "Pesanan siap antar muncul di antrean tugas kurir");
+    assert.ok(targetJob, "Pesanan muncul di daftar kurir");
+
+    const blockedPickup = await apiCall(`/shipping/${targetJob.id}/pickup`, {
+      method: "PUT",
+      token: courierToken,
+    });
+    assert.equal(blockedPickup.status, 400);
+
+    // Admin menandai pesanan selesai dikemas -> 'ready_to_ship'
+    const readyRes = await apiCall(`/orders/${firstOrderId}/status`, {
+      method: "PUT",
+      token: adminToken,
+      body: { order_status: "ready_to_ship" },
+    });
+    assert.equal(readyRes.status, 200);
 
     // 2. Kurir pickup paket -> status order berubah menjadi 'shipping'
     const pickupRes = await apiCall(`/shipping/${targetJob.id}/pickup`, {
@@ -396,10 +410,10 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
         recipient_name: "Pelanggan Uji Gagal Antar",
         recipient_phone: "081299887766",
         shipping_address: "Alamat Uji Gagal Kirim",
-        shipping_cost: 10000,
-        latitude: -7.8,
-        longitude: 110.37,
-        distance: 2.0,
+        shipping_cost: 8000,
+        latitude: -2.5415,
+        longitude: 112.9502,
+        distance: 1.5,
         payment_method: "COD",
       },
     });
@@ -410,13 +424,20 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     const bFarAfterCheckout = await MedicineBatch.findByPk(batchFarId);
     assert.equal(bFarAfterCheckout.stock, 6);
 
-    // Admin ACC pesanan COD -> 'processing'
+    // Admin ACC pesanan COD -> 'processing', lalu tandai 'ready_to_ship'
     const accRes = await apiCall(`/orders/${secondOrderId}/status`, {
       method: "PUT",
       token: adminToken,
       body: { order_status: "processing" },
     });
     assert.equal(accRes.status, 200);
+
+    const readyRes2 = await apiCall(`/orders/${secondOrderId}/status`, {
+      method: "PUT",
+      token: adminToken,
+      body: { order_status: "ready_to_ship" },
+    });
+    assert.equal(readyRes2.status, 200);
 
     // Kurir pickup lalu lapor 'failed'
     const jobsRes2 = await apiCall("/shipping/jobs", { token: courierToken });

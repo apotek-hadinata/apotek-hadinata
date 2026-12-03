@@ -233,12 +233,12 @@ exports.updateProfile = async (req, res, next) => {
   }
 };
 
-// 5. Change Password (Khusus Pelanggan - Keamanan Akun)
+// 5. Change Password (Pelanggan & Admin Apotek - Keamanan Akun)
 exports.changePassword = async (req, res, next) => {
   try {
-    if (req.user.role !== "user") {
+    if (!["user", "admin"].includes(req.user.role)) {
       return res.status(403).json({
-        message: "Pengaturan profil dan kata sandi mandiri hanya tersedia untuk akun Pelanggan.",
+        message: "Pengaturan kata sandi mandiri hanya tersedia untuk akun Pelanggan dan Admin Apotek. Akun Kurir dikelola melalui Admin.",
       });
     }
 
@@ -303,11 +303,11 @@ exports.forgotPassword = async (req, res, next) => {
       });
     }
 
-    if (user.role !== "user") {
+    if (!["user", "admin"].includes(user.role)) {
       return res.status(403).json({
         status: "error",
         message:
-          "Fitur Lupa & Reset Kata Sandi hanya berlaku untuk akun Pelanggan. Akun Kurir Internal dikelola melalui Admin Apotek.",
+          "Fitur Lupa & Reset Kata Sandi berlaku untuk akun Pelanggan dan Admin Apotek. Akun Kurir Internal dikelola melalui Admin Apotek.",
       });
     }
 

@@ -207,7 +207,7 @@ export const SimulatedMidtransModal = ({
                 Pembayaran Lunas!
               </h4>
               <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)", marginBottom: "16px" }}>
-                Pesanan #{orderId} telah lunas dan sedang diproses oleh Apotek Hadinata.
+                Pembayaran otomatis terverifikasi LUNAS! Pesanan #{orderId} kini tinggal menunggu ACC dari Admin Apotek.
               </p>
               <button type="button" className="btn btn-primary btn-block" onClick={onClose}>
                 Selesai &amp; Tutup

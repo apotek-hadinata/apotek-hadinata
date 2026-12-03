@@ -4,6 +4,7 @@ import { useRouter } from "../context/RouterContext";
 import { DashboardCourier } from "./DashboardCourier";
 import { NotificationsPage } from "./NotificationsPage";
 import { NotificationBell } from "../components/NotificationBell";
+import { PortalFooter } from "../components/PortalFooter";
 import {
   LogOut,
 } from "lucide-react";
@@ -107,6 +108,8 @@ export const CourierPortal = () => {
           )}
         </div>
       </main>
+
+      <PortalFooter variant="portal" />
     </div>
   );
 };

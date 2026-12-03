@@ -13,5 +13,13 @@ exports.validateOnlineCheckout = [
     .optional()
     .isIn(["MIDTRANS", "QRIS", "COD"])
     .withMessage("Metode pembayaran hanya mendukung MIDTRANS (Non-Tunai) atau COD"),
+  body("preferred_shift")
+    .optional({ nullable: true })
+    .isInt({ min: 1, max: 2 })
+    .withMessage("Pilihan shift pengantaran hanya mendukung Shift 1 atau Shift 2"),
+  body("preferred_delivery_date")
+    .optional({ nullable: true })
+    .isISO8601()
+    .withMessage("Format tanggal pengantaran tidak valid"),
   validateResult,
 ];

@@ -2,8 +2,9 @@ import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
 import { useDialog } from "../context/DialogContext";
 import { printOrderReceipt } from "../utils/printReceipt";
+import { AdminDateFilterBar } from "../components/AdminDateFilterBar";
+import { matchesDateFilter, formatDateFilterLabel } from "../utils/dateFilter";
 import {
-  ArrowLeft,
   CheckCircle2,
   XCircle,
   Clock,
@@ -45,11 +46,17 @@ const extractPaymentMethodLabel = (order) => {
   return "Midtrans Non-Tunai";
 };
 
-export const AdminOrders = ({ onBack }) => {
+const isCodOrder = (order) => extractPaymentMethodLabel(order).startsWith("COD");
+
+export const AdminOrders = () => {
   const { confirm, showToast } = useDialog();
   const [orders, setOrders] = useState([]);
+  const [courierStandby, setCourierStandby] = useState(true);
+  const [courierSummary, setCourierSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState(null);
+  const [datePreset, setDatePreset] = useState("all");
+  const [customDate, setCustomDate] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -60,32 +67,42 @@ export const AdminOrders = ({ onBack }) => {
     setTimeout(() => setNotification({ type: "", message: "" }), 4000);
   };
 
-  const loadOrders = async () => {
+  const loadOrders = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await api.getAllOrders();
       if (res?.data && Array.isArray(res.data)) {
         setOrders(res.data);
+        setCourierStandby(res.courier_standby !== false);
+        setCourierSummary(res.courier_summary || null);
       } else {
         setOrders([]);
       }
     } catch (err) {
-      notify("error", err.message || "Gagal memuat daftar pesanan");
+      if (!silent) notify("error", err.message || "Gagal memuat daftar pesanan");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadOrders();
+    const interval = setInterval(() => loadOrders(true), 15000);
+    return () => clearInterval(interval);
   }, []);
 
   const handleUpdateStatus = async (orderId, newStatus, paymentStatus) => {
     const confirmMeta = {
       processing: {
-        title: `Setujui (ACC) Pesanan #${orderId}?`,
-        message: "Pesanan akan dimasukkan ke Antrean Pengiriman Shift untuk diambil kurir.",
-        confirmText: "Ya, ACC Pesanan",
+        title: `Setujui (ACC) & Siapkan Pesanan #${orderId}?`,
+        message: "Pesanan masuk tahap Sedang Disiapkan Admin. Kurir baru bisa mengambil paket setelah Anda menekan tombol 'Siap Diantar'.",
+        confirmText: "Ya, ACC & Siapkan",
+        variant: "primary",
+      },
+      ready_to_ship: {
+        title: `Tandai Pesanan #${orderId} Siap Diantar?`,
+        message: "Pastikan obat sudah dikemas dengan benar. Notifikasi akan dikirim ke kurir dan paket siap diambil.",
+        confirmText: "Ya, Siap Diantar",
         variant: "primary",
       },
       completed: {
@@ -112,7 +129,8 @@ export const AdminOrders = ({ onBack }) => {
       await api.updateOrderStatus(orderId, newStatus, paymentStatus);
 
       const successLabels = {
-        processing: `Pesanan #${orderId} berhasil di-ACC dan dijadwalkan ke antrean Shift pengantaran!`,
+        processing: `Pesanan #${orderId} di-ACC. Siapkan obat lalu tekan "Siap Diantar" agar kurir dapat mengambil paket.`,
+        ready_to_ship: `Pesanan #${orderId} ditandai Siap Diantar — Kurir kini dapat mengambil paket.`,
         completed: `Pesanan #${orderId} telah ditandai selesai.`,
         cancelled: `Pesanan #${orderId} dibatalkan dan stok FEFO telah dikembalikan.`,
       };
@@ -155,13 +173,18 @@ export const AdminOrders = ({ onBack }) => {
     }
   };
 
-  const renderStatusBadge = (status) => {
+  const renderStatusBadge = (status, ord = null) => {
     switch (status) {
-      case "pending":
       case "pending_payment":
         return (
           <span className="badge badge-admin">
-            <Clock size={12} /> Menunggu Bayar / ACC
+            <Clock size={12} /> Menunggu Bayar (Midtrans)
+          </span>
+        );
+      case "pending":
+        return (
+          <span className="badge badge-admin">
+            <Clock size={12} /> COD (Siap ACC)
           </span>
         );
       case "paid":
@@ -171,12 +194,32 @@ export const AdminOrders = ({ onBack }) => {
           </span>
         );
       case "processing":
-      case "ready_to_ship":
         return (
-          <span className="badge badge-kurir">
-            <Package size={12} /> Siap Antar Shift Kurir
+          <span
+            className="badge"
+            style={{ background: "#fef3c7", color: "#b45309", border: "1px solid #fcd34d" }}
+          >
+            <Package size={12} /> Sedang Disiapkan Admin
           </span>
         );
+      case "ready_to_ship": {
+        const batchStatus = ord?.Shipping?.deliveryBatch?.status || ord?.Shipping?.DeliveryBatch?.status;
+        if (batchStatus === "waiting_courier" || !courierStandby) {
+          return (
+            <span
+              className="badge"
+              style={{ background: "#fff7ed", color: "#c2410c", border: "1px solid #fed7aa" }}
+            >
+              <Clock size={12} /> Siap Diantar (Menunggu Kurir)
+            </span>
+          );
+        }
+        return (
+          <span className="badge badge-user">
+            <Package size={12} /> Siap Diantar Kurir
+          </span>
+        );
+      }
       case "shipping":
         return (
           <span className="badge badge-kurir" style={{ background: "#dbeafe", color: "#1d4ed8", borderColor: "#93c5fd" }}>
@@ -207,8 +250,13 @@ export const AdminOrders = ({ onBack }) => {
     }
   };
 
-  // Filtered Orders
-  const filteredOrders = orders.filter((ord) => {
+  // Daily-filtered orders (KPIs and status tab counts sync to selected day/period)
+  const periodLabel = formatDateFilterLabel(datePreset, customDate);
+  const ordersByDate = orders.filter((ord) =>
+    matchesDateFilter(ord.createdAt, datePreset, customDate)
+  );
+
+  const filteredOrders = ordersByDate.filter((ord) => {
     if (statusFilter !== "all") {
       if (statusFilter === "pending" && !["pending", "pending_payment", "paid"].includes(ord.order_status)) {
         return false;
@@ -238,21 +286,24 @@ export const AdminOrders = ({ onBack }) => {
     return true;
   });
 
-  // KPI Metrics
-  const waitingAccCount = orders.filter((o) => ["pending", "pending_payment", "paid"].includes(o.order_status)).length;
-  const activeDeliveryCount = orders.filter((o) =>
-    ["processing", "ready_to_ship", "shipping"].includes(o.order_status)
-  ).length;
-  const completedOrders = orders.filter((o) => o.order_status === "completed");
-  const totalRevenue = completedOrders.reduce((sum, o) => sum + (o.total_payment || 0), 0);
+  // KPI Metrics (synced to selected daily filter)
+  const waitingAccCount = ordersByDate.filter((o) => ["pending", "pending_payment", "paid"].includes(o.order_status)).length;
+  const prepOrReadyCount = ordersByDate.filter((o) => ["processing", "ready_to_ship"].includes(o.order_status)).length;
+  const shippingCount = ordersByDate.filter((o) => o.order_status === "shipping").length;
+  const activeDeliveryCount = prepOrReadyCount + shippingCount;
+  const completedOrders = ordersByDate.filter((o) => o.order_status === "completed");
+  const cancelledCount = ordersByDate.filter((o) => ["cancelled", "rejected", "expired"].includes(o.order_status)).length;
+  const totalRevenue = ordersByDate
+    .filter((o) => o.payment_status === "paid" && !["cancelled", "rejected", "expired"].includes(o.order_status))
+    .reduce((sum, o) => sum + Number(o.total_payment || 0), 0);
 
   const handleExportOrdersCsv = () => {
-    if (orders.length === 0) {
-      showToast("Belum ada data transaksi untuk diekspor.", "warning");
+    if (filteredOrders.length === 0) {
+      showToast("Tidak ada data transaksi pada filter ini untuk diekspor.", "warning");
       return;
     }
     const headers = ["No Nota", "Waktu", "Kanal", "Pelanggan", "Metode Pembayaran", "Status Bayar", "Status Pesanan", "Total (Rp)"];
-    const rows = orders.map((o) => [
+    const rows = filteredOrders.map((o) => [
       `#${o.id}`,
       o.createdAt ? new Date(o.createdAt).toLocaleString("id-ID") : "-",
       "Online",
@@ -271,35 +322,37 @@ export const AdminOrders = ({ onBack }) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `laporan-transaksi-apotek-${new Date().toISOString().slice(0, 10)}.csv`;
+    const dateSuffix = datePreset === "date" && customDate ? customDate : datePreset;
+    link.download = `laporan-transaksi-${dateSuffix}-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
 
   return (
     <div className="animate-fade-in">
-      {/* Header */}
-      <div className="dashboard-header">
-        <div>
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={onBack}
-            style={{ marginBottom: "8px" }}
-          >
-            <ArrowLeft size={14} /> Kembali ke Dashboard
-          </button>
-          <h1>Manajemen & Validasi Pesanan Online</h1>
-          <p style={{ color: "var(--color-text-muted)" }}>
-            Setujui (ACC) pesanan lunas Midtrans atau COD untuk dijadwalkan ke shift pengantaran kurir internal.
-          </p>
+      {/* Compact Daily Filter & Action Bar */}
+      <div className="admin-page-bar">
+        <div className="admin-page-bar-left">
+          <AdminDateFilterBar
+            preset={datePreset}
+            customDate={customDate}
+            onPresetChange={(p) => {
+              setDatePreset(p);
+              if (p !== "date") setCustomDate("");
+            }}
+            onDateChange={(val) => {
+              setDatePreset("date");
+              setCustomDate(val);
+            }}
+          />
         </div>
 
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          <button className="btn btn-secondary btn-sm" onClick={handleExportOrdersCsv} disabled={orders.length === 0}>
-            <Download size={14} /> Export CSV Transaksi
+        <div className="admin-page-bar-right">
+          <button className="btn btn-secondary btn-sm" onClick={handleExportOrdersCsv} disabled={filteredOrders.length === 0}>
+            <Download size={14} strokeWidth={1.6} /> Export CSV ({filteredOrders.length})
           </button>
-          <button className="btn btn-secondary btn-sm" onClick={loadOrders} disabled={loading}>
-            <RefreshCw size={15} /> Segarkan Data
+          <button className="btn btn-secondary btn-sm" onClick={() => loadOrders()} disabled={loading}>
+            <RefreshCw size={14} strokeWidth={1.6} /> Segarkan
           </button>
         </div>
       </div>
@@ -307,90 +360,135 @@ export const AdminOrders = ({ onBack }) => {
       {notification.message && (
         <div
           className={`alert alert-${notification.type === "error" ? "error" : "success"} animate-fade-in`}
+          style={{ marginBottom: "16px" }}
         >
           {notification.type === "error" ? <AlertTriangle size={18} /> : <CheckCircle2 size={18} />}
           <span>{notification.message}</span>
         </div>
       )}
 
-      {/* Typographic KPI Summary Cards */}
-      <div className="stats-grid" style={{ marginBottom: "24px" }}>
-        <div className="stat-card">
-          <div className="stat-card-top">
-            <span>Menunggu Validasi (ACC)</span>
-            <Clock size={15} />
+      {/* 4 Focused KPI Cards (Synced to Daily Filter) */}
+      <div className="admin-kpi-grid">
+        <div className="admin-kpi-card">
+          <div className="admin-kpi-label">
+            <span>Menunggu ACC</span>
+            <Clock size={15} strokeWidth={1.6} />
           </div>
-          <div className="stat-val" style={{ color: waitingAccCount > 0 ? "var(--color-warning)" : "var(--color-text-main)" }}>
+          <div className={`admin-kpi-value ${waitingAccCount > 0 ? "is-warning" : ""}`}>
             {waitingAccCount}
           </div>
-          <div className="stat-lbl">Pesanan online baru / lunas</div>
+          <div className="admin-kpi-meta">Pesanan baru / lunas • {periodLabel}</div>
         </div>
 
-        <div className="stat-card">
-          <div className="stat-card-top">
-            <span>Diproses & Diantar Kurir</span>
-            <Truck size={15} />
+        <div className="admin-kpi-card">
+          <div className="admin-kpi-label">
+            <span>Disiapkan &amp; Diantar</span>
+            <Truck size={15} strokeWidth={1.6} />
           </div>
-          <div className="stat-val">{activeDeliveryCount}</div>
-          <div className="stat-lbl">Dalam antrean Shift 1/2 Sampit</div>
+          <div className="admin-kpi-value">{activeDeliveryCount}</div>
+          <div className="admin-kpi-meta">{prepOrReadyCount} di apotek • {shippingCount} di jalan</div>
         </div>
 
-        <div className="stat-card">
-          <div className="stat-card-top">
-            <span>Transaksi Selesai</span>
-            <CheckCircle2 size={15} />
+        <div className="admin-kpi-card">
+          <div className="admin-kpi-label">
+            <span>Pesanan Selesai</span>
+            <CheckCircle2 size={15} strokeWidth={1.6} />
           </div>
-          <div className="stat-val">{completedOrders.length}</div>
-          <div className="stat-lbl">Pesanan online tuntas diantar</div>
+          <div className="admin-kpi-value">{completedOrders.length}</div>
+          <div className="admin-kpi-meta">Dari {ordersByDate.length} pesanan • {periodLabel}</div>
         </div>
 
-        <div className="stat-card">
-          <div className="stat-card-top">
-            <span>Omzet Pesanan Selesai</span>
-            <Receipt size={15} />
+        <div className="admin-kpi-card">
+          <div className="admin-kpi-label">
+            <span>Omzet Lunas</span>
+            <Receipt size={15} strokeWidth={1.6} />
           </div>
-          <div className="stat-val" style={{ fontSize: "1.35rem" }}>
+          <div className="admin-kpi-value is-accent">
             Rp {totalRevenue.toLocaleString("id-ID")}
           </div>
-          <div className="stat-lbl">Akumulasi pembayaran lunas</div>
+          <div className="admin-kpi-meta">Pembayaran lunas • {periodLabel}</div>
         </div>
       </div>
 
-      {/* Filter & Search Toolbar */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "12px",
-          marginBottom: "16px",
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+      {/* Banner Status Kesiapan Kurir (Real-Time ACC Guard) */}
+      {courierSummary && (
+        <div
+          className={`alert ${
+            courierSummary.has_available
+              ? "alert-success"
+              : courierSummary.on_delivery > 0
+              ? "alert-warning"
+              : "alert-danger"
+          }`}
+          style={{
+            marginBottom: "16px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <Truck size={18} />
+            <div style={{ fontSize: "0.86rem", lineHeight: 1.45 }}>
+              {courierSummary.has_available ? (
+                <span>
+                  <strong>{courierSummary.available} Kurir Standby di Apotek</strong>
+                  {courierSummary.on_delivery > 0 ? ` (${courierSummary.on_delivery} sedang di jalan)` : ""} — Admin dapat melakukan <strong>ACC &amp; Siapkan</strong> lalu klik <strong>Siap Diantar</strong> saat obat selesai dikemas.
+                </span>
+              ) : courierSummary.on_delivery > 0 ? (
+                <span>
+                  <strong>Kurir Sedang Dalam Perjalanan ({courierSummary.on_delivery} kurir di jalan).</strong>{" "}
+                  Tombol <strong>ACC</strong> ditahan sementara hingga kurir kembali ke apotek dan mengaktifkan <strong>Standby di Apotek</strong>.
+                </span>
+              ) : (
+                <span>
+                  <strong>Belum Ada Kurir di Apotek ({courierSummary.offline} kurir Offline / Istirahat).</strong>{" "}
+                  Tombol <strong>ACC</strong> ditahan sementara hingga ada kurir yang mengaktifkan <strong>Standby di Apotek</strong>.
+                </span>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            onClick={() => loadOrders()}
+            style={{ whiteSpace: "nowrap" }}
+          >
+            <RefreshCw size={13} /> Cek Status Kurir
+          </button>
+        </div>
+      )}
+
+      {/* Status Filter & Search Toolbar */}
+      <div className="admin-toolbar">
+        <div className="admin-filter-pills">
           {[
-            { key: "all", label: "Semua" },
-            { key: "pending", label: `Menunggu ACC (${waitingAccCount})` },
-            { key: "processing", label: "Antrean Shift" },
-            { key: "shipping", label: "Sedang Diantar" },
-            { key: "completed", label: "Selesai" },
-            { key: "cancelled", label: "Batal / Kedaluwarsa" },
+            { key: "all", label: "Semua", count: ordersByDate.length },
+            { key: "pending", label: "Menunggu ACC", count: waitingAccCount },
+            { key: "processing", label: "Disiapkan / Siap Kirim", count: prepOrReadyCount },
+            { key: "shipping", label: "Sedang Diantar", count: shippingCount },
+            { key: "completed", label: "Selesai", count: completedOrders.length },
+            { key: "cancelled", label: "Batal / Kedaluwarsa", count: cancelledCount },
           ].map((tab) => (
             <button
               key={tab.key}
-              className={`btn btn-sm ${statusFilter === tab.key ? "btn-primary" : "btn-secondary"}`}
+              type="button"
+              className={`admin-filter-pill ${statusFilter === tab.key ? "is-active" : ""}`}
               onClick={() => setStatusFilter(tab.key)}
             >
-              {tab.label}
+              <span>{tab.label}</span>
+              <span className="admin-filter-pill-count">{tab.count}</span>
             </button>
           ))}
         </div>
 
-        <div style={{ minWidth: "250px", flex: "0 1 320px" }}>
+        <div style={{ minWidth: "240px", flex: "0 1 300px" }}>
           <input
             type="text"
             className="form-input"
-            placeholder="Cari No. Nota, nama pembeli, alamat..."
+            placeholder="Cari no. nota, nama, atau alamat"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -430,6 +528,7 @@ export const AdminOrders = ({ onBack }) => {
                 const buyerName = ord.recipient_name || ord.customer?.name || ord.User?.name || "Pelanggan";
                 const buyerPhone = ord.recipient_phone || ord.customer?.phone || ord.User?.phone || "-";
                 const payMethod = extractPaymentMethodLabel(ord);
+                const waitingMidtransPay = !isCodOrder(ord) && ord.payment_status !== "paid";
                 const courierName = ord.Shipping?.admin?.name || null;
                 const batchInfo = ord.Shipping?.deliveryBatch || ord.Shipping?.DeliveryBatch || null;
                 const isBusy = actionId === ord.id;
@@ -476,24 +575,34 @@ export const AdminOrders = ({ onBack }) => {
                     </td>
 
                     <td>
-                      <div style={{ fontWeight: 600, fontSize: "0.82rem" }}>{payMethod}</div>
-                      <span
-                        style={{
-                          fontSize: "0.7rem",
-                          fontWeight: 700,
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "5px",
-                          color: ord.payment_status === "paid" ? "var(--color-success)" : "var(--color-warning)",
-                        }}
-                      >
-                        <span className={`status-dot ${ord.payment_status === "paid" ? "status-dot-active" : "status-dot-warning"}`} />
-                        {ord.payment_status === "paid" ? "LUNAS" : "BELUM LUNAS"}
-                      </span>
+                      <div style={{ fontWeight: 500, fontSize: "0.82rem" }}>{payMethod}</div>
+                      {ord.order_status === "expired" ? (
+                        <span style={{ fontSize: "0.72rem", fontWeight: 500, color: "#b91c1c" }}>
+                          Batas bayar habis
+                        </span>
+                      ) : ["cancelled", "rejected"].includes(ord.order_status) ? (
+                        <span style={{ fontSize: "0.72rem", fontWeight: 500, color: "#6b7280" }}>
+                          Dibatalkan
+                        </span>
+                      ) : (
+                        <span
+                          style={{
+                            fontSize: "0.72rem",
+                            fontWeight: 600,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            color: ord.payment_status === "paid" ? "#0f766e" : "#b45309",
+                          }}
+                        >
+                          <span className={`status-dot ${ord.payment_status === "paid" ? "status-dot-active" : "status-dot-warning"}`} />
+                          {ord.payment_status === "paid" ? "Lunas" : "Belum lunas"}
+                        </span>
+                      )}
                     </td>
 
                     <td>
-                      <div>{renderStatusBadge(ord.order_status)}</div>
+                      <div>{renderStatusBadge(ord.order_status, ord)}</div>
                       {batchInfo && (
                         <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)", marginTop: "3px" }}>
                           Shift {batchInfo.batch_number} • Kloter #{batchInfo.wave_number}
@@ -519,11 +628,31 @@ export const AdminOrders = ({ onBack }) => {
                           <>
                             <button
                               className="btn btn-sm btn-primary"
-                              disabled={isBusy}
+                              disabled={isBusy || waitingMidtransPay || !courierStandby}
                               onClick={() => handleUpdateStatus(ord.id, "processing")}
-                              title="Setujui pesanan & masukkan ke antrean Shift pengantaran"
+                              title={
+                                waitingMidtransPay
+                                  ? "Pembayaran Midtrans akan terverifikasi otomatis menjadi LUNAS setelah pelanggan membayar"
+                                  : !courierStandby
+                                  ? courierSummary?.on_delivery > 0
+                                    ? "Menunggu kurir kembali dari pengantaran & mengaktifkan 'Standby di Apotek'"
+                                    : "Belum ada kurir berstatus 'Standby di Apotek'"
+                                  : "Setujui pesanan & mulai siapkan obat"
+                              }
                             >
-                              <CheckCircle2 size={14} /> ACC
+                              {waitingMidtransPay ? (
+                                <>
+                                  <Clock size={14} /> Menunggu Bayar
+                                </>
+                              ) : !courierStandby ? (
+                                <>
+                                  <Clock size={14} /> Tunggu Kurir
+                                </>
+                              ) : (
+                                <>
+                                  <CheckCircle2 size={14} /> ACC &amp; Siapkan
+                                </>
+                              )}
                             </button>
                             <button
                               className="btn btn-sm btn-secondary"
@@ -535,6 +664,17 @@ export const AdminOrders = ({ onBack }) => {
                               <XCircle size={14} />
                             </button>
                           </>
+                        )}
+
+                        {ord.order_status === "processing" && (
+                          <button
+                            className="btn btn-sm btn-primary"
+                            disabled={isBusy}
+                            onClick={() => handleUpdateStatus(ord.id, "ready_to_ship")}
+                            title="Tandai obat selesai dikemas dan siap diambil kurir"
+                          >
+                            <Package size={14} /> Siap Diantar
+                          </button>
                         )}
 
                         {["processing", "ready_to_ship", "shipping"].includes(ord.order_status) && (
@@ -599,7 +739,7 @@ export const AdminOrders = ({ onBack }) => {
 
             <div className="modal-body">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "8px" }}>
-                <div>{renderStatusBadge(selectedOrder.order_status)}</div>
+                <div>{renderStatusBadge(selectedOrder.order_status, selectedOrder)}</div>
                 <div style={{ fontSize: "0.85rem", fontWeight: 700 }}>
                   Metode: <span style={{ color: "var(--color-primary)" }}>{extractPaymentMethodLabel(selectedOrder)}</span>{" "}
                   ({selectedOrder.payment_status === "paid" ? "LUNAS" : "BELUM LUNAS"})
@@ -745,7 +885,8 @@ export const AdminOrders = ({ onBack }) => {
               </div>
 
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                {selectedOrder.payment_status !== "paid" &&
+                {isCodOrder(selectedOrder) &&
+                  selectedOrder.payment_status !== "paid" &&
                   !["cancelled", "rejected"].includes(selectedOrder.order_status) && (
                     <button
                       className="btn btn-outline-primary btn-sm"
@@ -754,32 +895,66 @@ export const AdminOrders = ({ onBack }) => {
                         handleUpdateStatus(selectedOrder.id, selectedOrder.order_status, "paid")
                       }
                     >
-                      <CreditCard size={14} /> Tandai Sudah Lunas
+                      <CreditCard size={14} /> Tandai COD Lunas
                     </button>
                   )}
 
-                {["pending", "pending_payment", "paid"].includes(selectedOrder.order_status) && (
-                  <>
-                    <button
-                      className="btn btn-danger btn-sm"
-                      disabled={actionId === selectedOrder.id}
-                      onClick={() => handleUpdateStatus(selectedOrder.id, "cancelled")}
-                    >
-                      <XCircle size={14} /> Batalkan Pesanan
-                    </button>
-                    <button
-                      className="btn btn-primary btn-sm"
-                      disabled={actionId === selectedOrder.id}
-                      onClick={() => handleUpdateStatus(selectedOrder.id, "processing")}
-                    >
-                      <CheckCircle2 size={14} /> ACC & Teruskan ke Kurir
-                    </button>
-                  </>
+                {["pending", "pending_payment", "paid"].includes(selectedOrder.order_status) && (() => {
+                  const modalWaitingMidtrans = !isCodOrder(selectedOrder) && selectedOrder.payment_status !== "paid";
+                  return (
+                    <>
+                      <button
+                        className="btn btn-danger btn-sm"
+                        disabled={actionId === selectedOrder.id}
+                        onClick={() => handleUpdateStatus(selectedOrder.id, "cancelled")}
+                      >
+                        <XCircle size={14} /> Batalkan Pesanan
+                      </button>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        disabled={actionId === selectedOrder.id || modalWaitingMidtrans || !courierStandby}
+                        onClick={() => handleUpdateStatus(selectedOrder.id, "processing")}
+                        title={
+                          modalWaitingMidtrans
+                            ? "Menunggu pembayaran Midtrans terverifikasi otomatis menjadi LUNAS"
+                            : !courierStandby
+                            ? courierSummary?.on_delivery > 0
+                              ? "Menunggu kurir kembali dari pengantaran & mengaktifkan 'Standby di Apotek'"
+                              : "Belum ada kurir berstatus 'Standby di Apotek'"
+                            : "Setujui pesanan & mulai siapkan obat"
+                        }
+                      >
+                        {modalWaitingMidtrans ? (
+                          <>
+                            <Clock size={14} /> Menunggu Bayar Midtrans
+                          </>
+                        ) : !courierStandby ? (
+                          <>
+                            <Clock size={14} /> Tunggu Kurir di Apotek
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 size={14} /> ACC &amp; Siapkan Obat
+                          </>
+                        )}
+                      </button>
+                    </>
+                  );
+                })()}
+
+                {selectedOrder.order_status === "processing" && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={actionId === selectedOrder.id}
+                    onClick={() => handleUpdateStatus(selectedOrder.id, "ready_to_ship")}
+                  >
+                    <Package size={14} /> Siap Diantar Kurir
+                  </button>
                 )}
 
                 {["processing", "ready_to_ship", "shipping"].includes(selectedOrder.order_status) && (
                   <button
-                    className="btn btn-primary btn-sm"
+                    className="btn btn-outline-primary btn-sm"
                     disabled={actionId === selectedOrder.id}
                     onClick={() => handleUpdateStatus(selectedOrder.id, "completed", "paid")}
                   >

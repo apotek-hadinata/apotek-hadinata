@@ -232,4 +232,54 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     assert.equal(res3.body.status, "error");
     assert.ok(Number(res3.headers["Retry-After"]) >= 1);
   });
+
+  it("Kalkulasi ongkir Opsi 1 (Tarif Dasar + Per KM, Gratis Ongkir & Radius Maksimal) akurat", () => {
+    const { computeRoadShippingFee } = require("../utils/shippingCalculator");
+    const cfg = {
+      baseFee: 8000,
+      baseDistanceKm: 3,
+      perKmFee: 2500,
+      freeShippingMinOrder: 150000,
+      maxDistanceKm: 25,
+    };
+
+    const near = computeRoadShippingFee({ distanceKm: 2.4, subtotal: 50000, config: cfg });
+    assert.equal(near.shipping_cost, 8000);
+    assert.equal(near.extra_km, 0);
+    assert.equal(near.is_within_range, true);
+
+    const mid = computeRoadShippingFee({ distanceKm: 4.8, subtotal: 50000, config: cfg });
+    assert.equal(mid.extra_km, 2);
+    assert.equal(mid.shipping_cost, 13000);
+
+    const freeShip = computeRoadShippingFee({ distanceKm: 10.2, subtotal: 150000, config: cfg });
+    assert.equal(freeShip.is_free_shipping, true);
+    assert.equal(freeShip.shipping_cost, 0);
+
+    const tooFar = computeRoadShippingFee({ distanceKm: 26.5, subtotal: 50000, config: cfg });
+    assert.equal(tooFar.is_within_range, false);
+  });
+
+  it("Auto-akhiri sesi chat hanya menghapus jika balasan terakhir dari Admin dan idle >= 1 jam", () => {
+    const { shouldAutoCloseChatSession, CHAT_SESSION_IDLE_MS } = require("../controllers/chatController");
+    const now = Date.now();
+    const min = 60 * 1000;
+
+    assert.equal(CHAT_SESSION_IDLE_MS, 60 * min);
+    // Pesan pelanggan yang belum dibalas Admin (> 2 jam) TIDAK boleh auto-dihapus
+    assert.equal(
+      shouldAutoCloseChatSession({ createdAt: new Date(now - 120 * min), User: { role: "user" } }, now),
+      false
+    );
+    // Balasan Admin baru 45 menit -> belum berakhir
+    assert.equal(
+      shouldAutoCloseChatSession({ createdAt: new Date(now - 45 * min), User: { role: "admin" } }, now),
+      false
+    );
+    // Balasan Admin >= 60 menit tanpa respon pelanggan -> auto-berakhir
+    assert.equal(
+      shouldAutoCloseChatSession({ createdAt: new Date(now - 61 * min), User: { role: "admin" } }, now),
+      true
+    );
+  });
 });

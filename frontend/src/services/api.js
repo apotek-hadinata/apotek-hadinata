@@ -114,6 +114,10 @@ export const api = {
     }),
 
   // Shipping & Delivery Batches
+  estimateShipping: (body) => request("/shipping/estimate", { method: "POST", body: JSON.stringify(body) }),
+  geocodeAddress: (q) => request(`/shipping/geocode?q=${encodeURIComponent(q)}`),
+  reverseGeocode: (lat, lng) =>
+    request(`/shipping/reverse-geocode?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`),
   uploadDeliveryProof: (file) => {
     const formData = new FormData();
     formData.append("image", file);

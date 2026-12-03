@@ -2,6 +2,7 @@
 
 const { SystemSetting, User } = require("../models");
 const { recordActivityLog } = require("../utils/activityLogger");
+const { getShiftAvailability } = require("../utils/deliveryWaveService");
 
 const DEFAULT_SETTINGS = [
   {
@@ -40,6 +41,16 @@ const DEFAULT_SETTINGS = [
     description: "Jam tutup Shift 2 Siang pengantaran kurir internal (16:30 WIB)",
   },
   {
+    setting_key: "shift_1_enabled",
+    setting_value: "true",
+    description: "Status buka/tutup pendaftaran pengantaran Shift 1 oleh Admin",
+  },
+  {
+    setting_key: "shift_2_enabled",
+    setting_value: "true",
+    description: "Status buka/tutup pendaftaran pengantaran Shift 2 oleh Admin",
+  },
+  {
     setting_key: "order_cutoff_time",
     setting_value: "16:00",
     description: "Batas akhir penerimaan pesanan online harian (07:00–16:00 WIB)",
@@ -61,8 +72,23 @@ const DEFAULT_SETTINGS = [
   },
   {
     setting_key: "shipping_cost_default",
-    setting_value: "10000",
-    description: "Tarif standar ongkos kirim kurir internal apotek (Rupiah)",
+    setting_value: "8000",
+    description: "Tarif standar / dasar ongkos kirim kurir internal apotek (Rupiah)",
+  },
+  {
+    setting_key: "shipping_base_fee",
+    setting_value: "8000",
+    description: "Tarif dasar ongkos kirim untuk jarak awal (Rupiah)",
+  },
+  {
+    setting_key: "shipping_base_distance_km",
+    setting_value: "3",
+    description: "Jarak awal yang termasuk dalam tarif dasar ongkos kirim (KM)",
+  },
+  {
+    setting_key: "shipping_per_km_fee",
+    setting_value: "2500",
+    description: "Tarif tambahan ongkos kirim per KM setelah melewati jarak dasar (Rupiah/KM)",
   },
   {
     setting_key: "free_shipping_min_order",
@@ -126,9 +152,12 @@ exports.getPublicSettings = async (req, res, next) => {
       settingsMap[s.setting_key] = s.setting_value;
     }
 
+    const shiftAvailability = await getShiftAvailability().catch(() => null);
+
     return res.status(200).json({
       status: "success",
       data: settingsMap,
+      shift_availability: shiftAvailability,
     });
   } catch (error) {
     next(error);

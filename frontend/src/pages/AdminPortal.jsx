@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
+import { api } from "../services/api";
 import { DashboardAdmin } from "./DashboardAdmin";
 import { AdminMedicines } from "./AdminMedicines";
 import { AdminOrders } from "./AdminOrders";
@@ -8,6 +9,7 @@ import { AdminChatConsole } from "./ChatView";
 import { AdminSettings } from "./AdminSettings";
 import { NotificationsPage } from "./NotificationsPage";
 import { NotificationBell } from "../components/NotificationBell";
+import { PortalFooter } from "../components/PortalFooter";
 import {
   LayoutDashboard,
   Layers,
@@ -26,47 +28,47 @@ import {
 
 const ADMIN_NAV_GROUPS = [
   {
-    section: "OPERASIONAL",
+    section: "Operasional",
     items: [
       {
         id: "dashboard",
-        label: "Ringkasan Dasbor",
-        subtitle: "Pantau performa operasional apotek dan antrean pesanan hari ini",
+        label: "Ringkasan",
+        subtitle: "Omzet harian, pesanan aktif, dan pantauan stok FEFO",
         icon: LayoutDashboard,
       },
       {
-        id: "medicines",
-        label: "Katalog Obat & FEFO",
-        subtitle: "Kelola data obat, batch kedaluwarsa (FEFO), dan ketersediaan stok",
-        icon: Layers,
-      },
-      {
         id: "orders",
-        label: "Pesanan & Pengiriman",
-        subtitle: "Verifikasi resep, ACC pesanan, dan penugasan gelombang kurir",
+        label: "Pesanan & Kirim",
+        subtitle: "ACC pesanan, siapkan obat, dan pantau pengantaran kurir",
         icon: Package,
       },
       {
+        id: "medicines",
+        label: "Obat & FEFO",
+        subtitle: "Kelola katalog obat, batch kedaluwarsa, dan mutasi stok",
+        icon: Layers,
+      },
+      {
         id: "chats",
-        label: "Konsultasi Pelanggan",
-        subtitle: "Balas pertanyaan konsultasi obat dan resep pelanggan secara langsung",
+        label: "Konsultasi",
+        subtitle: "Balas pertanyaan obat dan pesanan dari pelanggan",
         icon: MessageSquare,
       },
     ],
   },
   {
-    section: "SISTEM",
+    section: "Sistem",
     items: [
       {
         id: "notifications",
         label: "Notifikasi",
-        subtitle: "Pusat pemberitahuan pesanan masuk, stok FEFO, dan konsultasi",
+        subtitle: "Pemberitahuan pesanan masuk, kurir, dan peringatan FEFO",
         icon: Bell,
       },
       {
         id: "settings",
-        label: "Pengaturan & Kurir",
-        subtitle: "Atur akun staf kurir, titik apotek, dan konfigurasi operasional",
+        label: "Pengaturan",
+        subtitle: "Konfigurasi gerai, ongkir, akun kurir, dan riwayat aktivitas",
         icon: SlidersHorizontal,
       },
     ],
@@ -79,8 +81,38 @@ export const AdminPortal = () => {
 
   // Active admin tab: 'dashboard' | 'medicines' | 'orders' | 'chats' | 'notifications' | 'settings'
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [settingsSubTab, setSettingsSubTab] = useState("settings");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [navCounts, setNavCounts] = useState({ orders: 0, chats: 0 });
+
+  useEffect(() => {
+    if (!isAuthenticated || role !== "admin") return undefined;
+    const loadCounts = async () => {
+      try {
+        const [ordRes, chatRes] = await Promise.allSettled([
+          api.getAllOrders(),
+          api.getAdminChatRooms(),
+        ]);
+        const ordersPendingAction =
+          ordRes.status === "fulfilled" && Array.isArray(ordRes.value?.data)
+            ? ordRes.value.data.filter((o) =>
+                ["pending", "paid", "processing"].includes(o.order_status)
+              ).length
+            : 0;
+        const unreadChats =
+          chatRes.status === "fulfilled" && Array.isArray(chatRes.value?.data)
+            ? chatRes.value.data.reduce((sum, r) => sum + (r.unread_count || 0), 0)
+            : 0;
+        setNavCounts({ orders: ordersPendingAction, chats: unreadChats });
+      } catch {
+        // silent background count refresh
+      }
+    };
+    loadCounts();
+    const interval = setInterval(loadCounts, 30000);
+    return () => clearInterval(interval);
+  }, [isAuthenticated, role, activeTab]);
 
   // Normalisasi nama tab untuk kompatibilitas nama legacy ('admin_orders', 'admin_medicines', dll.)
   const normalizeTab = (tab) => {
@@ -96,7 +128,9 @@ export const AdminPortal = () => {
   const currentTab = normalizeTab(activeTab);
 
   const handleSelectTab = (tabId) => {
-    setActiveTab(normalizeTab(tabId));
+    const next = normalizeTab(tabId);
+    if (next === "settings") setSettingsSubTab("settings");
+    setActiveTab(next);
     setSidebarOpen(false);
   };
 
@@ -164,7 +198,7 @@ export const AdminPortal = () => {
             />
             <div className="admin-brand-text">
               <div className="admin-brand-title">
-                APOTEK <span>HADINATA</span>
+                Apotek <span>Hadinata</span>
               </div>
               <div className="admin-brand-sub">Panel Admin</div>
             </div>
@@ -198,6 +232,7 @@ export const AdminPortal = () => {
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const isActive = currentTab === item.id;
+                const badgeCount = navCounts[item.id] || 0;
                 return (
                   <button
                     key={item.id}
@@ -206,8 +241,11 @@ export const AdminPortal = () => {
                     onClick={() => handleSelectTab(item.id)}
                     title={item.label}
                   >
-                    <Icon size={18} />
+                    <Icon size={17} strokeWidth={1.6} />
                     <span className="admin-sidebar-item-label">{item.label}</span>
+                    {badgeCount > 0 && (
+                      <span className="admin-sidebar-count">{badgeCount}</span>
+                    )}
                   </button>
                 );
               })}
@@ -264,13 +302,22 @@ export const AdminPortal = () => {
               isActive={currentTab === "notifications"}
             />
 
-            <div className="portal-user-badge">
+            <button
+              type="button"
+              className="portal-user-badge"
+              onClick={() => {
+                setSettingsSubTab("security");
+                setActiveTab("settings");
+              }}
+              title="Klik untuk ubah kata sandi Admin"
+              style={{ cursor: "pointer", background: "var(--color-bg)", textAlign: "left" }}
+            >
               <ShieldCheck size={16} className="text-primary" />
               <div className="portal-user-info">
                 <span className="portal-user-name">{user?.name || "Admin Apotek"}</span>
-                <span className="portal-user-role">Admin Apotek</span>
+                <span className="portal-user-role">Admin • Ubah Sandi</span>
               </div>
-            </div>
+            </button>
           </div>
         </header>
 
@@ -299,10 +346,15 @@ export const AdminPortal = () => {
               />
             )}
             {currentTab === "settings" && (
-              <AdminSettings onBack={() => handleSelectTab("dashboard")} />
+              <AdminSettings
+                initialTab={settingsSubTab}
+                onBack={() => handleSelectTab("dashboard")}
+              />
             )}
           </div>
         </main>
+
+        <PortalFooter variant="portal" />
       </div>
     </div>
   );

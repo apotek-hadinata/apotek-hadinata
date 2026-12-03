@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
 import { useDialog } from "../context/DialogContext";
+import { AdminDateFilterBar } from "../components/AdminDateFilterBar";
+import { matchesDateFilter } from "../utils/dateFilter";
 import { 
   Layers, 
   Plus, 
@@ -10,7 +12,6 @@ import {
   CheckCircle2, 
   Pill, 
   X, 
-  ArrowLeft,
   ShieldAlert,
   Tag,
   Boxes,
@@ -19,12 +20,14 @@ import {
   History
 } from "lucide-react";
 
-export const AdminMedicines = ({ onBack }) => {
+export const AdminMedicines = () => {
   const { confirm, showToast } = useDialog();
   const [activeTab, setActiveTab] = useState("medicines"); // 'medicines' | 'categories' | 'fefo_audit' | 'expired' | 'stock_logs'
   const [medicines, setMedicines] = useState([]);
   const [categories, setCategories] = useState([]);
   const [stockLogs, setStockLogs] = useState([]);
+  const [logDatePreset, setLogDatePreset] = useState("all");
+  const [logCustomDate, setLogCustomDate] = useState("");
   const [expiredBatches, setExpiredBatches] = useState([]);
   const [expiredFilterDays, setExpiredFilterDays] = useState(90);
   const [loading, setLoading] = useState(true);
@@ -203,13 +206,17 @@ export const AdminMedicines = ({ onBack }) => {
     }
   };
 
+  const filteredStockLogs = stockLogs.filter((l) =>
+    matchesDateFilter(l.createdAt, logDatePreset, logCustomDate)
+  );
+
   const handleExportStockLogsCsv = () => {
-    if (stockLogs.length === 0) {
-      showToast("Belum ada catatan mutasi stok FEFO untuk diunduh.", "warning");
+    if (filteredStockLogs.length === 0) {
+      showToast("Belum ada catatan mutasi stok FEFO pada periode ini untuk diunduh.", "warning");
       return;
     }
     const headers = ["Waktu", "SKU", "Nama Obat", "Nomor Batch", "Kedaluwarsa", "Tipe Mutasi", "Qty", "Stok Awal", "Stok Akhir", "Keterangan"];
-    const rows = stockLogs.map((l) => [
+    const rows = filteredStockLogs.map((l) => [
       l.createdAt ? new Date(l.createdAt).toLocaleString("id-ID") : "-",
       l.Medicine?.SKU_code || "-",
       l.Medicine?.name || "-",
@@ -404,85 +411,80 @@ export const AdminMedicines = ({ onBack }) => {
 
   return (
     <div className="animate-fade-in">
-      {/* Top Breadcrumb & Title */}
-      <div className="dashboard-header">
-        <div>
-          <button 
-            className="btn btn-secondary btn-sm" 
-            onClick={onBack}
-            style={{ marginBottom: "8px" }}
-          >
-            <ArrowLeft size={14} /> Kembali ke Dashboard
-          </button>
-          <h1>Manajemen Katalog Obat Non-Resep &amp; Kloter Batch FEFO</h1>
-          <p style={{ color: "var(--color-text-muted)" }}>
-            Kelola katalog obat non-resep dan prioritaskan pemotongan stok kloter berdasarkan tanggal kadaluwarsa terdekat.
-          </p>
-        </div>
-
-        <div style={{ display: "flex", gap: "8px" }}>
-          {activeTab === "medicines" && (
-            <button className="btn btn-primary" onClick={handleOpenAddMed}>
-              <Plus size={16} /> Tambah Obat Baru
-            </button>
-          )}
-          {activeTab === "categories" && (
-            <button className="btn btn-primary" onClick={handleOpenAddCategory}>
-              <Plus size={16} /> Tambah Kategori
-            </button>
-          )}
-          {activeTab === "stock_logs" && (
-            <button className="btn btn-secondary" onClick={handleExportStockLogsCsv}>
-              <Download size={16} /> Export CSV Audit FEFO
-            </button>
-          )}
-        </div>
-      </div>
-
       {notification.message && (
-        <div className={`alert alert-${notification.type === "error" ? "error" : "success"} animate-fade-in`}>
+        <div className={`alert alert-${notification.type === "error" ? "error" : "success"} animate-fade-in`} style={{ marginBottom: "16px" }}>
           {notification.type === "error" ? <AlertTriangle size={18} /> : <CheckCircle2 size={18} />}
           <span>{notification.message}</span>
         </div>
       )}
 
-      {/* Sub Tabs */}
-      <div className="auth-tabs" style={{ maxWidth: "960px", marginBottom: "20px", flexWrap: "wrap" }}>
-        <button 
-          className={`auth-tab-btn ${activeTab === "medicines" ? "active" : ""}`}
-          onClick={() => setActiveTab("medicines")}
-        >
-          <Layers size={15} />
-          Katalog Obat ({medicines.length})
-        </button>
-        <button 
-          className={`auth-tab-btn ${activeTab === "categories" ? "active" : ""}`}
-          onClick={() => setActiveTab("categories")}
-        >
-          <Tag size={15} />
-          Kategori ({categories.length})
-        </button>
-        <button 
-          className={`auth-tab-btn ${activeTab === "fefo_audit" ? "active" : ""}`}
-          onClick={() => setActiveTab("fefo_audit")}
-        >
-          <ShieldAlert size={15} />
-          Urutan FEFO ({allBatches.length})
-        </button>
-        <button 
-          className={`auth-tab-btn ${activeTab === "expired" ? "active" : ""}`}
-          onClick={() => setActiveTab("expired")}
-        >
-          <AlertTriangle size={15} />
-          Inventory Kadaluwarsa ({expiredBatches.length})
-        </button>
-        <button 
-          className={`auth-tab-btn ${activeTab === "stock_logs" ? "active" : ""}`}
-          onClick={() => setActiveTab("stock_logs")}
-        >
-          <History size={15} />
-          Log Mutasi FEFO ({stockLogs.length})
-        </button>
+      {/* Unified Sub-Tabs + Contextual Primary Action */}
+      <div className="admin-page-bar" style={{ marginBottom: "16px" }}>
+        <div className="admin-subtabs" style={{ marginBottom: 0, flex: 1 }}>
+          <button
+            type="button"
+            className={`admin-subtab-btn ${activeTab === "medicines" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("medicines")}
+          >
+            <Layers size={15} strokeWidth={1.6} />
+            <span>Katalog Obat</span>
+            <span className="admin-subtab-count">{medicines.length}</span>
+          </button>
+          <button
+            type="button"
+            className={`admin-subtab-btn ${activeTab === "categories" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("categories")}
+          >
+            <Tag size={15} strokeWidth={1.6} />
+            <span>Kategori</span>
+            <span className="admin-subtab-count">{categories.length}</span>
+          </button>
+          <button
+            type="button"
+            className={`admin-subtab-btn ${activeTab === "fefo_audit" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("fefo_audit")}
+          >
+            <ShieldAlert size={15} strokeWidth={1.6} />
+            <span>Urutan FEFO</span>
+            <span className="admin-subtab-count">{allBatches.length}</span>
+          </button>
+          <button
+            type="button"
+            className={`admin-subtab-btn ${activeTab === "expired" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("expired")}
+          >
+            <AlertTriangle size={15} strokeWidth={1.6} />
+            <span>Kedaluwarsa</span>
+            <span className="admin-subtab-count">{expiredBatches.length}</span>
+          </button>
+          <button
+            type="button"
+            className={`admin-subtab-btn ${activeTab === "stock_logs" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("stock_logs")}
+          >
+            <History size={15} strokeWidth={1.6} />
+            <span>Log Mutasi</span>
+            <span className="admin-subtab-count">{filteredStockLogs.length}</span>
+          </button>
+        </div>
+
+        <div className="admin-page-bar-right">
+          {activeTab === "medicines" && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleOpenAddMed}>
+              <Plus size={15} strokeWidth={1.6} /> Tambah Obat
+            </button>
+          )}
+          {activeTab === "categories" && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleOpenAddCategory}>
+              <Plus size={15} strokeWidth={1.6} /> Tambah Kategori
+            </button>
+          )}
+          {activeTab === "stock_logs" && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportStockLogsCsv}>
+              <Download size={14} strokeWidth={1.6} /> Export CSV ({filteredStockLogs.length})
+            </button>
+          )}
+        </div>
       </div>
 
       {/* TAB 1: MEDICINES TABLE */}
@@ -894,15 +896,22 @@ export const AdminMedicines = ({ onBack }) => {
       {/* TAB 4: FEFO STOCK MUTATION AUDIT LOGS */}
       {activeTab === "stock_logs" && (
         <div>
-          <div className="card" style={{ marginBottom: "16px", background: "var(--color-bg)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-            <div>
-              <h3 style={{ fontSize: "1rem", color: "var(--color-text-main)", marginBottom: "4px" }}>
-                Jejak Audit Mutasi & Pemotongan Kloter FEFO (StockLogs)
-              </h3>
-              <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-                Merekam otomatis setiap penambahan kloter baru, pemotongan batch FEFO saat checkout online, reservasi Midtrans 30 menit, serta pengembalian stok pesanan batal/kedaluwarsa.
-              </p>
-            </div>
+          <div className="admin-toolbar">
+            <AdminDateFilterBar
+              preset={logDatePreset}
+              customDate={logCustomDate}
+              onPresetChange={(p) => {
+                setLogDatePreset(p);
+                if (p !== "date") setLogCustomDate("");
+              }}
+              onDateChange={(val) => {
+                setLogDatePreset("date");
+                setLogCustomDate(val);
+              }}
+            />
+            <span style={{ fontSize: "0.8rem", color: "#6b7280", fontVariantNumeric: "tabular-nums" }}>
+              Menampilkan {filteredStockLogs.length} catatan mutasi FEFO
+            </span>
           </div>
 
           <div className="table-container">
@@ -910,7 +919,7 @@ export const AdminMedicines = ({ onBack }) => {
               <thead>
                 <tr>
                   <th>Waktu</th>
-                  <th>Nama Obat & SKU</th>
+                  <th>Nama Obat &amp; SKU</th>
                   <th>Kloter Batch</th>
                   <th>Tipe Aktivitas</th>
                   <th>Perubahan Stok</th>
@@ -918,20 +927,20 @@ export const AdminMedicines = ({ onBack }) => {
                 </tr>
               </thead>
               <tbody>
-                {stockLogs.length === 0 ? (
+                {filteredStockLogs.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ textAlign: "center", padding: "36px", color: "var(--color-text-muted)" }}>
-                      Belum ada riwayat mutasi stok tercatat.
+                      Tidak ada catatan mutasi stok pada filter tanggal ini.
                     </td>
                   </tr>
                 ) : (
-                  stockLogs.map((log) => {
+                  filteredStockLogs.map((log) => {
                     const typeMap = {
-                      stock_in: { label: "STOK MASUK", cls: "badge-user" },
-                      stock_out: { label: "KELUAR (FEFO)", cls: "badge-danger" },
-                      adjustment: { label: "PENYESUAIAN", cls: "badge-admin" },
-                      release_reservation: { label: "PENGEMBALIAN", cls: "badge-kurir" },
-                      reservation: { label: "RESERVASI", cls: "badge-admin" },
+                      stock_in: { label: "Stok Masuk", cls: "badge-user" },
+                      stock_out: { label: "Keluar FEFO", cls: "badge-danger" },
+                      adjustment: { label: "Penyesuaian", cls: "badge-admin" },
+                      release_reservation: { label: "Pengembalian", cls: "badge-kurir" },
+                      reservation: { label: "Reservasi", cls: "badge-admin" },
                     };
                     const badgeInfo = typeMap[log.activity_type] || { label: log.activity_type, cls: "" };
 

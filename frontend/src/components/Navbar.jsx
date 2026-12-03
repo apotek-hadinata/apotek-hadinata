@@ -3,28 +3,22 @@ import { useAuth } from "../context/AuthContext";
 import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
 import {
-  Search,
   ShoppingBag,
   LogOut,
   User,
   Package,
-  Truck,
-  Layers,
   MessageSquare,
   Bell,
-  LayoutDashboard,
   X,
   CheckCircle2,
   AlertCircle,
   Store,
   KeyRound,
-  SlidersHorizontal,
   MapPin,
   Plus,
   Star,
-  Menu,
   Pencil,
-  ShieldCheck,
+  Trash2,
   Home,
 } from "lucide-react";
 
@@ -32,14 +26,10 @@ export const Navbar = ({
   currentTab,
   onSelectTab,
   cartCount = 0,
-  searchValue = "",
-  onSearchChange,
-  onSearchSubmit,
   isHomeOverlay = false,
 }) => {
   const { user, isAuthenticated, role, logout, updateProfile } = useAuth();
   const { confirm } = useDialog();
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
   // Notifications State (unread count synced via polling + custom event)
   const [notifications, setNotifications] = useState([]);
@@ -275,40 +265,14 @@ export const Navbar = ({
     }
   };
 
-  const handleFormSearch = (e) => {
-    e.preventDefault();
-    if (onSearchSubmit) {
-      onSearchSubmit(searchValue);
-    }
-    setIsDrawerOpen(false);
-  };
-
-  const navigateFromDrawer = (tab) => {
-    onSelectTab(tab);
-    setIsDrawerOpen(false);
-  };
-
   return (
     <>
-      {/* MEDILAZAR MAIN HEADER (OVERLAY ON HERO / WHITE ON SUB-PAGES) */}
+      {/* DESKTOP NAVBAR + COMPACT MOBILE TOP HEADER */}
       <header className={`ml-header-wrap ${isHomeOverlay ? "is-overlay" : ""}`}>
         <div className="ml-container ml-header-inner">
-          {/* Left: Teal Menu Pill */}
-          <div className="ml-header-left">
-            <button
-              type="button"
-              className="ml-menu-pill"
-              onClick={() => setIsDrawerOpen(true)}
-              aria-label="Buka Menu Navigasi"
-            >
-              <Menu size={17} />
-              <span>Menu</span>
-            </button>
-          </div>
-
-          {/* Center: Apotek Hadinata Wordmark */}
+          {/* Left: Apotek Hadinata Wordmark */}
           <div
-            className="ml-brand-center"
+            className="ml-header-left ml-brand-left"
             onClick={() =>
               onSelectTab(
                 role === "admin"
@@ -325,33 +289,46 @@ export const Navbar = ({
             </div>
           </div>
 
-          {/* Right: Auth / Profile / Notifications / Cart */}
+          {/* Center: Desktop Navigation Links (hidden on mobile -> moved to bottom nav) */}
+          <nav className="ml-desktop-nav" aria-label="Navigasi Utama">
+            <button
+              type="button"
+              className={`ml-desktop-nav-link ${currentTab === "home" ? "active" : ""}`}
+              onClick={() => onSelectTab("home")}
+            >
+              <Home size={16} />
+              <span>Beranda</span>
+            </button>
+            <button
+              type="button"
+              className={`ml-desktop-nav-link ${currentTab === "catalog" ? "active" : ""}`}
+              onClick={() => onSelectTab("catalog")}
+            >
+              <Store size={16} />
+              <span>Katalog</span>
+            </button>
+            <button
+              type="button"
+              className={`ml-desktop-nav-link ${currentTab === "orders" ? "active" : ""}`}
+              onClick={() => onSelectTab(isAuthenticated ? "orders" : "login")}
+            >
+              <Package size={16} />
+              <span>Pesanan</span>
+            </button>
+            <button
+              type="button"
+              className={`ml-desktop-nav-link ${currentTab === "chat" ? "active" : ""}`}
+              onClick={() => onSelectTab(isAuthenticated ? "chat" : "login")}
+            >
+              <MessageSquare size={16} />
+              <span>Konsultasi</span>
+            </button>
+          </nav>
+
+          {/* Right: Notifications / Cart / Account / Logout */}
           <div className="ml-header-right">
             {isAuthenticated ? (
               <>
-                {role === "user" && (
-                  <>
-                    <button
-                      type="button"
-                      className="ml-header-action"
-                      onClick={() => onSelectTab("catalog")}
-                      title="Katalog Obat & Vitamin"
-                    >
-                      <Store size={18} />
-                      <span className="nav-btn-label">Katalog</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ml-header-action"
-                      onClick={() => onSelectTab("orders")}
-                      title="Pesanan Saya"
-                    >
-                      <Package size={18} />
-                      <span className="nav-btn-label">Pesanan</span>
-                    </button>
-                  </>
-                )}
-
                 {/* Notification Bell -> Full Page */}
                 <button
                   type="button"
@@ -366,22 +343,11 @@ export const Navbar = ({
                   </span>
                 </button>
 
-                {/* User Account Button */}
-                <button
-                  type="button"
-                  className="ml-header-action"
-                  onClick={handleOpenProfile}
-                  title="Pengaturan Profil & Buku Alamat"
-                >
-                  <User size={18} />
-                  <span>{user?.name?.split(" ")[0] || "Akun"}</span>
-                </button>
-
                 {/* Shopping Cart Icon + Rose Badge */}
                 {role === "user" && (
                   <button
                     type="button"
-                    className="ml-cart-trigger"
+                    className={`ml-cart-trigger ${currentTab === "cart" ? "active" : ""}`}
                     onClick={() => onSelectTab("cart")}
                     aria-label="Troli Belanja"
                     title="Troli Belanja"
@@ -393,9 +359,20 @@ export const Navbar = ({
                   </button>
                 )}
 
+                {/* User Account Button (Desktop; on mobile accessed via Bottom Nav 'Akun') */}
                 <button
                   type="button"
-                  className="ml-header-action"
+                  className="ml-header-action ml-desktop-only"
+                  onClick={handleOpenProfile}
+                  title="Pengaturan Profil & Buku Alamat"
+                >
+                  <User size={18} />
+                  <span>{user?.name?.split(" ")[0] || "Akun"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="ml-header-action ml-desktop-only"
                   onClick={logout}
                   aria-label="Keluar"
                   title="Keluar"
@@ -408,20 +385,10 @@ export const Navbar = ({
                 <button
                   type="button"
                   className="ml-header-action"
-                  onClick={() => onSelectTab("catalog")}
-                  title="Katalog Obat"
-                >
-                  <Store size={18} />
-                  <span className="nav-btn-label">Katalog</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="ml-header-action"
                   onClick={() => onSelectTab("login")}
                 >
-                  <User size={18} />
-                  <span>MASUK / DAFTAR</span>
+                  <User size={16} strokeWidth={1.5} />
+                  <span>Masuk</span>
                 </button>
 
                 <button
@@ -442,215 +409,53 @@ export const Navbar = ({
         </div>
       </header>
 
-      {/* SLIDE-OUT MEDILAZAR MENU DRAWER */}
-      {isDrawerOpen && (
-        <div className="ml-drawer-backdrop" onClick={() => setIsDrawerOpen(false)}>
-          <div className="ml-drawer-panel" onClick={(e) => e.stopPropagation()}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                paddingBottom: "16px",
-                marginBottom: "16px",
-                borderBottom: "1px solid #eaeaea",
-              }}
-            >
-              <div className="ml-brand-mark" style={{ fontSize: "20px" }}>
-                <img
-                  src="/logo-apotek.png"
-                  alt="Logo Apotek Hadinata"
-                  className="ml-brand-logo"
-                  style={{ width: "26px", height: "26px" }}
-                />
-                <span>Apotek Hadinata</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsDrawerOpen(false)}
-                style={{
-                  background: "#f3f5f9",
-                  border: "none",
-                  borderRadius: "50%",
-                  width: "32px",
-                  height: "32px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  cursor: "pointer",
-                }}
-              >
-                <X size={16} />
-              </button>
-            </div>
+      {/* MOBILE BOTTOM NAVIGATION BAR (tampil otomatis di layar HP <= 860px) */}
+      <nav className="ml-mobile-bottom-nav" aria-label="Navigasi Mobile">
+        <button
+          type="button"
+          className={`ml-bottom-nav-item ${currentTab === "home" ? "active" : ""}`}
+          onClick={() => onSelectTab("home")}
+        >
+          <Home size={20} />
+          <span>Beranda</span>
+        </button>
 
-            {/* Search inside Drawer */}
-            <form onSubmit={handleFormSearch} style={{ marginBottom: "18px", display: "flex", gap: "6px" }}>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="Cari obat..."
-                value={searchValue}
-                onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
-              />
-              <button type="submit" className="btn btn-primary btn-sm" style={{ padding: "0 12px" }}>
-                <Search size={15} />
-              </button>
-            </form>
+        <button
+          type="button"
+          className={`ml-bottom-nav-item ${currentTab === "catalog" ? "active" : ""}`}
+          onClick={() => onSelectTab("catalog")}
+        >
+          <Store size={20} />
+          <span>Katalog</span>
+        </button>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "4px", flex: 1 }}>
-              {(!isAuthenticated || role === "user") && (
-                <>
-                  <button
-                    type="button"
-                    className={`ml-drawer-nav-item ${currentTab === "home" ? "active" : ""}`}
-                    onClick={() => navigateFromDrawer("home")}
-                  >
-                    <Home size={17} /> Beranda
-                  </button>
-                  <button
-                    type="button"
-                    className={`ml-drawer-nav-item ${currentTab === "catalog" ? "active" : ""}`}
-                    onClick={() => navigateFromDrawer("catalog")}
-                  >
-                    <Store size={17} /> Katalog Obat &amp; Vitamin
-                  </button>
-                  <button
-                    type="button"
-                    className={`ml-drawer-nav-item ${currentTab === "chat" ? "active" : ""}`}
-                    onClick={() => navigateFromDrawer(isAuthenticated ? "chat" : "login")}
-                  >
-                    <MessageSquare size={17} /> Konsultasi Obat
-                  </button>
-                  <button
-                    type="button"
-                    className={`ml-drawer-nav-item ${currentTab === "orders" ? "active" : ""}`}
-                    onClick={() => navigateFromDrawer(isAuthenticated ? "orders" : "login")}
-                  >
-                    <Package size={17} /> Pesanan Saya
-                  </button>
-                  <button
-                    type="button"
-                    className={`ml-drawer-nav-item ${currentTab === "cart" ? "active" : ""}`}
-                    onClick={() => navigateFromDrawer(isAuthenticated ? "cart" : "login")}
-                  >
-                    <ShoppingBag size={17} /> Troli Belanja {cartCount > 0 ? `(${cartCount})` : ""}
-                  </button>
-                  {isAuthenticated && (
-                    <button
-                      type="button"
-                      className={`ml-drawer-nav-item ${currentTab === "notifications" ? "active" : ""}`}
-                      onClick={() => navigateFromDrawer("notifications")}
-                    >
-                      <Bell size={17} /> Notifikasi {unreadCount > 0 ? `(${unreadCount})` : ""}
-                    </button>
-                  )}
-                </>
-              )}
+        <button
+          type="button"
+          className={`ml-bottom-nav-item ${currentTab === "orders" ? "active" : ""}`}
+          onClick={() => onSelectTab(isAuthenticated ? "orders" : "login")}
+        >
+          <Package size={20} />
+          <span>Pesanan</span>
+        </button>
 
-              {role === "user" && (
-                <button
-                  type="button"
-                  className="ml-drawer-nav-item"
-                  onClick={() => {
-                    setIsDrawerOpen(false);
-                    handleOpenProfile();
-                  }}
-                >
-                  <MapPin size={17} /> Profil &amp; Buku Alamat
-                </button>
-              )}
+        <button
+          type="button"
+          className={`ml-bottom-nav-item ${currentTab === "chat" ? "active" : ""}`}
+          onClick={() => onSelectTab(isAuthenticated ? "chat" : "login")}
+        >
+          <MessageSquare size={20} />
+          <span>Chat</span>
+        </button>
 
-              {role === "admin" && (
-                <>
-                  <button
-                    type="button"
-                    className="ml-drawer-nav-item"
-                    onClick={() => navigateFromDrawer("admin_dashboard")}
-                  >
-                    <LayoutDashboard size={17} /> Panel Admin Apotek
-                  </button>
-                  <button
-                    type="button"
-                    className="ml-drawer-nav-item"
-                    onClick={() => navigateFromDrawer("admin_medicines")}
-                  >
-                    <Layers size={17} /> Inventori FEFO
-                  </button>
-                  <button
-                    type="button"
-                    className="ml-drawer-nav-item"
-                    onClick={() => navigateFromDrawer("admin_settings")}
-                  >
-                    <SlidersHorizontal size={17} /> Pengaturan &amp; Kurir
-                  </button>
-                </>
-              )}
-
-              {role === "kurir" && (
-                <button
-                  type="button"
-                  className="ml-drawer-nav-item"
-                  onClick={() => navigateFromDrawer("courier_jobs")}
-                >
-                  <Truck size={17} /> Portal Kurir Internal
-                </button>
-              )}
-
-              <div style={{ margin: "14px 0", borderTop: "1px solid #eaeaea" }} />
-
-              <div style={{ fontSize: "11px", fontWeight: 700, color: "#9ba3b4", padding: "0 14px 4px", textTransform: "uppercase" }}>
-                Portal Petugas
-              </div>
-              <button
-                type="button"
-                className="ml-drawer-nav-item"
-                onClick={() => navigateFromDrawer("admin_dashboard")}
-              >
-                <ShieldCheck size={17} /> Portal Admin
-              </button>
-              <button
-                type="button"
-                className="ml-drawer-nav-item"
-                onClick={() => navigateFromDrawer("courier_jobs")}
-              >
-                <Truck size={17} /> Portal Kurir
-              </button>
-            </div>
-
-            {isAuthenticated ? (
-              <button
-                type="button"
-                className="btn btn-secondary btn-block"
-                style={{ marginTop: "16px" }}
-                onClick={() => {
-                  setIsDrawerOpen(false);
-                  logout();
-                }}
-              >
-                <LogOut size={15} /> Keluar Akun
-              </button>
-            ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginTop: "16px" }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => navigateFromDrawer("login")}
-                >
-                  Masuk
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => navigateFromDrawer("register")}
-                >
-                  Daftar
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+        <button
+          type="button"
+          className={`ml-bottom-nav-item ${isProfileOpen ? "active" : ""}`}
+          onClick={() => (isAuthenticated ? handleOpenProfile() : onSelectTab("login"))}
+        >
+          <User size={20} />
+          <span>{isAuthenticated ? "Akun" : "Masuk"}</span>
+        </button>
+      </nav>
 
       {/* MODAL: EDIT USER PROFILE & CHANGE PASSWORD */}
       {isProfileOpen && (
@@ -663,13 +468,26 @@ export const Navbar = ({
                   {user?.email} • Peran: {role}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsProfileOpen(false)}
-                style={{ background: "none", border: "none", cursor: "pointer" }}
-              >
-                <X size={18} />
-              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ color: "var(--color-danger)", padding: "5px 10px", fontSize: "0.76rem" }}
+                  onClick={() => {
+                    setIsProfileOpen(false);
+                    logout();
+                  }}
+                >
+                  <LogOut size={13} /> Keluar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsProfileOpen(false)}
+                  style={{ background: "none", border: "none", cursor: "pointer" }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             {/* Modal Tab Switcher */}

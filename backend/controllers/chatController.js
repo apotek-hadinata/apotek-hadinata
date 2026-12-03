@@ -2,6 +2,8 @@
 const { Op } = require("sequelize");
 const { ChatRoom, ChatMessage, User, Notification, sequelize } = require("../models");
 
+const CHAT_SESSION_IDLE_MS = 60 * 60 * 1000; // 1 jam setelah balasan terakhir Admin
+
 const createSafeNotifications = async (records) => {
   try {
     if (Array.isArray(records) && records.length > 0) {
@@ -11,6 +13,69 @@ const createSafeNotifications = async (records) => {
     console.warn("Chat notification warning:", err.message);
   }
 };
+
+// Hanya auto-tutup jika pesan terakhir berasal dari Admin dan sudah idle >= 1 jam
+// agar pesan pelanggan yang belum dibalas Admin tidak pernah terhapus sebelum terbaca.
+const shouldAutoCloseChatSession = (latestMessage, nowMs = Date.now(), idleMs = CHAT_SESSION_IDLE_MS) => {
+  if (!latestMessage || !latestMessage.createdAt) return false;
+  const senderRole = latestMessage.User?.role || latestMessage.sender_role;
+  if (senderRole !== "admin") return false;
+  const lastAt = new Date(latestMessage.createdAt).getTime();
+  if (Number.isNaN(lastAt)) return false;
+  return nowMs - lastAt >= idleMs;
+};
+
+const cleanupExpiredChatSessions = async ({ roomId = null, nowMs = Date.now() } = {}) => {
+  const whereRoom = roomId ? { id: roomId } : {};
+  const rooms = await ChatRoom.findAll({
+    where: whereRoom,
+    include: [
+      {
+        model: ChatMessage,
+        separate: true,
+        limit: 1,
+        order: [["createdAt", "DESC"]],
+        include: [{ model: User, attributes: ["id", "role"] }],
+      },
+    ],
+  });
+
+  let closedRooms = 0;
+  for (const room of rooms) {
+    const latest = room.ChatMessages?.[0] || null;
+    if (!shouldAutoCloseChatSession(latest, nowMs)) continue;
+
+    // Hapus hanya pesan hingga timestamp balasan terakhir agar pesan baru pelanggan yang masuk bersamaan tetap aman
+    const deletedCount = await ChatMessage.destroy({
+      where: {
+        room_id: room.id,
+        createdAt: { [Op.lte]: latest.createdAt },
+      },
+    });
+
+    if (deletedCount > 0) {
+      closedRooms += 1;
+      if (room.user_id) {
+        await createSafeNotifications([
+          {
+            user_id: room.user_id,
+            title: "Sesi Konsultasi Berakhir Otomatis",
+            message:
+              "Sesi konsultasi berakhir otomatis karena tidak ada balasan baru selama 1 jam setelah jawaban Admin.",
+            type: "chat",
+            chat_id: room.id,
+          },
+        ]);
+      }
+    }
+  }
+
+  return closedRooms;
+};
+
+exports.CHAT_SESSION_IDLE_MS = CHAT_SESSION_IDLE_MS;
+exports.shouldAutoCloseChatSession = shouldAutoCloseChatSession;
+exports.cleanupExpiredChatSessions = cleanupExpiredChatSessions;
 
 // 1. Mengirim Pesan (Pembeli ke Admin ATAU Admin ke Pembeli)
 exports.sendMessage = async (req, res, next) => {
@@ -130,6 +195,8 @@ exports.getChatHistory = async (req, res, next) => {
       return res.status(400).json({ message: "Room ID tidak ditemukan" });
     }
 
+    await cleanupExpiredChatSessions({ roomId: targetRoomId });
+
     // Tandai pesan dari lawan bicara sebagai sudah dibaca
     await ChatMessage.update(
       { is_read: true },
@@ -171,6 +238,7 @@ exports.getChatHistory = async (req, res, next) => {
 // 3. Mengambil Semua Daftar Room Chat Aktif (Sisi Dashboard Admin)
 exports.getAdminChatRooms = async (req, res, next) => {
   try {
+    await cleanupExpiredChatSessions();
     const adminId = req.user.id;
     const rooms = await ChatRoom.findAll({
       include: [
@@ -189,6 +257,7 @@ exports.getAdminChatRooms = async (req, res, next) => {
       const msgs = plain.ChatMessages || [];
       const latest = msgs[0] || null;
       const unreadCount = msgs.filter((m) => !m.is_read && m.sender_id !== adminId).length;
+      const needsReply = Boolean(latest && latest.sender_id !== adminId);
       return {
         id: plain.id,
         user_id: plain.user_id,
@@ -196,6 +265,7 @@ exports.getAdminChatRooms = async (req, res, next) => {
         last_message: latest?.message || "Belum ada pesan",
         last_message_at: latest?.createdAt || plain.updatedAt,
         unread_count: unreadCount,
+        needs_reply: needsReply,
         total_messages: msgs.length,
         updatedAt: plain.updatedAt,
       };

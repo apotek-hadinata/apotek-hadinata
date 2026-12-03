@@ -12,6 +12,7 @@ const {
   releaseExpiredMidtransOrders,
   evaluateWavesDispatchState,
 } = require("./utils/deliveryWaveService");
+const { cleanupExpiredChatSessions } = require("./controllers/chatController");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -110,10 +111,12 @@ const startServer = async () => {
     await sequelize.sync({ alter: false });
     console.log("Seluruh struktur model database berhasil disinkronkan.");
 
-    // Worker berkala (tiap 60 detik): cek batas bayar Midtrans 30 menit & pemicu gelombang Shift 1/2
+    // Worker berkala (tiap 60 detik): cek batas bayar Midtrans 30 menit, gelombang Shift 1/2, & auto-akhiri sesi chat idle 1 jam
+    cleanupExpiredChatSessions().catch(() => {});
     setInterval(() => {
       releaseExpiredMidtransOrders().catch(() => {});
       evaluateWavesDispatchState().catch(() => {});
+      cleanupExpiredChatSessions().catch(() => {});
     }, 60 * 1000).unref();
 
     app.listen(PORT, () => {

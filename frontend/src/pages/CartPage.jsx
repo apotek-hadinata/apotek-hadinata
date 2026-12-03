@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
 import { SimulatedMidtransModal } from "../components/SimulatedMidtransModal";
+import { DeliveryMapPicker } from "../components/DeliveryMapPicker";
 import {
   ShoppingBag,
   Trash2,
@@ -21,8 +22,77 @@ import {
   ExternalLink,
   ReceiptText,
   Banknote,
-  Navigation
+  Clock
 } from "lucide-react";
+
+const parseTimeMins = (str, fallbackMins) => {
+  const parts = String(str || "").split(":");
+  if (parts.length !== 2) return fallbackMins;
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : fallbackMins;
+};
+
+const formatLocalDateISO = (d) => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+};
+
+const getShiftOptions = (cfg, availability = null) => {
+  const now = new Date();
+  const todayISO = formatLocalDateISO(now);
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowISO = formatLocalDateISO(tomorrow);
+
+  const s1Start = cfg.shift_1_start || "07:00";
+  const s1End = cfg.shift_1_end || "11:00";
+  const s2Start = cfg.shift_2_start || "13:00";
+  const s2End = cfg.shift_2_end || "16:30";
+  const cutoff = cfg.order_cutoff_time || "16:00";
+
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const s1EndMins = parseTimeMins(s1End, 11 * 60);
+  const cutoffMins = parseTimeMins(cutoff, 16 * 60);
+
+  const shift1TodayOpen = nowMins < s1EndMins;
+  const shift2TodayOpen = nowMins < cutoffMins;
+  const isAfterCutoff = !shift2TodayOpen;
+  const shift1DisabledByTime = !shift1TodayOpen && !isAfterCutoff;
+
+  const s1Avail = availability?.shift_1;
+  const s2Avail = availability?.shift_2;
+
+  const shift1Enabled = cfg.shift_1_enabled !== "false" && (s1Avail ? s1Avail.enabled !== false : true);
+  const shift2Enabled = cfg.shift_2_enabled !== "false" && (s2Avail ? s2Avail.enabled !== false : true);
+
+  const shift1Full = Boolean(s1Avail?.is_full);
+  const shift2Full = Boolean(s2Avail?.is_full);
+
+  const shift1Disabled = shift1DisabledByTime || !shift1Enabled || shift1Full;
+  const shift2Disabled = !shift2Enabled || shift2Full;
+
+  return [
+    {
+      shift: 1,
+      title: "Shift 1",
+      timeRange: `${s1Start.replace(":", ".")} – ${s1End.replace(":", ".")} WIB`,
+      dateISO: s1Avail?.date || (shift1TodayOpen ? todayISO : tomorrowISO),
+      disabled: shift1Disabled,
+      recommended: !shift1Disabled && (shift1TodayOpen || isAfterCutoff || shift2Disabled),
+    },
+    {
+      shift: 2,
+      title: "Shift 2",
+      timeRange: `${s2Start.replace(":", ".")} – ${s2End.replace(":", ".")} WIB`,
+      dateISO: s2Avail?.date || (shift2TodayOpen ? todayISO : tomorrowISO),
+      disabled: shift2Disabled,
+      recommended: !shift2Disabled && (shift1Disabled || (!shift1TodayOpen && shift2TodayOpen)),
+    },
+  ];
+};
 
 const APOTEK_COORDS = { lat: -2.5332, lng: 112.9561 }; // Sampit, Kalimantan Tengah
 
@@ -61,13 +131,29 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
   // Dynamic Pharmacy Operational Settings & Saved Address Book
   const [storeSettings, setStoreSettings] = useState({
-    shipping_cost_default: 10000,
+    shipping_cost_default: 8000,
+    shipping_base_fee: 8000,
+    shipping_base_distance_km: 3,
+    shipping_per_km_fee: 2500,
+    max_delivery_distance_km: 25,
     free_shipping_min_order: 150000,
     apotek_latitude: APOTEK_COORDS.lat,
     apotek_longitude: APOTEK_COORDS.lng,
+    shift_1_start: "07:00",
+    shift_1_end: "11:00",
+    shift_2_start: "13:00",
+    shift_2_end: "16:30",
+    order_cutoff_time: "16:00",
+    shift_1_enabled: "true",
+    shift_2_enabled: "true",
   });
+  const [shippingQuote, setShippingQuote] = useState(null);
+  const [estimatingRoute, setEstimatingRoute] = useState(false);
+  const [shiftAvailability, setShiftAvailability] = useState(null);
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState(null);
+  const [addressMode, setAddressMode] = useState(null); // null | 'saved' | 'custom'
+  const [addressConfirmed, setAddressConfirmed] = useState(false);
 
   // Checkout flow state: 'cart' | 'checkout' | 'success'
   const [step, setStep] = useState("cart");
@@ -84,6 +170,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
     shipping_address: user?.address || "",
     delivery_notes: "",
     payment_method: "MIDTRANS", // 'MIDTRANS' | 'COD'
+    preferred_shift: null, // 1 | 2
   });
 
   useEffect(() => {
@@ -99,13 +186,82 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
   // Live GPS Coordinates State for Internal Courier Routing
   const [gpsState, setGpsState] = useState({
-    latitude: APOTEK_COORDS.lat,
-    longitude: APOTEK_COORDS.lng,
-    distance: 2.5,
+    latitude: null,
+    longitude: null,
+    distance: 0,
     detected: false,
     detecting: false,
     info: "",
+    label: "",
   });
+
+  const requestRoadShippingEstimate = async (lat, lng, labelPrefix = "") => {
+    try {
+      setEstimatingRoute(true);
+      const res = await api.estimateShipping({
+        latitude: lat,
+        longitude: lng,
+        subtotal: 0,
+      });
+      if (res?.data) {
+        const q = res.data;
+        setShippingQuote(q);
+        setAddressConfirmed(true);
+        const routeTag =
+          q.source === "osrm" ? "Rute jalan OpenStreetMap" : "Estimasi rute jalan";
+        const prefix = labelPrefix ? `${labelPrefix} • ` : "";
+        setGpsState((prev) => ({
+          ...prev,
+          latitude: lat,
+          longitude: lng,
+          distance: q.distance_km,
+          detected: true,
+          detecting: false,
+          info: `${prefix}Jarak jalan: ${q.distance_km} km (± ${q.duration_minutes} mnt • ${routeTag})`,
+        }));
+      }
+    } catch {
+      setAddressConfirmed(true);
+    } finally {
+      setEstimatingRoute(false);
+    }
+  };
+
+  const handleMapLocationSelected = ({ latitude, longitude, address, fromSearch, fromMapClick, addressOnly }) => {
+    if (address) {
+      setFormData((prev) => ({
+        ...prev,
+        shipping_address: address,
+      }));
+    }
+    if (addressOnly) return;
+
+    const dist = calculateDistanceKm(
+      storeSettings.apotek_latitude,
+      storeSettings.apotek_longitude,
+      latitude,
+      longitude
+    );
+    if (fromMapClick || fromSearch) {
+      setSelectedAddressId(null);
+      setAddressMode("custom");
+    }
+    setAddressConfirmed(true);
+    setGpsState({
+      latitude,
+      longitude,
+      distance: dist,
+      detected: true,
+      detecting: false,
+      label: fromSearch ? "Hasil Pencarian" : fromMapClick ? "Pin Peta" : "Lokasi",
+      info: `Titik dipilih (${latitude}, ${longitude}) • Menghitung jarak rute jalan...`,
+    });
+    requestRoadShippingEstimate(
+      latitude,
+      longitude,
+      fromSearch ? "Lokasi Pencarian" : "Titik Pin Peta"
+    );
+  };
 
   const handleDetectGps = () => {
     if (!navigator.geolocation) {
@@ -127,20 +283,36 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
           lat,
           lng
         );
+        setSelectedAddressId(null);
+        setAddressMode("custom");
+        setAddressConfirmed(true);
         setGpsState({
           latitude: lat,
           longitude: lng,
           distance: dist,
           detected: true,
           detecting: false,
-          info: `Titik GPS aktif (${lat}, ${lng}) • Estimasi jarak dari gerai: ${dist} km`,
+          label: "GPS",
+          info: `Titik GPS aktif (${lat}, ${lng}) • Membaca alamat & rute jalan...`,
         });
+        requestRoadShippingEstimate(lat, lng, `Titik GPS (${lat}, ${lng})`);
+        api
+          .reverseGeocode(lat, lng)
+          .then((r) => {
+            if (r?.data?.address) {
+              setFormData((prev) => ({
+                ...prev,
+                shipping_address: r.data.address,
+              }));
+            }
+          })
+          .catch(() => {});
       },
       () => {
         setGpsState((prev) => ({
           ...prev,
           detecting: false,
-          info: "Izin lokasi ditolak atau sinyal GPS tidak tersedia. Menggunakan titik pengantaran standar.",
+          info: "Izin lokasi ditolak atau sinyal GPS tidak tersedia. Silakan cari alamat atau klik langsung titik pada peta.",
         }));
       },
       { enableHighAccuracy: true, timeout: 8000 }
@@ -163,54 +335,44 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
         setCartItems([]);
       }
 
-      let currentApotekLat = APOTEK_COORDS.lat;
-      let currentApotekLng = APOTEK_COORDS.lng;
-
       if (settingsRes.status === "fulfilled" && settingsRes.value?.data) {
         const s = settingsRes.value.data;
-        const sCost = Number(s.shipping_cost_default) || 10000;
+        const sBaseFee = Number(s.shipping_base_fee ?? s.shipping_cost_default) || 8000;
+        const sBaseDist = Number(s.shipping_base_distance_km) || 3;
+        const sPerKm = Number(s.shipping_per_km_fee) || 2500;
+        const sMaxDist = Number(s.max_delivery_distance_km) || 25;
         const sFreeMin = Number(s.free_shipping_min_order) || 150000;
         const sLat = Number(s.apotek_latitude) || APOTEK_COORDS.lat;
         const sLng = Number(s.apotek_longitude) || APOTEK_COORDS.lng;
-        currentApotekLat = sLat;
-        currentApotekLng = sLng;
         setStoreSettings({
-          shipping_cost_default: sCost,
+          shipping_cost_default: sBaseFee,
+          shipping_base_fee: sBaseFee,
+          shipping_base_distance_km: sBaseDist,
+          shipping_per_km_fee: sPerKm,
+          max_delivery_distance_km: sMaxDist,
           free_shipping_min_order: sFreeMin,
           apotek_latitude: sLat,
           apotek_longitude: sLng,
+          shift_1_start: s.shift_1_start || "07:00",
+          shift_1_end: s.shift_1_end || "11:00",
+          shift_2_start: s.shift_2_start || "13:00",
+          shift_2_end: s.shift_2_end || "16:30",
+          order_cutoff_time: s.order_cutoff_time || "16:00",
+          shift_1_enabled: s.shift_1_enabled || "true",
+          shift_2_enabled: s.shift_2_enabled || "true",
         });
+        setShiftAvailability(settingsRes.value.shift_availability || null);
       }
 
       if (addrRes.status === "fulfilled" && addrRes.value?.data && Array.isArray(addrRes.value.data)) {
         const addrs = addrRes.value.data;
         setSavedAddresses(addrs);
-        const defaultAddr = addrs.find((a) => a.is_default) || addrs[0];
-        if (defaultAddr) {
-          setSelectedAddressId(defaultAddr.id);
-          setFormData((prev) => ({
-            ...prev,
-            recipient_name: defaultAddr.recipient_name || prev.recipient_name,
-            recipient_phone: defaultAddr.recipient_phone || prev.recipient_phone,
-            shipping_address: defaultAddr.address || prev.shipping_address,
-          }));
-          if (defaultAddr.latitude && defaultAddr.longitude) {
-            const dist = calculateDistanceKm(
-              currentApotekLat,
-              currentApotekLng,
-              defaultAddr.latitude,
-              defaultAddr.longitude
-            );
-            setGpsState({
-              latitude: defaultAddr.latitude,
-              longitude: defaultAddr.longitude,
-              distance: dist,
-              detected: true,
-              detecting: false,
-              info: `Titik GPS dari Buku Alamat (${defaultAddr.label}) • Jarak: ${dist} km`,
-            });
-          }
+        // Jangan otomatis mengunci alamat sebelum pelanggan memilih sendiri alamat yang ingin dipakai
+        if (addrs.length === 0) {
+          setAddressMode("custom");
         }
+      } else {
+        setAddressMode("custom");
       }
     } catch (err) {
       setErrorMsg(err.message || "Gagal memuat isi keranjang belanja");
@@ -223,14 +385,17 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
     loadInitialData();
   }, []);
 
-  const handleSelectSavedAddress = (addr) => {
+  const handleSelectSavedAddress = async (addr) => {
+    setAddressMode("saved");
     setSelectedAddressId(addr.id);
+    setErrorMsg("");
     setFormData((prev) => ({
       ...prev,
       recipient_name: addr.recipient_name || prev.recipient_name,
       recipient_phone: addr.recipient_phone || prev.recipient_phone,
       shipping_address: addr.address || prev.shipping_address,
     }));
+
     if (addr.latitude && addr.longitude) {
       const dist = calculateDistanceKm(
         storeSettings.apotek_latitude,
@@ -238,15 +403,92 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
         addr.latitude,
         addr.longitude
       );
+      setAddressConfirmed(true);
       setGpsState({
         latitude: addr.latitude,
         longitude: addr.longitude,
         distance: dist,
         detected: true,
         detecting: false,
-        info: `Titik GPS dari Buku Alamat (${addr.label}) • Estimasi jarak: ${dist} km`,
+        label: addr.label,
+        info: `Buku Alamat (${addr.label}) • Menghitung jarak rute jalan...`,
       });
+      requestRoadShippingEstimate(addr.latitude, addr.longitude, `Buku Alamat (${addr.label})`);
+      return;
     }
+
+    // Jika alamat tersimpan belum punya titik GPS, cari koordinat otomatis dari teks alamat
+    setShippingQuote(null);
+    setAddressConfirmed(false);
+    setGpsState({
+      latitude: null,
+      longitude: null,
+      distance: 0,
+      detected: false,
+      detecting: true,
+      label: addr.label,
+      info: `Mencari titik koordinat jalan untuk "${addr.label}"...`,
+    });
+
+    try {
+      const geoRes = await api.geocodeAddress(addr.address || "");
+      const first = Array.isArray(geoRes?.data) && geoRes.data[0];
+      if (first) {
+        setAddressConfirmed(true);
+        setGpsState({
+          latitude: first.latitude,
+          longitude: first.longitude,
+          distance: calculateDistanceKm(
+            storeSettings.apotek_latitude,
+            storeSettings.apotek_longitude,
+            first.latitude,
+            first.longitude
+          ),
+          detected: true,
+          detecting: false,
+          label: addr.label,
+          info: `Buku Alamat (${addr.label}) • Menghitung jarak rute jalan...`,
+        });
+        requestRoadShippingEstimate(first.latitude, first.longitude, `Buku Alamat (${addr.label})`);
+      } else {
+        setGpsState({
+          latitude: null,
+          longitude: null,
+          distance: 0,
+          detected: false,
+          detecting: false,
+          label: addr.label,
+          info: `Titik peta untuk "${addr.label}" belum tersimpan. Klik lokasi pada peta di bawah atau gunakan GPS untuk menghitung ongkir.`,
+        });
+      }
+    } catch {
+      setGpsState((prev) => ({
+        ...prev,
+        detecting: false,
+        info: `Klik lokasi pada peta di bawah atau gunakan GPS untuk menghitung ongkir "${addr.label}".`,
+      }));
+    }
+  };
+
+  const handleChooseCustomAddress = () => {
+    setAddressMode("custom");
+    setSelectedAddressId(null);
+    setShippingQuote(null);
+    setAddressConfirmed(false);
+    setErrorMsg("");
+    setFormData((prev) => ({
+      ...prev,
+      shipping_address: "",
+    }));
+    setGpsState({
+      latitude: null,
+      longitude: null,
+      distance: 0,
+      detected: false,
+      detecting: false,
+      label: "Alamat Baru",
+      info: "Cari nama jalan, gunakan GPS, atau klik titik lokasi pengantaran pada peta untuk menghitung ongkir.",
+    });
   };
 
   // Update quantity handler (+ or -)
@@ -323,12 +565,38 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
     return sum + price * (item.quantity || 1);
   }, 0);
 
-  // Dynamic shipping calculation from store settings
+  // Dynamic road-distance shipping calculation (OSRM road route + Base Fee + Per KM)
+  const effectiveDistanceKm = shippingQuote?.distance_km ?? gpsState.distance ?? 1;
+  const maxDeliveryKm = shippingQuote?.max_distance_km ?? storeSettings.max_delivery_distance_km ?? 25;
+  const baseFee = shippingQuote?.base_fee ?? storeSettings.shipping_base_fee ?? 8000;
+  const baseDistKm = shippingQuote?.base_distance_km ?? storeSettings.shipping_base_distance_km ?? 3;
+  const perKmFee = shippingQuote?.per_km_fee ?? storeSettings.shipping_per_km_fee ?? 2500;
+  const extraKm =
+    shippingQuote?.extra_km ??
+    (effectiveDistanceKm > baseDistKm ? Math.ceil(effectiveDistanceKm - baseDistKm) : 0);
+  const rawRoadShippingCost = shippingQuote?.raw_shipping_cost ?? baseFee + extraKm * perKmFee;
+
   const isFreeShipping = subtotal >= storeSettings.free_shipping_min_order;
-  const shippingCost = cartItems.length === 0 ? 0 : isFreeShipping ? 0 : storeSettings.shipping_cost_default;
+  const hasCalculatedShipping = addressConfirmed && gpsState.detected;
+  const shippingCost =
+    cartItems.length === 0 ? 0 : isFreeShipping ? 0 : hasCalculatedShipping ? rawRoadShippingCost : 0;
   const totalPayment = subtotal + shippingCost;
   const isCodEligible = totalPayment <= 200000;
-  const isDistanceValid = (gpsState.distance || 0) <= 25;
+  const isDistanceValid = !hasCalculatedShipping
+    ? true
+    : shippingQuote !== null
+    ? shippingQuote.is_within_range !== false
+    : effectiveDistanceKm <= maxDeliveryKm;
+  const shiftOptions = getShiftOptions(storeSettings, shiftAvailability);
+  const allShiftsUnavailable = shiftOptions.every((o) => o.disabled);
+  const preferredShiftOpt = shiftOptions.find(
+    (o) => o.shift === formData.preferred_shift && !o.disabled
+  );
+  const selectedShiftObj =
+    preferredShiftOpt ||
+    shiftOptions.find((o) => o.recommended && !o.disabled) ||
+    shiftOptions.find((o) => !o.disabled) ||
+    shiftOptions[0];
 
   useEffect(() => {
     if (!isCodEligible && formData.payment_method === "COD") {
@@ -336,15 +604,70 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
     }
   }, [isCodEligible, formData.payment_method]);
 
+  // Auto-verifikasi status pembayaran Midtrans nyata saat pelanggan kembali dari tab pembayaran / polling ringan
+  useEffect(() => {
+    if (
+      step !== "success" ||
+      !lastOrder?.order_id ||
+      lastOrder.payment_method === "COD" ||
+      lastOrder.paid ||
+      lastOrder.payment_failed_msg ||
+      !lastOrder.redirect_url ||
+      lastOrder.redirect_url.includes("simulated-order-")
+    ) {
+      return undefined;
+    }
+
+    let active = true;
+    const checkPayment = async () => {
+      try {
+        const res = await api.verifyOrderPayment(lastOrder.order_id, false);
+        if (!active) return;
+        if (res?.payment_status === "paid") {
+          setLastOrder((prev) => (prev ? { ...prev, paid: true } : prev));
+        } else if (res?.payment_status === "expired" || res?.payment_status === "failed") {
+          setLastOrder((prev) =>
+            prev ? { ...prev, payment_failed_msg: res?.message || "Pembayaran gagal atau kedaluwarsa." } : prev
+          );
+        }
+      } catch {
+        // silent retry on next tick/focus
+      }
+    };
+
+    const interval = setInterval(checkPayment, 4000);
+    const onFocus = () => checkPayment();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") checkPayment();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [step, lastOrder]);
+
   // Submit Checkout
   const handleProcessCheckout = async (e) => {
     e.preventDefault();
+    if (!addressConfirmed || !gpsState.detected) {
+      showToast("Pilih alamat pengantaran atau tentukan titik lokasi di peta terlebih dahulu untuk menghitung ongkir.", "warning");
+      return;
+    }
     if (!formData.recipient_name || !formData.recipient_phone || !formData.shipping_address) {
       showToast("Mohon lengkapi nama penerima, nomor WhatsApp, dan alamat pengiriman.", "warning");
       return;
     }
     if (!isDistanceValid) {
-      setErrorMsg("Jarak pengantaran melebihi batas maksimal 25 km dari Apotek Hadinata Sampit.");
+      setErrorMsg(`Jarak pengantaran (${effectiveDistanceKm} km) melebihi batas maksimal ${maxDeliveryKm} km dari Apotek Hadinata Sampit.`);
+      return;
+    }
+    if (allShiftsUnavailable) {
+      setErrorMsg("Semua jadwal pengantaran Shift saat ini penuh atau ditutup oleh Admin Apotek.");
       return;
     }
 
@@ -365,7 +688,9 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
           }`,
         latitude: gpsState.latitude,
         longitude: gpsState.longitude,
-        distance: gpsState.distance,
+        distance: effectiveDistanceKm,
+        preferred_shift: selectedShiftObj.shift,
+        preferred_delivery_date: selectedShiftObj.dateISO,
       };
 
       const res = await api.checkoutOnline(payload);
@@ -388,19 +713,27 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
       await api.clearCart();
       if (onCartUpdated) onCartUpdated();
 
+      const isSimUrl = Boolean(res.redirect_url && res.redirect_url.includes("simulated-order-"));
+
       setLastOrder({
         order_id: res.order_id,
         redirect_url: res.redirect_url,
         payment_method: formData.payment_method,
         payment_deadline: res.payment_deadline,
         warning: res.warning,
-        total: totalPayment,
+        total: res.total_payment ?? totalPayment,
         itemsCount: cartItems.length,
         recipient: formData.recipient_name,
         address: formData.shipping_address,
+        shiftSummary: `${selectedShiftObj.title} • ${selectedShiftObj.timeRange}`,
+        paid: false,
+        payment_failed_msg: "",
       });
 
       setStep("success");
+      if (formData.payment_method !== "COD" && isSimUrl) {
+        setShowSimMidtrans(true);
+      }
     } catch (err) {
       setErrorMsg(err.message || "Gagal memproses pemesanan. Pastikan stok obat mencukupi.");
     } finally {
@@ -441,9 +774,11 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
           <CheckCircle2 size={24} />
         </div>
 
-        <h2 style={{ fontSize: "1.75rem", marginBottom: "8px" }}>Pesanan Berhasil Dibuat!</h2>
-        <p style={{ color: "var(--color-text-muted)", marginBottom: "24px" }}>
-          Nomor Pesanan: <strong>#{lastOrder.order_id}</strong>. Terima kasih, pesanan Anda telah kami terima.
+        <h2 style={{ fontSize: "1.5rem", fontWeight: 600, marginBottom: "8px", color: "#111827" }}>
+          Pesanan berhasil dibuat
+        </h2>
+        <p style={{ color: "#4b5563", marginBottom: "24px", fontSize: "0.92rem" }}>
+          Nomor pesanan <strong style={{ fontFamily: "var(--font-mono)", color: "#111827" }}>#{lastOrder.order_id}</strong> telah tercatat di sistem Apotek Hadinata.
         </p>
 
         <div style={{
@@ -462,6 +797,14 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
             <span style={{ color: "var(--color-text-muted)" }}>Alamat Kirim:</span>
             <span style={{ fontWeight: 500, maxWidth: "60%", textAlign: "right" }}>{lastOrder.address}</span>
           </div>
+          {lastOrder.shiftSummary && (
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
+              <span style={{ color: "var(--color-text-muted)" }}>Jadwal Pengantaran:</span>
+              <span style={{ fontWeight: 600, color: "var(--color-primary)", maxWidth: "60%", textAlign: "right" }}>
+                {lastOrder.shiftSummary}
+              </span>
+            </div>
+          )}
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
             <span style={{ color: "var(--color-text-muted)" }}>Metode Pembayaran:</span>
             <span style={{ fontWeight: 700 }}>
@@ -481,8 +824,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
             </div>
           )}
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-            <span style={{ color: "var(--color-text-muted)" }}>Total Tagihan:</span>
-            <span style={{ fontWeight: 700, color: "var(--color-primary)", fontSize: "1.1rem" }}>
+            <span style={{ color: "#6b7280" }}>Total tagihan</span>
+            <span style={{ fontWeight: 600, color: "#111827", fontSize: "1.08rem", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
               Rp {lastOrder.total.toLocaleString("id-ID")}
             </span>
           </div>
@@ -508,8 +851,13 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
             <div className="alert alert-success" style={{ textAlign: "left", marginBottom: "4px" }}>
               <CheckCircle2 size={18} />
               <span>
-                Pembayaran Lunas! Pesanan #{lastOrder.order_id} sedang diproses oleh Apotek Hadinata.
+                Pembayaran terverifikasi lunas. Pesanan #{lastOrder.order_id} kini menunggu ACC dari Admin Apotek.
               </span>
+            </div>
+          ) : lastOrder.payment_failed_msg ? (
+            <div className="alert alert-danger" style={{ textAlign: "left", marginBottom: "4px" }}>
+              <AlertCircle size={18} />
+              <span>{lastOrder.payment_failed_msg}</span>
             </div>
           ) : (
             lastOrder.redirect_url &&
@@ -524,17 +872,22 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                 Bayar Sekarang
               </button>
             ) : (
-              <a
-                href={lastOrder.redirect_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-primary"
-                style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
-              >
-                <CreditCard size={18} />
-                Buka Pembayaran Midtrans Snap
-                <ExternalLink size={16} />
-              </a>
+              <>
+                <a
+                  href={lastOrder.redirect_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary"
+                  style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
+                >
+                  <CreditCard size={18} />
+                  Buka Pembayaran Midtrans Snap
+                  <ExternalLink size={16} />
+                </a>
+                <div style={{ fontSize: "0.8rem", color: "var(--color-text-muted)" }}>
+                  Status pembayaran akan otomatis terverifikasi LUNAS begitu transaksi di Midtrans berhasil.
+                </div>
+              </>
             ))
           )}
 
@@ -604,28 +957,44 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
   return (
     <div className="animate-fade-in" style={{ maxWidth: "1120px", margin: "0 auto" }}>
-      {/* Top Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px", flexWrap: "wrap", gap: "12px" }}>
+      {/* Top Header + Clean 2-Step Checkout Indicator */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: "24px", flexWrap: "wrap", gap: "16px" }}>
         <div>
           <button
-            className="btn btn-secondary btn-sm"
+            type="button"
+            className="uc-back-link"
             onClick={step === "checkout" ? () => setStep("cart") : onBackToCatalog}
-            style={{ marginBottom: "8px" }}
           >
-            <ArrowLeft size={15} />
-            {step === "checkout" ? "Kembali ke Keranjang" : "Lanjut Belanja Obat"}
+            <ArrowLeft size={16} strokeWidth={1.5} />
+            <span>{step === "checkout" ? "Kembali ke troli" : "Katalog obat"}</span>
           </button>
-          <h1 style={{ fontSize: "1.55rem" }}>
-            {step === "cart" ? "Keranjang Belanja" : "Konfirmasi Pengiriman & Pembayaran"}
+          <h1 style={{ fontSize: "1.75rem", fontWeight: 600, letterSpacing: "-0.015em", color: "#111827", margin: 0 }}>
+            {step === "cart" ? "Troli Belanja" : "Pengiriman & Pembayaran"}
           </h1>
         </div>
 
-        {step === "cart" && cartItems.length > 0 && (
-          <button className="btn btn-secondary btn-sm" onClick={handleClearCart} style={{ color: "var(--color-danger)" }}>
-            <Trash2 size={16} />
-            Kosongkan Keranjang
-          </button>
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+          <div className="cart-step-indicator" aria-label="Tahap pemesanan">
+            <span className={`cart-step-pill ${step === "cart" ? "is-active" : "is-done"}`}>
+              <span className="cart-step-num">1</span> Troli
+            </span>
+            <span className="cart-step-sep" aria-hidden="true">/</span>
+            <span className={`cart-step-pill ${step === "checkout" ? "is-active" : ""}`}>
+              <span className="cart-step-num">2</span> Alamat &amp; bayar
+            </span>
+          </div>
+
+          {step === "cart" && cartItems.length > 0 && (
+            <button
+              type="button"
+              className="uo-danger-btn is-sm"
+              onClick={handleClearCart}
+            >
+              <Trash2 size={14} strokeWidth={1.5} />
+              <span>Kosongkan</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {errorMsg && (
@@ -672,10 +1041,10 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                           </span>
                         </div>
                       )}
-                      <h3 style={{ fontSize: "1.05rem", marginBottom: "4px" }}>{med.name}</h3>
-                      <p style={{ color: "var(--accent-price)", fontFamily: "var(--font-display)", fontWeight: 800, fontSize: "1rem" }}>
+                      <h3 style={{ fontSize: "1rem", fontWeight: 600, color: "#111827", marginBottom: "4px" }}>{med.name}</h3>
+                      <p style={{ color: "#111827", fontFamily: "var(--font-mono)", fontWeight: 600, fontVariantNumeric: "tabular-nums", fontSize: "0.95rem", margin: 0 }}>
                         Rp {(med.price || 0).toLocaleString("id-ID")}
-                        <span style={{ fontSize: "0.78rem", color: "var(--color-text-muted)", fontFamily: "var(--font-sans)", fontWeight: 500 }}> / item</span>
+                        <span style={{ fontSize: "0.78rem", color: "#6b7280", fontFamily: "var(--font-sans)", fontWeight: 400 }}> / item</span>
                       </p>
                     </div>
 
@@ -706,8 +1075,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
                     {/* Subtotal & Delete */}
                     <div style={{ textAlign: "right", minWidth: "120px" }}>
-                      <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>Total Item</div>
-                      <div style={{ fontWeight: 700, color: "var(--color-text-main)", fontSize: "1.05rem" }}>
+                      <div style={{ fontSize: "0.75rem", color: "#6b7280" }}>Subtotal</div>
+                      <div style={{ fontWeight: 600, color: "#111827", fontSize: "0.98rem", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
                         Rp {itemTotal.toLocaleString("id-ID")}
                       </div>
                       <button
@@ -727,30 +1096,141 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
           ) : (
             /* CHECKOUT ADDRESS & PAYMENT FORM */
             <form id="checkout-form" onSubmit={handleProcessCheckout} className="card" style={{ padding: "28px" }}>
-              <h3 style={{ fontSize: "1.25rem", marginBottom: "20px", display: "flex", alignItems: "center", gap: "8px" }}>
+              <h3 style={{ fontSize: "1.25rem", marginBottom: "6px", display: "flex", alignItems: "center", gap: "8px" }}>
                 <MapPin size={20} color="var(--color-primary)" />
-                Informasi Pengiriman & Penerima
+                Pilih Alamat Pengantaran &amp; Hitung Ongkir
               </h3>
+              <p style={{ fontSize: "0.82rem", color: "var(--color-text-muted)", marginBottom: "16px" }}>
+                Pilih alamat dari Buku Alamat Anda atau tentukan titik alamat baru di peta agar ongkir dihitung sesuai rute jalan raya sebenarnya.
+              </p>
 
-              {savedAddresses.length > 0 && (
-                <div style={{ marginBottom: "18px", padding: "12px", background: "var(--color-bg)", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)" }}>
-                  <div style={{ fontSize: "0.82rem", fontWeight: 700, marginBottom: "8px", color: "var(--color-text-main)" }}>
-                    Pilih Alamat dari Buku Alamat Tersimpan:
-                  </div>
-                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                    {savedAddresses.map((addr) => (
-                      <button
-                        key={addr.id}
-                        type="button"
-                        className={`btn btn-sm ${selectedAddressId === addr.id ? "btn-primary" : "btn-secondary"}`}
-                        onClick={() => handleSelectSavedAddress(addr)}
-                        style={{ fontSize: "0.78rem" }}
+              {/* KARTU PILIHAN ALAMAT (BUKU ALAMAT + ALAMAT BARU) */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px", marginBottom: "18px" }}>
+                {savedAddresses.map((addr) => {
+                  const isActive = addressMode === "saved" && selectedAddressId === addr.id;
+                  return (
+                    <button
+                      key={addr.id}
+                      type="button"
+                      onClick={() => handleSelectSavedAddress(addr)}
+                      style={{
+                        textAlign: "left",
+                        padding: "12px 14px",
+                        borderRadius: "var(--radius-md)",
+                        border: isActive ? "2px solid var(--color-primary)" : "1px solid var(--color-border)",
+                        background: isActive ? "var(--color-primary-light)" : "var(--color-surface)",
+                        cursor: "pointer",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "4px",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px", width: "100%" }}>
+                        <span style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--color-text-main)", display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                          <MapPin size={14} color="var(--color-primary)" />
+                          {addr.label}
+                        </span>
+                        {addr.is_default && (
+                          <span className="badge badge-user" style={{ fontSize: "0.66rem", padding: "2px 6px" }}>
+                            Utama
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--color-text-main)" }}>
+                        {addr.recipient_name} • {addr.recipient_phone}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: "0.75rem",
+                          color: "var(--color-text-muted)",
+                          lineHeight: 1.35,
+                          display: "-webkit-box",
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden",
+                        }}
                       >
-                        <MapPin size={12} />
-                        {addr.label} {addr.is_default && "(Utama)"}
-                      </button>
-                    ))}
-                  </div>
+                        {addr.address}
+                      </div>
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={handleChooseCustomAddress}
+                  style={{
+                    textAlign: "left",
+                    padding: "12px 14px",
+                    borderRadius: "var(--radius-md)",
+                    border:
+                      addressMode === "custom"
+                        ? "2px solid var(--color-primary)"
+                        : "1.5px dashed var(--color-border-strong)",
+                    background: addressMode === "custom" ? "var(--color-primary-light)" : "var(--color-bg)",
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "center",
+                    gap: "4px",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  <span style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--color-primary)", display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                    <Plus size={15} />
+                    Alamat Baru / Pilih di Peta
+                  </span>
+                  <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", lineHeight: 1.35 }}>
+                    Cari jalan di Sampit, klik titik lokasi pada peta, atau pakai GPS Anda.
+                  </span>
+                </button>
+              </div>
+
+              {!addressMode && savedAddresses.length > 0 && (
+                <div className="alert alert-info" style={{ marginBottom: "18px", fontSize: "0.83rem" }}>
+                  <AlertCircle size={16} />
+                  <span>
+                    Pilih salah satu alamat di atas atau klik <strong>Alamat Baru / Pilih di Peta</strong> terlebih dahulu untuk melihat rute jalan dan ongkos kirim Anda.
+                  </span>
+                </div>
+              )}
+
+              {/* PETA INTERAKTIF RUTE JALAN (Tampil setelah memilih mode alamat) */}
+              {addressMode && (
+                <div
+                  style={{
+                    marginBottom: "18px",
+                    padding: "14px",
+                    background: "var(--color-bg)",
+                    borderRadius: "var(--radius-md)",
+                    border: "1px solid var(--color-border)",
+                  }}
+                >
+                  <DeliveryMapPicker
+                    originLat={storeSettings.apotek_latitude}
+                    originLng={storeSettings.apotek_longitude}
+                    destLat={gpsState.latitude}
+                    destLng={gpsState.longitude}
+                    routeGeometry={shippingQuote?.route_geometry || null}
+                    routeSource={shippingQuote?.source || "osrm"}
+                    onSelectLocation={handleMapLocationSelected}
+                    onDetectGps={handleDetectGps}
+                    detectingGps={gpsState.detecting}
+                  />
+                  {gpsState.info && (
+                    <div
+                      style={{
+                        marginTop: "8px",
+                        fontSize: "0.77rem",
+                        fontWeight: 600,
+                        color: gpsState.detected ? "var(--color-primary)" : "var(--color-warning)",
+                        fontFamily: "var(--font-mono)",
+                      }}
+                    >
+                      {gpsState.info}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -787,24 +1267,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
               </div>
 
               <div className="form-group">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                  <label className="form-label" style={{ margin: 0 }}>Alamat Lengkap Pengiriman *</label>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${gpsState.detected ? "btn-outline-primary" : "btn-secondary"}`}
-                    onClick={handleDetectGps}
-                    disabled={gpsState.detecting}
-                  >
-                    <Navigation size={13} />
-                    <span>
-                      {gpsState.detecting
-                        ? "Mendeteksi GPS..."
-                        : gpsState.detected
-                          ? "Titik GPS Tersimpan"
-                          : "Gunakan Lokasi GPS Saya"}
-                    </span>
-                  </button>
-                </div>
+                <label className="form-label">Alamat Lengkap Pengiriman *</label>
                 <textarea
                   className="form-input"
                   required
@@ -813,11 +1276,6 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                   value={formData.shipping_address}
                   onChange={(e) => setFormData({ ...formData, shipping_address: e.target.value })}
                 />
-                {gpsState.info && (
-                  <div style={{ fontSize: "0.75rem", color: gpsState.detected ? "var(--color-primary)" : "var(--color-text-muted)", fontFamily: "var(--font-mono)" }}>
-                    {gpsState.info}
-                  </div>
-                )}
               </div>
 
               <div className="form-group">
@@ -829,6 +1287,68 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                   value={formData.delivery_notes}
                   onChange={(e) => setFormData({ ...formData, delivery_notes: e.target.value })}
                 />
+              </div>
+
+              <div style={{ marginTop: "24px", paddingTop: "20px", borderTop: "1px solid var(--color-border)" }}>
+                <h3 style={{ fontSize: "1.2rem", marginBottom: "6px", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Clock size={20} color="var(--color-primary)" />
+                  Pilihan Jadwal Pengantaran (Shift Kurir)
+                </h3>
+                <p style={{ fontSize: "0.78rem", color: "var(--color-text-muted)", marginBottom: "14px" }}>
+                  Pilih gelombang pengantaran kurir internal Apotek Hadinata Sampit sesuai waktu yang Anda inginkan.
+                </p>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                  {shiftOptions.map((opt) => {
+                    const isSelected = !opt.disabled && selectedShiftObj.shift === opt.shift;
+                    return (
+                      <label
+                        key={opt.shift}
+                        className={`payment-radio-card ${isSelected ? "active" : ""}`}
+                        style={opt.disabled ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
+                        onClick={() => {
+                          if (!opt.disabled) {
+                            setFormData((prev) => ({ ...prev, preferred_shift: opt.shift }));
+                          }
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="preferred_shift"
+                          value={opt.shift}
+                          disabled={opt.disabled}
+                          checked={isSelected}
+                          onChange={() => {}}
+                          style={{ display: "none" }}
+                        />
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          <div className="pay-icon-box"><Truck size={17} /></div>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>{opt.title}</div>
+                            <div
+                              style={{
+                                fontSize: "0.75rem",
+                                color: "var(--color-text-muted)",
+                                marginTop: "2px",
+                              }}
+                            >
+                              {opt.timeRange}
+                            </div>
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {allShiftsUnavailable && (
+                  <div className="alert alert-danger" style={{ marginTop: "12px", fontSize: "0.82rem" }}>
+                    <AlertCircle size={16} />
+                    <span>
+                      Semua jadwal pengantaran Shift saat ini penuh atau sedang ditutup sementara oleh Admin Apotek.
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div style={{ marginTop: "24px", paddingTop: "20px", borderTop: "1px solid var(--color-border)" }}>
@@ -895,7 +1415,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                   <div className="alert alert-danger" style={{ marginTop: "12px", fontSize: "0.82rem" }}>
                     <AlertCircle size={16} />
                     <span>
-                      Jarak alamat ({gpsState.distance} km) melebihi batas pengantaran 25 km dari Apotek Hadinata Sampit.
+                      Jarak tempuh jalan ({effectiveDistanceKm} km) melebihi batas pengantaran {maxDeliveryKm} km dari Apotek Hadinata Sampit.
                     </span>
                   </div>
                 )}
@@ -921,9 +1441,21 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
               <div style={{ display: "flex", justifyContent: "space-between", color: "var(--color-text-muted)", alignItems: "center" }}>
                 <span>Ongkos Kirim Kurir</span>
-                {isFreeShipping ? (
+                {estimatingRoute ? (
+                  <span style={{ fontSize: "0.8rem", color: "var(--color-text-muted)" }}>
+                    Menghitung rute...
+                  </span>
+                ) : isFreeShipping ? (
                   <span className="badge badge-user" style={{ fontWeight: 700 }}>
                     GRATIS ONGKIR
+                  </span>
+                ) : step === "cart" ? (
+                  <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--color-text-muted)" }}>
+                    Pilih alamat di Checkout
+                  </span>
+                ) : !hasCalculatedShipping ? (
+                  <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--color-warning)" }}>
+                    Pilih alamat dulu
                   </span>
                 ) : (
                   <span style={{ fontWeight: 600, color: "var(--color-text-main)" }}>
@@ -931,6 +1463,31 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                   </span>
                 )}
               </div>
+
+              {!isFreeShipping && cartItems.length > 0 && (
+                <div style={{ fontSize: "0.73rem", color: "var(--color-text-muted)", marginTop: "-6px" }}>
+                  {hasCalculatedShipping
+                    ? extraKm > 0
+                      ? `Rute jalan ${effectiveDistanceKm} km${shippingQuote?.duration_minutes ? ` (± ${shippingQuote.duration_minutes} mnt)` : ""} • Dasar ${baseDistKm} km Rp ${baseFee.toLocaleString("id-ID")} + ${extraKm} km × Rp ${perKmFee.toLocaleString("id-ID")}`
+                      : `Rute jalan ${effectiveDistanceKm} km${shippingQuote?.duration_minutes ? ` (± ${shippingQuote.duration_minutes} mnt)` : ""} • Tarif dasar s/d ${baseDistKm} km`
+                    : `Tarif dasar Rp ${baseFee.toLocaleString("id-ID")} (${baseDistKm} km) + Rp ${perKmFee.toLocaleString("id-ID")}/km sesuai rute jalan alamat yang dipilih.`}
+                </div>
+              )}
+
+              {step === "checkout" && (
+                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--color-text-muted)", alignItems: "center", fontSize: "0.86rem" }}>
+                  <span>Jadwal Pengantaran</span>
+                  <span
+                    style={{
+                      fontWeight: 600,
+                      color: allShiftsUnavailable ? "var(--color-danger)" : "var(--color-primary)",
+                      textAlign: "right",
+                    }}
+                  >
+                    {allShiftsUnavailable ? "Shift Penuh / Tutup" : selectedShiftObj.title}
+                  </span>
+                </div>
+              )}
 
               {isFreeShipping ? (
                 <div style={{ fontSize: "0.75rem", color: "var(--color-primary)", background: "var(--color-primary-light)", border: "1px solid var(--color-primary-border)", padding: "7px 10px", borderRadius: "var(--radius-sm)" }}>
@@ -945,11 +1502,18 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
             <div style={{ paddingTop: "14px", borderTop: "2px dashed var(--color-border)", marginBottom: "20px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <span style={{ fontWeight: 700, fontSize: "1.02rem" }}>Total Tagihan</span>
-                <span style={{ fontFamily: "var(--font-display)", fontWeight: 800, fontSize: "1.35rem", color: "var(--accent-price)" }}>
+                <span style={{ fontWeight: 600, fontSize: "0.95rem", color: "#111827" }}>
+                  {step === "cart" || (!isFreeShipping && !hasCalculatedShipping) ? "Subtotal sementara" : "Total tagihan"}
+                </span>
+                <span style={{ fontFamily: "var(--font-mono)", fontWeight: 600, fontVariantNumeric: "tabular-nums", fontSize: "1.25rem", color: "#111827" }}>
                   Rp {totalPayment.toLocaleString("id-ID")}
                 </span>
               </div>
+              {step === "checkout" && !isFreeShipping && !hasCalculatedShipping && (
+                <div style={{ fontSize: "0.74rem", color: "var(--color-warning)", marginTop: "4px" }}>
+                  Belum termasuk ongkir — pilih alamat pengantaran di sebelah kiri.
+                </div>
+              )}
             </div>
 
             {step === "cart" ? (
@@ -973,7 +1537,13 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                 type="submit"
                 form="checkout-form"
                 className="btn btn-primary"
-                disabled={submittingOrder}
+                disabled={
+                  submittingOrder ||
+                  estimatingRoute ||
+                  !hasCalculatedShipping ||
+                  !isDistanceValid ||
+                  allShiftsUnavailable
+                }
                 style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
               >
                 {submittingOrder ? (
@@ -981,10 +1551,15 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                     <div className="spinner-sm"></div>
                     Memproses Pemesanan...
                   </>
+                ) : !hasCalculatedShipping ? (
+                  <>
+                    <MapPin size={18} />
+                    Pilih Alamat untuk Hitung Ongkir
+                  </>
                 ) : (
                   <>
                     <CheckCircle2 size={18} />
-                    Konfirmasi & Buat Pesanan
+                    Konfirmasi &amp; Buat Pesanan
                   </>
                 )}
               </button>

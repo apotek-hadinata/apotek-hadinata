@@ -20,10 +20,14 @@ const { recordActivityLog } = require("../utils/activityLogger");
 const { checkAndNotifyInventoryAlerts } = require("../utils/inventoryAlerts");
 const {
   loadWaveSettings,
+  getCourierAvailabilitySummary,
+  getShiftAvailability,
+  evaluateWavesDispatchState,
   assignOrderToDeliveryWave,
   releaseExpiredMidtransOrders,
 } = require("../utils/deliveryWaveService");
 const { isBatchSafeForOnlineSale } = require("../utils/expiryHelper");
+const { calculateShippingEstimate } = require("../utils/shippingCalculator");
 
 const serializeOrder = (orderInstance) => {
   const plain = orderInstance.toJSON ? orderInstance.toJSON() : orderInstance;
@@ -46,6 +50,156 @@ const createSafeNotifications = async (records) => {
   } catch (err) {
     console.warn("Notification warning:", err.message);
   }
+};
+
+const isRealMidtransConfigured = () => {
+  const key = String(process.env.MIDTRANS_SERVER_KEY || "").trim();
+  return Boolean(key) && !key.toLowerCase().includes("placeholder") && !key.toLowerCase().includes("sample");
+};
+
+const isCodOrder = (order, payment = null) => {
+  const pay = payment || (order?.Payments && order.Payments[0]) || null;
+  if (!pay) return false;
+  if (pay.transaction_reference?.startsWith("COD-")) return true;
+  if (pay.payment_method === "COD") return true;
+  if (pay.raw_response) {
+    try {
+      const parsed = JSON.parse(pay.raw_response);
+      if (parsed.method === "COD") return true;
+    } catch {
+      // ignore JSON parse error
+    }
+  }
+  return false;
+};
+
+const markMidtransOrderPaid = async ({
+  order,
+  payment,
+  rawStatusPayload = null,
+  midtransStatusLabel = "settlement",
+  actorId = null,
+  historyNote = "Pembayaran Non-Tunai Midtrans otomatis terverifikasi LUNAS; menunggu ACC Admin",
+}) => {
+  const prevStatus = order.order_status;
+  await finalizeReservedOrderStock({ orderId: order.id });
+
+  const nextOrderStatus =
+    order.order_status === "pending" || order.order_status === "pending_payment"
+      ? "paid"
+      : order.order_status;
+
+  await order.update({
+    payment_status: "paid",
+    order_status: nextOrderStatus,
+  });
+
+  await payment.update({
+    payment_status: "success",
+    raw_response: JSON.stringify(rawStatusPayload || { status: midtransStatusLabel }),
+  });
+
+  await OrderStatusHistory.create({
+    order_id: order.id,
+    changed_by: actorId || order.user_id,
+    old_status: prevStatus,
+    new_status: nextOrderStatus,
+    notes: historyNote,
+  }).catch(() => {});
+
+  const admins = await User.findAll({ where: { role: "admin" }, attributes: ["id"] });
+  await createSafeNotifications([
+    {
+      user_id: order.user_id,
+      title: `Pembayaran Pesanan #${order.id} Lunas`,
+      message: `Pembayaran pesanan #${order.id} telah otomatis terverifikasi LUNAS dan tinggal menunggu ACC dari Admin Apotek.`,
+      type: "order_status",
+      order_id: order.id,
+    },
+    ...admins.map((a) => ({
+      user_id: a.id,
+      title: `Pembayaran Lunas #${order.id} Siap ACC`,
+      message: `Pesanan #${order.id} telah lunas otomatis via Midtrans dan menunggu ACC Admin untuk masuk antrean pengantaran Shift.`,
+      type: "order_status",
+      order_id: order.id,
+    })),
+  ]);
+
+  return nextOrderStatus;
+};
+
+const syncSingleMidtransOrder = async (order, actorId = null) => {
+  if (!order || order.payment_status === "paid") return false;
+  const payment = order.Payments && order.Payments[0];
+  if (!payment || isCodOrder(order, payment)) return false;
+  if (!payment.transaction_reference || payment.qr_string?.includes("simulated-order-")) return false;
+  if (!isRealMidtransConfigured()) return false;
+
+  try {
+    const statusResponse = await snap.transaction.status(payment.transaction_reference);
+    const txStatus = statusResponse?.transaction_status;
+    const fraudStatus = statusResponse?.fraud_status;
+
+    if ((txStatus === "settlement" || txStatus === "capture") && fraudStatus !== "challenge") {
+      await markMidtransOrderPaid({
+        order,
+        payment,
+        rawStatusPayload: statusResponse,
+        midtransStatusLabel: txStatus,
+        actorId,
+      });
+      return true;
+    }
+
+    if (txStatus === "cancel" || txStatus === "deny" || txStatus === "expire") {
+      const wasActive =
+        order.order_status !== "cancelled" &&
+        order.order_status !== "expired" &&
+        order.order_status !== "completed";
+      const isExpire = txStatus === "expire";
+
+      await order.update({
+        payment_status: isExpire ? "expired" : "failed",
+        order_status: isExpire ? "expired" : "cancelled",
+      });
+      await payment.update({
+        payment_status: isExpire ? "expired" : "failed",
+        raw_response: JSON.stringify(statusResponse),
+      });
+
+      if (wasActive) {
+        await restockOrderFefo({
+          orderId: order.id,
+          releaseReserved: true,
+          notePrefix: `Restock sinkronisasi otomatis Midtrans (${txStatus})`,
+        });
+      }
+      return true;
+    }
+  } catch {
+    // Midtrans belum mencatat transaksi atau jaringan sementara tidak terjangkau
+  }
+  return false;
+};
+
+const syncPendingMidtransOrders = async (extraWhere = {}, actorId = null) => {
+  if (!isRealMidtransConfigured()) return 0;
+  const pendingOrders = await Order.findAll({
+    where: {
+      ...extraWhere,
+      order_status: "pending_payment",
+      payment_status: "unpaid",
+    },
+    include: [{ model: Payment }],
+    limit: 20,
+    order: [["createdAt", "DESC"]],
+  });
+
+  if (!pendingOrders.length) return 0;
+  const results = await Promise.allSettled(
+    pendingOrders.map((ord) => syncSingleMidtransOrder(ord, actorId))
+  );
+  return results.filter((r) => r.status === "fulfilled" && r.value === true).length;
 };
 
 const recordFefoAuditSafe = async ({
@@ -106,6 +260,8 @@ exports.createOnlineOrder = async (req, res, next) => {
       recipient_name,
       recipient_phone,
       payment_method,
+      preferred_shift,
+      preferred_delivery_date,
     } = req.body;
 
     if (payment_method === "CASH") {
@@ -120,12 +276,6 @@ exports.createOnlineOrder = async (req, res, next) => {
 
     const waveCfg = await loadWaveSettings(t);
     const maxDistanceKm = waveCfg.maxDeliveryDistanceKm || 25;
-    if (distance !== undefined && distance !== null && Number(distance) > maxDistanceKm) {
-      await t.rollback();
-      return res.status(400).json({
-        message: `Jarak alamat tujuan (${Number(distance)} km) melebihi batas pengantaran maksimal ${maxDistanceKm} km dari Apotek Hadinata Sampit.`,
-      });
-    }
 
     const paymentDeadline = isCod
       ? null
@@ -216,7 +366,41 @@ exports.createOnlineOrder = async (req, res, next) => {
       await update.batch.update(fields, { transaction: t });
     }
 
-    const totalPayment = totalItemsPrice + (shipping_cost || 0);
+    const hasDestinationCoords =
+      latitude !== undefined &&
+      latitude !== null &&
+      longitude !== undefined &&
+      longitude !== null &&
+      Number.isFinite(Number(latitude)) &&
+      Number.isFinite(Number(longitude));
+
+    const shippingEstimate = await calculateShippingEstimate({
+      latitude: hasDestinationCoords ? Number(latitude) : undefined,
+      longitude: hasDestinationCoords ? Number(longitude) : undefined,
+      subtotal: totalItemsPrice,
+      transaction: t,
+    });
+
+    const authoritativeDistance = hasDestinationCoords
+      ? shippingEstimate.distance_km
+      : Number(distance || shippingEstimate.distance_km || 0);
+
+    if (authoritativeDistance > maxDistanceKm) {
+      await t.rollback();
+      return res.status(400).json({
+        message: `Jarak tempuh jalan (${authoritativeDistance} km) melebihi batas pengantaran maksimal ${maxDistanceKm} km dari Apotek Hadinata Sampit.`,
+      });
+    }
+
+    const authoritativeShippingCost = hasDestinationCoords
+      ? shippingEstimate.shipping_cost
+      : totalItemsPrice >= shippingEstimate.free_shipping_min_order
+      ? 0
+      : shipping_cost !== undefined && shipping_cost !== null
+      ? Number(shipping_cost)
+      : shippingEstimate.shipping_cost;
+
+    const totalPayment = totalItemsPrice + authoritativeShippingCost;
     const codMaxAmount = waveCfg.codMaxAmount || 200000;
     if (isCod && totalPayment > codMaxAmount) {
       await t.rollback();
@@ -229,7 +413,7 @@ exports.createOnlineOrder = async (req, res, next) => {
       {
         user_id: userId,
         total_items_price: totalItemsPrice,
-        shipping_cost: shipping_cost || 0,
+        shipping_cost: authoritativeShippingCost,
         total_payment: totalPayment,
         order_status: isCod ? "pending" : "pending_payment",
         payment_status: "unpaid",
@@ -247,13 +431,47 @@ exports.createOnlineOrder = async (req, res, next) => {
       createdItems.push(created);
     }
 
+    const parsedShift =
+      preferred_shift === 1 || preferred_shift === "1" || preferred_shift === 2 || preferred_shift === "2"
+        ? Number(preferred_shift)
+        : null;
+
+    if (parsedShift) {
+      const avail = await getShiftAvailability({ transaction: t });
+      const shiftSlot = parsedShift === 1 ? avail.shift_1 : avail.shift_2;
+      if (!shiftSlot.enabled) {
+        await t.rollback();
+        return res.status(400).json({
+          message: `Maaf, jadwal pengantaran Shift ${parsedShift} sedang ditutup oleh Admin Apotek.`,
+        });
+      }
+      if (shiftSlot.time_passed) {
+        await t.rollback();
+        return res.status(400).json({
+          message: `Maaf, jam pengantaran Shift ${parsedShift} hari ini sudah berakhir. Silakan pilih Shift 2.`,
+        });
+      }
+      if (shiftSlot.is_full) {
+        await t.rollback();
+        return res.status(400).json({
+          message: `Maaf, kuota Shift ${parsedShift} (${shiftSlot.used}/${avail.quota} pesanan) sudah penuh. Pilih Shift lain atau tunggu Admin membuka/menambah kuota Shift.`,
+        });
+      }
+    }
+    const validDeliveryDate =
+      preferred_delivery_date && /^\d{4}-\d{2}-\d{2}$/.test(String(preferred_delivery_date).slice(0, 10))
+        ? String(preferred_delivery_date).slice(0, 10)
+        : null;
+
     await Shipping.create(
       {
         order_id: newOrder.id,
-        distance: distance || 0,
+        preferred_shift: parsedShift,
+        delivery_date: validDeliveryDate,
+        distance: authoritativeDistance,
         shipping_address,
-        longitude: longitude ?? 112.9561,
-        latitude: latitude ?? -2.5332,
+        longitude: longitude ?? shippingEstimate.origin.longitude,
+        latitude: latitude ?? shippingEstimate.origin.latitude,
         shipping_status: "pending",
       },
       { transaction: t }
@@ -279,6 +497,9 @@ exports.createOnlineOrder = async (req, res, next) => {
           expiry: {
             unit: "minutes",
             duration: waveCfg.midtransDeadlineMinutes,
+          },
+          callbacks: {
+            finish: `${(process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, "")}/orders`,
           },
           credit_card: { secure: true },
         };
@@ -363,6 +584,13 @@ exports.createOnlineOrder = async (req, res, next) => {
       order_id: newOrder.id,
       payment_method: chosenMethod,
       payment_deadline: paymentDeadline,
+      preferred_shift: parsedShift,
+      delivery_date: validDeliveryDate,
+      shipping_cost: authoritativeShippingCost,
+      total_payment: totalPayment,
+      distance_km: authoritativeDistance,
+      duration_minutes: shippingEstimate.duration_minutes,
+      distance_source: shippingEstimate.source,
       redirect_url: redirectUrl,
       snap_token: snapToken,
     });
@@ -499,56 +727,21 @@ exports.verifyOrderPayment = async (req, res, next) => {
     }
 
     if (settled) {
-      const prevStatus = order.order_status;
-      await finalizeReservedOrderStock({ orderId: order.id });
-
-      const nextOrderStatus =
-        order.order_status === "pending" || order.order_status === "pending_payment"
-          ? "paid"
-          : order.order_status;
-
-      await order.update({
-        payment_status: "paid",
-        order_status: nextOrderStatus,
+      const nextOrderStatus = await markMidtransOrderPaid({
+        order,
+        payment,
+        rawStatusPayload,
+        midtransStatusLabel,
+        actorId: req.user.id,
+        historyNote: "Pembayaran Non-Tunai Midtrans terverifikasi LUNAS otomatis; menunggu ACC Admin",
       });
-
-      await payment.update({
-        payment_status: "success",
-        raw_response: JSON.stringify(rawStatusPayload || { status: midtransStatusLabel }),
-      });
-
-      await OrderStatusHistory.create({
-        order_id: order.id,
-        changed_by: req.user.id,
-        old_status: prevStatus,
-        new_status: nextOrderStatus,
-        notes: "Pembayaran Non-Tunai Midtrans terverifikasi lunas; masuk antrean ACC Admin",
-      }).catch(() => {});
-
-      const admins = await User.findAll({ where: { role: "admin" }, attributes: ["id"] });
-      await createSafeNotifications([
-        {
-          user_id: order.user_id,
-          title: `Pembayaran Pesanan #${order.id} Lunas`,
-          message: `Pembayaran pesanan #${order.id} telah lunas dan masuk antrean validasi (ACC) Admin.`,
-          type: "order_status",
-          order_id: order.id,
-        },
-        ...admins.map((a) => ({
-          user_id: a.id,
-          title: `Pembayaran Lunas #${order.id} Siap ACC`,
-          message: `Pesanan #${order.id} telah lunas via Midtrans dan menunggu ACC Admin untuk masuk antrean pengantaran Shift.`,
-          type: "order_status",
-          order_id: order.id,
-        })),
-      ]);
 
       return res.status(200).json({
         status: "success",
         payment_status: "paid",
         order_status: nextOrderStatus,
         midtrans_status: midtransStatusLabel,
-        message: "Pembayaran terverifikasi LUNAS! Pesanan masuk antrean ACC Admin untuk dijadwalkan ke Shift pengantaran.",
+        message: "Pembayaran otomatis terverifikasi LUNAS! Pesanan kini tinggal menunggu ACC dari Admin Apotek.",
       });
     }
 
@@ -595,6 +788,17 @@ const orderIncludes = [
 exports.getAllOrders = async (req, res, next) => {
   try {
     await releaseExpiredMidtransOrders().catch(() => {});
+    await syncPendingMidtransOrders({}, req.user?.id || null).catch(() => {});
+    await evaluateWavesDispatchState().catch(() => {});
+    const courierSummary = await getCourierAvailabilitySummary().catch(() => ({
+      total: 0,
+      available: 0,
+      on_delivery: 0,
+      offline: 0,
+      has_available: false,
+      all_on_delivery: false,
+      couriers: [],
+    }));
     const orders = await Order.findAll({
       include: orderIncludes,
       order: [["createdAt", "DESC"]],
@@ -602,6 +806,8 @@ exports.getAllOrders = async (req, res, next) => {
 
     return res.status(200).json({
       status: "success",
+      courier_standby: courierSummary.has_available,
+      courier_summary: courierSummary,
       data: orders.map(serializeOrder),
     });
   } catch (error) {
@@ -613,6 +819,8 @@ exports.getMyOrders = async (req, res, next) => {
   try {
     await releaseExpiredMidtransOrders().catch(() => {});
     const userId = req.user.id;
+    await syncPendingMidtransOrders({ user_id: userId }, userId).catch(() => {});
+    const courierSummary = await getCourierAvailabilitySummary().catch(() => null);
     const orders = await Order.findAll({
       where: { user_id: userId },
       include: orderIncludes,
@@ -621,6 +829,8 @@ exports.getMyOrders = async (req, res, next) => {
 
     return res.status(200).json({
       status: "success",
+      courier_standby: courierSummary ? courierSummary.has_available : true,
+      courier_summary: courierSummary,
       data: orders.map(serializeOrder),
     });
   } catch (error) {
@@ -632,6 +842,7 @@ exports.getOrderById = async (req, res, next) => {
   try {
     await releaseExpiredMidtransOrders().catch(() => {});
     const { id } = req.params;
+    await syncPendingMidtransOrders({ id }, req.user?.id || null).catch(() => {});
     const order = await Order.findByPk(id, {
       include: orderIncludes,
     });
@@ -653,6 +864,7 @@ exports.getOrderById = async (req, res, next) => {
 // 4. ACC / TOLAK PESANAN OLEH ADMIN (+ MASUK ANTREAN SHIFT SAMPIT)
 // ==========================================
 exports.updateOrderStatus = async (req, res, next) => {
+  await syncPendingMidtransOrders({ id: req.params.id }, req.user?.id || null).catch(() => {});
   const t = await sequelize.transaction();
   try {
     const { id } = req.params;
@@ -672,6 +884,37 @@ exports.updateOrderStatus = async (req, res, next) => {
     }
 
     const oldStatus = order.order_status;
+
+    if (
+      (order_status === "processing" || order_status === "ready_to_ship") &&
+      !["processing", "ready_to_ship"].includes(oldStatus)
+    ) {
+      const orderIsCod = isCodOrder(order);
+      if (!orderIsCod && order.payment_status !== "paid" && payment_status !== "paid") {
+        await t.rollback();
+        return res.status(400).json({
+          status: "error",
+          code: "PAYMENT_NOT_VERIFIED",
+          message:
+            "Pesanan Midtrans ini belum terverifikasi lunas. Tunggu hingga pembayaran selesai di Midtrans dan otomatis berstatus LUNAS sebelum ACC.",
+        });
+      }
+
+      const courierSummary = await getCourierAvailabilitySummary(t);
+      if (!courierSummary.has_available) {
+        await t.rollback();
+        const reasonMsg =
+          courierSummary.on_delivery > 0
+            ? `Belum dapat ACC pesanan: kurir sedang dalam perjalanan mengantar paket lain (${courierSummary.on_delivery} kurir di jalan). Tunggu kurir kembali dan menekan status 'Sudah di Apotek'.`
+            : "Belum dapat ACC pesanan: belum ada kurir yang berada di apotek (status 'Sudah di Apotek').";
+        return res.status(400).json({
+          status: "error",
+          code: "COURIER_NOT_AT_PHARMACY",
+          courier_summary: courierSummary,
+          message: reasonMsg,
+        });
+      }
+    }
 
     if (
       (order_status === "cancelled" || order_status === "rejected") &&
@@ -767,13 +1010,13 @@ exports.updateOrderStatus = async (req, res, next) => {
       },
     ];
 
-    if (order_status === "processing" || order_status === "ready_to_ship") {
+    if (order_status === "ready_to_ship") {
       const couriers = await User.findAll({ where: { role: "kurir" }, attributes: ["id"] });
       couriers.forEach((c) => {
         notifs.push({
           user_id: c.id,
-          title: `Tugas Pengantaran Baru #${order.id}`,
-          message: `Pesanan #${order.id} masuk antrean Shift ${assignedWave?.batch_number || 1}${shiftInfo}.`,
+          title: `Pesanan #${order.id} Siap Diantar`,
+          message: `Admin selesai menyiapkan obat untuk Pesanan #${order.id}${shiftInfo}. Silakan ambil paket di apotek.`,
           type: "order_status",
           order_id: order.id,
         });
