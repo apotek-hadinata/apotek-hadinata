@@ -3,6 +3,12 @@ import { useAuth } from "../context/AuthContext";
 import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
 import { DeliveryMapPicker } from "./DeliveryMapPicker";
+import { AccountMenu } from "./AccountMenu";
+import {
+  sanitizePersonName,
+  sanitizePhone,
+  sanitizeAddressLabel,
+} from "../utils/inputSanitizers";
 import {
   ShoppingBag,
   LogOut,
@@ -14,14 +20,29 @@ import {
   CheckCircle2,
   AlertCircle,
   Store,
-  KeyRound,
   MapPin,
   Plus,
   Star,
   Pencil,
   Trash2,
   Home,
+  Phone,
+  Mail,
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  ChevronRight,
 } from "lucide-react";
+
+const getInitials = (name) => {
+  const parts = String(name || "A")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "A";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
 
 export const Navbar = ({
   currentTab,
@@ -47,6 +68,11 @@ export const Navbar = ({
     current_password: "",
     new_password: "",
     confirm_password: "",
+  });
+  const [showPwd, setShowPwd] = useState({
+    current: false,
+    next: false,
+    confirm: false,
   });
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState({ type: "", text: "" });
@@ -231,7 +257,7 @@ export const Navbar = ({
   const handleDeleteAddress = async (id) => {
     const ok = await confirm({
       title: "Hapus Alamat?",
-      message: "Alamat yang dihapus tidak dapat dikembalikan ke buku alamat Anda.",
+      message: "Alamat ini akan dihapus dari Buku Alamat.",
       confirmText: "Ya, Hapus",
       variant: "danger",
     });
@@ -329,8 +355,8 @@ export const Navbar = ({
     try {
       setProfileSaving(true);
       setProfileFeedback({ type: "", text: "" });
-      await updateProfile({ name: profileForm.name, address: profileForm.address });
-      setProfileFeedback({ type: "success", text: "Profil & alamat utama berhasil diperbarui." });
+      await updateProfile({ name: profileForm.name });
+      setProfileFeedback({ type: "success", text: "Profil berhasil diperbarui." });
       setTimeout(() => {
         setIsProfileOpen(false);
       }, 900);
@@ -361,11 +387,11 @@ export const Navbar = ({
       });
       setProfileFeedback({
         type: "success",
-        text: res?.message || "Password akun berhasil diperbarui.",
+        text: res?.message || "Kata sandi berhasil diperbarui.",
       });
       setPasswordForm({ current_password: "", new_password: "", confirm_password: "" });
     } catch (err) {
-      setProfileFeedback({ type: "error", text: err.message || "Gagal mengubah password" });
+      setProfileFeedback({ type: "error", text: err.message || "Gagal mengubah kata sandi" });
     } finally {
       setProfileSaving(false);
     }
@@ -411,7 +437,7 @@ export const Navbar = ({
               onClick={() => onSelectTab("catalog")}
             >
               <Store size={16} />
-              <span>Katalog</span>
+              <span>Produk</span>
             </button>
             <button
               type="button"
@@ -455,36 +481,32 @@ export const Navbar = ({
                     type="button"
                     className={`ml-cart-trigger ${currentTab === "cart" ? "active" : ""}`}
                     onClick={() => onSelectTab("cart")}
-                    aria-label="Troli Belanja"
-                    title="Troli Belanja"
+                    aria-label="Keranjang"
+                    title="Keranjang"
                   >
                     <span className="ml-cart-icon-wrap">
                       <ShoppingBag size={20} />
-                      {cartCount > 0 && <span className="ml-cart-badge">{cartCount}</span>}
+                      {cartCount > 0 && (
+                        <span key={cartCount} className="ml-cart-badge">
+                          {cartCount}
+                        </span>
+                      )}
                     </span>
                   </button>
                 )}
 
-                {/* User Account Button (Desktop; on mobile accessed via Bottom Nav 'Akun') */}
-                <button
-                  type="button"
-                  className="ml-header-action ml-desktop-only"
-                  onClick={handleOpenProfile}
-                  title="Pengaturan Profil & Buku Alamat"
-                >
-                  <User size={18} />
-                  <span>{user?.name?.split(" ")[0] || "Akun"}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="ml-header-action ml-desktop-only"
-                  onClick={logout}
-                  aria-label="Keluar"
-                  title="Keluar"
-                >
-                  <LogOut size={17} />
-                </button>
+                {/* User Account Dropdown (Desktop; on mobile accessed via Bottom Nav 'Akun') */}
+                <span className="admin-topbar-divider ml-desktop-only" aria-hidden="true" />
+                <AccountMenu
+                  className="ml-desktop-only"
+                  isOverlay={isHomeOverlay}
+                  name={user?.name || "Akun"}
+                  email={user?.email}
+                  subtitle={user?.email}
+                  profileLabel="Profil & Alamat"
+                  onOpenProfile={handleOpenProfile}
+                  onLogout={logout}
+                />
               </>
             ) : (
               <>
@@ -501,12 +523,11 @@ export const Navbar = ({
                   type="button"
                   className="ml-cart-trigger"
                   onClick={() => onSelectTab("login")}
-                  aria-label="Troli Belanja"
-                  title="Masuk untuk melihat troli"
+                  aria-label="Keranjang"
+                  title="Masuk untuk melihat keranjang"
                 >
                   <span className="ml-cart-icon-wrap">
                     <ShoppingBag size={20} />
-                    <span className="ml-cart-badge">0</span>
                   </span>
                 </button>
               </>
@@ -532,7 +553,7 @@ export const Navbar = ({
           onClick={() => onSelectTab("catalog")}
         >
           <Store size={20} />
-          <span>Katalog</span>
+          <span>Produk</span>
         </button>
 
         <button
@@ -563,461 +584,605 @@ export const Navbar = ({
         </button>
       </nav>
 
-      {/* MODAL: EDIT USER PROFILE & CHANGE PASSWORD */}
+      {/* MODAL: ACCOUNT CENTER (BIODATA, BUKU ALAMAT, KEAMANAN) */}
       {isProfileOpen && (
-        <div className="modal-overlay" onClick={() => setIsProfileOpen(false)}>
+        <div
+          className="modal-overlay prof-overlay"
+          onClick={() => setIsProfileOpen(false)}
+        >
           <div
-            className="modal-container"
-            style={{ maxWidth: profileTab === "addresses" && showAddAddressForm ? "660px" : "520px" }}
+            className={`prof-modal ${profileTab === "addresses" && showAddAddressForm ? "is-wide" : ""}`}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="modal-header">
-              <div>
-                <h3 style={{ fontSize: "1.02rem", fontWeight: 600 }}>Profil &amp; Keamanan</h3>
-                <span style={{ fontSize: "0.76rem", color: "#6b7280" }}>
-                  {user?.email} • Pelanggan
-                </span>
+            {/* Left Sidebar: Identity + Navigation */}
+            <aside className="prof-sidebar">
+              <div className="prof-sidebar-top">
+                <div className="prof-identity">
+                  <div className="prof-avatar" aria-hidden="true">
+                    <span>{getInitials(user?.name || profileForm.name)}</span>
+                    <span className="prof-avatar-dot" />
+                  </div>
+                  <div className="prof-identity-text">
+                    <div className="prof-identity-name">{user?.name || "Akun Saya"}</div>
+                    <div className="prof-identity-email">{user?.email || "-"}</div>
+                    {user?.phone && (
+                      <div className="prof-identity-phone">
+                        <Phone size={11} strokeWidth={1.8} />
+                        <span>{user.phone}</span>
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="prof-close-mobile"
+                    aria-label="Tutup"
+                    onClick={() => setIsProfileOpen(false)}
+                  >
+                    <X size={18} strokeWidth={1.8} />
+                  </button>
+                </div>
+
+                <nav className="prof-nav" aria-label="Menu akun">
+                  <button
+                    type="button"
+                    className={`prof-nav-item ${profileTab === "biodata" ? "is-active" : ""}`}
+                    onClick={() => {
+                      setProfileTab("biodata");
+                      setProfileFeedback({ type: "", text: "" });
+                    }}
+                  >
+                    <User size={16} strokeWidth={1.7} />
+                    <span>Biodata Diri</span>
+                  </button>
+
+                  {role === "user" && (
+                    <button
+                      type="button"
+                      className={`prof-nav-item ${profileTab === "addresses" ? "is-active" : ""}`}
+                      onClick={() => {
+                        setProfileTab("addresses");
+                        setProfileFeedback({ type: "", text: "" });
+                        fetchAddresses();
+                      }}
+                    >
+                      <MapPin size={16} strokeWidth={1.7} />
+                      <span>Buku Alamat</span>
+                      {addresses.length > 0 && (
+                        <span className="prof-nav-count">{addresses.length}</span>
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className={`prof-nav-item ${profileTab === "password" ? "is-active" : ""}`}
+                    onClick={() => {
+                      setProfileTab("password");
+                      setProfileFeedback({ type: "", text: "" });
+                    }}
+                  >
+                    <ShieldCheck size={16} strokeWidth={1.7} />
+                    <span>Keamanan</span>
+                  </button>
+                </nav>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+
+              <div className="prof-sidebar-footer">
+                {role === "user" && (
+                  <button
+                    type="button"
+                    className="prof-side-action"
+                    onClick={() => {
+                      setIsProfileOpen(false);
+                      onSelectTab("orders");
+                    }}
+                  >
+                    <Package size={15} strokeWidth={1.7} />
+                    <span>Pesanan Saya</span>
+                    <ChevronRight size={14} strokeWidth={1.7} style={{ marginLeft: "auto", opacity: 0.5 }} />
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm"
-                  style={{ color: "#b91c1c", padding: "5px 10px", fontSize: "0.76rem" }}
+                  className="prof-side-logout"
                   onClick={() => {
                     setIsProfileOpen(false);
                     logout();
                   }}
                 >
-                  <LogOut size={13} /> Keluar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsProfileOpen(false)}
-                  style={{ background: "none", border: "none", cursor: "pointer", color: "#6b7280" }}
-                >
-                  <X size={18} />
+                  <LogOut size={15} strokeWidth={1.7} />
+                  <span>Keluar Akun</span>
                 </button>
               </div>
-            </div>
+            </aside>
 
-            {/* Unified Modal Tab Switcher */}
-            <div className="admin-subtabs" style={{ padding: "0 20px", marginBottom: 0 }}>
-              <button
-                type="button"
-                className={`admin-subtab-btn ${profileTab === "biodata" ? "is-active" : ""}`}
-                onClick={() => {
-                  setProfileTab("biodata");
-                  setProfileFeedback({ type: "", text: "" });
-                }}
-              >
-                <User size={14} strokeWidth={1.6} /> Biodata
-              </button>
-              {role === "user" && (
+            {/* Right Main Content Pane */}
+            <section className="prof-main">
+              <header className="prof-main-header">
+                <div>
+                  <h3 className="prof-main-title">
+                    {profileTab === "biodata"
+                      ? "Biodata Diri"
+                      : profileTab === "addresses"
+                      ? "Buku Alamat"
+                      : "Keamanan Akun"}
+                  </h3>
+                  <p className="prof-main-subtitle">
+                    {profileTab === "biodata"
+                      ? "Data identitas untuk pemesanan"
+                      : profileTab === "addresses"
+                      ? "Alamat & titik peta pengantaran"
+                      : "Ubah kata sandi akun"}
+                  </p>
+                </div>
                 <button
                   type="button"
-                  className={`admin-subtab-btn ${profileTab === "addresses" ? "is-active" : ""}`}
-                  onClick={() => {
-                    setProfileTab("addresses");
-                    setProfileFeedback({ type: "", text: "" });
-                    fetchAddresses();
-                  }}
+                  className="prof-close-btn"
+                  aria-label="Tutup"
+                  onClick={() => setIsProfileOpen(false)}
                 >
-                  <MapPin size={14} strokeWidth={1.6} /> Buku Alamat
+                  <X size={18} strokeWidth={1.8} />
                 </button>
-              )}
-              <button
-                type="button"
-                className={`admin-subtab-btn ${profileTab === "password" ? "is-active" : ""}`}
-                onClick={() => {
-                  setProfileTab("password");
-                  setProfileFeedback({ type: "", text: "" });
-                }}
-              >
-                <KeyRound size={14} strokeWidth={1.6} /> Kata Sandi
-              </button>
-            </div>
+              </header>
 
-            {profileTab === "addresses" && (
-              <div className="modal-body" style={{ maxHeight: "72vh", overflowY: "auto" }}>
-                {profileFeedback.text && (
-                  <div
-                    className={`alert alert-${profileFeedback.type === "error" ? "danger" : "success"}`}
-                    style={{ marginBottom: "14px" }}
-                  >
-                    {profileFeedback.type === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
-                    <span>{profileFeedback.text}</span>
-                  </div>
-                )}
-
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-                  <div>
-                    <span style={{ fontSize: "0.86rem", fontWeight: 600, color: "#111827", display: "block" }}>
-                      Buku Alamat Pengantaran
-                    </span>
-                    <span style={{ fontSize: "0.75rem", color: "#6b7280" }}>
-                      Simpan titik peta sekaligus agar ongkir otomatis terhitung saat checkout
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => {
-                      if (showAddAddressForm) {
-                        setShowAddAddressForm(false);
-                        setEditingAddressId(null);
-                        setAddrEstimate(null);
-                      } else {
-                        setEditingAddressId(null);
-                        setAddrEstimate(null);
-                        setNewAddressForm({
-                          label: "Rumah",
-                          recipient_name: user?.name || "",
-                          recipient_phone: user?.phone || "",
-                          address: "",
-                          latitude: null,
-                          longitude: null,
-                          is_default: false,
-                        });
-                        setShowAddAddressForm(true);
-                      }
-                    }}
-                  >
-                    <Plus size={13} />
-                    {showAddAddressForm ? "Batal" : "Tambah Alamat"}
-                  </button>
-                </div>
-
-                {showAddAddressForm && (
-                  <form onSubmit={handleSaveAddress} style={{ background: "#f7f9f8", border: "1px solid rgba(17,24,39,0.09)", padding: "16px", borderRadius: "10px", marginBottom: "16px" }}>
-                    <div style={{ fontSize: "0.84rem", fontWeight: 600, marginBottom: "12px", color: "#111827" }}>
-                      {editingAddressId ? "Ubah Alamat & Titik Peta" : "Tambah Alamat & Titik Peta Baru"}
-                    </div>
-
-                    <div style={{ marginBottom: "12px" }}>
-                      <DeliveryMapPicker
-                        originLat={storeOrigin.lat}
-                        originLng={storeOrigin.lng}
-                        destLat={newAddressForm.latitude}
-                        destLng={newAddressForm.longitude}
-                        routeGeometry={addrEstimate?.route_geometry || null}
-                        routeSource={addrEstimate?.route_source || "osrm"}
-                        onSelectLocation={handleSelectAddressPin}
-                        onDetectGps={handleDetectAddressGps}
-                        detectingGps={detectingGps}
-                      />
-                    </div>
-
-                    {addrEstimate && (
+              {/* TAB: BIODATA */}
+              {profileTab === "biodata" && (
+                <form className="prof-form-shell" onSubmit={handleSaveProfile}>
+                  <div className="prof-main-body">
+                    {profileFeedback.text && (
                       <div
-                        className={`alert ${addrEstimate.is_within_range === false ? "alert-danger" : "alert-success"}`}
-                        style={{ marginBottom: "12px", padding: "8px 12px", fontSize: "0.78rem" }}
+                        className={`alert alert-${profileFeedback.type === "error" ? "danger" : "success"}`}
+                        style={{ marginBottom: "16px" }}
                       >
-                        <MapPin size={14} />
-                        <span>
-                          {addrEstimate.is_within_range === false
-                            ? `Jarak rute ${addrEstimate.distance_km} km melebihi batas maksimal pengantaran apotek.`
-                            : `Titik terkunci • Jarak rute ${addrEstimate.distance_km} km • Estimasi ongkir Rp ${Number(addrEstimate.shipping_cost || 0).toLocaleString("id-ID")}`}
-                        </span>
+                        {profileFeedback.type === "error" ? (
+                          <AlertCircle size={16} />
+                        ) : (
+                          <CheckCircle2 size={16} />
+                        )}
+                        <span>{profileFeedback.text}</span>
                       </div>
                     )}
 
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
-                      <div className="form-group" style={{ margin: 0 }}>
-                        <label className="form-label" style={{ fontSize: "0.75rem" }}>Label (Rumah/Kantor)</label>
-                        <input
-                          type="text"
-                          required
-                          className="form-input"
-                          placeholder="Contoh: Rumah"
-                          value={newAddressForm.label}
-                          onChange={(e) => setNewAddressForm({ ...newAddressForm, label: e.target.value })}
-                        />
+                    <div className="prof-verified-grid">
+                      <div className="prof-verified-card">
+                        <div className="prof-verified-label">
+                          <Mail size={13} strokeWidth={1.7} />
+                          <span>Email</span>
+                          <span className="prof-verified-chip">Terverifikasi</span>
+                        </div>
+                        <div className="prof-verified-value">{user?.email || "-"}</div>
                       </div>
-                      <div className="form-group" style={{ margin: 0 }}>
-                        <label className="form-label" style={{ fontSize: "0.75rem" }}>Nomor HP Penerima</label>
-                        <input
-                          type="tel"
-                          required
-                          className="form-input"
-                          placeholder="08xxxxxxxxxx"
-                          value={newAddressForm.recipient_phone}
-                          onChange={(e) => setNewAddressForm({ ...newAddressForm, recipient_phone: e.target.value })}
-                        />
+                      <div className="prof-verified-card">
+                        <div className="prof-verified-label">
+                          <Phone size={13} strokeWidth={1.7} />
+                          <span>WhatsApp</span>
+                          <span className="prof-verified-chip">Terverifikasi</span>
+                        </div>
+                        <div className="prof-verified-value is-num">{profileForm.phone || "-"}</div>
                       </div>
                     </div>
-                    <div className="form-group" style={{ marginBottom: "10px" }}>
-                      <label className="form-label" style={{ fontSize: "0.75rem" }}>Nama Penerima</label>
+
+                    <div className="prof-field" style={{ marginBottom: 0 }}>
+                      <label className="prof-label" htmlFor="prof-fullname">
+                        Nama Lengkap
+                      </label>
                       <input
+                        id="prof-fullname"
                         type="text"
                         required
-                        className="form-input"
-                        placeholder="Nama lengkap penerima"
-                        value={newAddressForm.recipient_name}
-                        onChange={(e) => setNewAddressForm({ ...newAddressForm, recipient_name: e.target.value })}
+                        minLength={2}
+                        maxLength={80}
+                        className="prof-input"
+                        placeholder="Masukkan nama lengkap"
+                        value={profileForm.name}
+                        onChange={(e) => setProfileForm({ ...profileForm, name: sanitizePersonName(e.target.value) })}
                       />
                     </div>
-                    <div className="form-group" style={{ marginBottom: "10px" }}>
-                      <label className="form-label" style={{ fontSize: "0.75rem" }}>Alamat Lengkap (terisi otomatis dari peta, bisa ditambah patokan)</label>
-                      <textarea
-                        rows={2}
-                        required
-                        className="form-textarea"
-                        placeholder="Nama jalan, nomor rumah, RT/RW, patokan..."
-                        value={newAddressForm.address}
-                        onChange={(e) => setNewAddressForm({ ...newAddressForm, address: e.target.value })}
-                      />
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <label style={{ fontSize: "0.78rem", display: "flex", alignItems: "center", gap: "6px", cursor: "pointer" }}>
-                        <input
-                          type="checkbox"
-                          checked={newAddressForm.is_default}
-                          onChange={(e) => setNewAddressForm({ ...newAddressForm, is_default: e.target.checked })}
-                        />
-                        Jadikan alamat utama
-                      </label>
-                      <button type="submit" className="btn btn-primary btn-sm" disabled={profileSaving}>
-                        {profileSaving ? "Menyimpan..." : "Simpan Alamat"}
-                      </button>
-                    </div>
-                  </form>
-                )}
+                  </div>
 
-                {loadingAddresses ? (
-                  <div style={{ textAlign: "center", padding: "20px" }}>
-                    <div className="spinner-sm" style={{ margin: "0 auto 8px" }}></div>
-                    <span style={{ fontSize: "0.8rem", color: "var(--color-text-muted)" }}>Memuat alamat...</span>
+                  <div className="prof-main-footer">
+                    <button
+                      type="button"
+                      className="prof-btn-ghost"
+                      onClick={() => setIsProfileOpen(false)}
+                    >
+                      Batal
+                    </button>
+                    <button type="submit" className="prof-btn-primary" disabled={profileSaving}>
+                      {profileSaving ? "Menyimpan..." : "Simpan Perubahan"}
+                    </button>
                   </div>
-                ) : addresses.length === 0 ? (
-                  <div style={{ textAlign: "center", padding: "24px", color: "var(--color-text-muted)", fontSize: "0.85rem" }}>
-                    Belum ada alamat tersimpan di buku alamat.
-                  </div>
-                ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                    {addresses.map((addr) => (
+                </form>
+              )}
+
+              {/* TAB: BUKU ALAMAT */}
+              {profileTab === "addresses" && (
+                <div className="prof-form-shell">
+                  <div className="prof-main-body">
+                    {profileFeedback.text && (
                       <div
-                        key={addr.id}
-                        style={{
-                          border: addr.is_default ? "1.5px solid var(--color-primary)" : "1px solid var(--color-border)",
-                          borderRadius: "var(--radius-sm)",
-                          padding: "12px",
-                          background: addr.is_default ? "var(--color-primary-light)" : "var(--color-surface)",
+                        className={`alert alert-${profileFeedback.type === "error" ? "danger" : "success"}`}
+                        style={{ marginBottom: "16px" }}
+                      >
+                        {profileFeedback.type === "error" ? (
+                          <AlertCircle size={16} />
+                        ) : (
+                          <CheckCircle2 size={16} />
+                        )}
+                        <span>{profileFeedback.text}</span>
+                      </div>
+                    )}
+
+                    <div className="prof-addr-toolbar">
+                      <span className="prof-addr-count">
+                        {addresses.length > 0
+                          ? `${addresses.length} alamat tersimpan`
+                          : "Belum ada alamat tersimpan"}
+                      </span>
+                      <button
+                        type="button"
+                        className={showAddAddressForm ? "prof-btn-ghost is-sm" : "prof-btn-outline is-sm"}
+                        onClick={() => {
+                          if (showAddAddressForm) {
+                            setShowAddAddressForm(false);
+                            setEditingAddressId(null);
+                            setAddrEstimate(null);
+                          } else {
+                            setEditingAddressId(null);
+                            setAddrEstimate(null);
+                            setNewAddressForm({
+                              label: "Rumah",
+                              recipient_name: user?.name || "",
+                              recipient_phone: user?.phone || "",
+                              address: "",
+                              latitude: null,
+                              longitude: null,
+                              is_default: addresses.length === 0,
+                            });
+                            setShowAddAddressForm(true);
+                          }
                         }}
                       >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                            <span style={{ fontWeight: 700, fontSize: "0.9rem" }}>{addr.label}</span>
-                            {addr.is_default && (
-                              <span className="badge badge-user" style={{ fontSize: "0.68rem" }}>
-                                Utama
-                              </span>
-                            )}
-                            {Number(addr.latitude) && Number(addr.longitude) ? (
-                              <span className="badge" style={{ fontSize: "0.68rem", background: "#edf7f6", color: "#0f766e", border: "1px solid rgba(15,118,110,0.2)" }}>
-                                <MapPin size={10} /> Titik peta tersimpan
-                              </span>
-                            ) : null}
+                        {showAddAddressForm ? <X size={13} strokeWidth={1.8} /> : <Plus size={14} strokeWidth={1.8} />}
+                        <span>{showAddAddressForm ? "Batal" : "Tambah Alamat"}</span>
+                      </button>
+                    </div>
+
+                    {showAddAddressForm && (
+                      <form onSubmit={handleSaveAddress} className="prof-addr-form">
+                        <div className="prof-addr-form-title">
+                          {editingAddressId ? "Ubah Alamat" : "Alamat Pengantaran Baru"}
+                        </div>
+
+                        <div style={{ marginBottom: "12px" }}>
+                          <DeliveryMapPicker
+                            originLat={storeOrigin.lat}
+                            originLng={storeOrigin.lng}
+                            destLat={newAddressForm.latitude}
+                            destLng={newAddressForm.longitude}
+                            routeGeometry={addrEstimate?.route_geometry || null}
+                            routeSource={addrEstimate?.route_source || "osrm"}
+                            onSelectLocation={handleSelectAddressPin}
+                            onDetectGps={handleDetectAddressGps}
+                            detectingGps={detectingGps}
+                          />
+                        </div>
+
+                        {addrEstimate && (
+                          <div
+                            className={`alert ${addrEstimate.is_within_range === false ? "alert-danger" : "alert-success"}`}
+                            style={{ marginBottom: "12px", padding: "8px 12px", fontSize: "0.78rem" }}
+                          >
+                            <MapPin size={14} />
+                            <span>
+                              {addrEstimate.is_within_range === false
+                                ? `Lokasi berada di luar jangkauan pengantaran apotek (${addrEstimate.distance_km} km).`
+                                : `Titik lokasi tersimpan • Estimasi ongkir Rp ${Number(addrEstimate.shipping_cost || 0).toLocaleString("id-ID")}`}
+                            </span>
                           </div>
-                          <div style={{ display: "flex", gap: "6px" }}>
-                            {!addr.is_default && (
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                style={{ padding: "2px 8px", fontSize: "0.72rem" }}
-                                onClick={() => handleSetDefaultAddress(addr.id)}
-                              >
-                                <Star size={11} /> Jadikan Utama
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              style={{ padding: "2px 8px", fontSize: "0.72rem" }}
-                              onClick={() => handleStartEditAddress(addr)}
-                              title="Ubah alamat"
-                            >
-                              <Pencil size={11} /> Ubah
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-icon-danger"
-                              onClick={() => handleDeleteAddress(addr.id)}
-                              title="Hapus alamat"
-                            >
-                              <Trash2 size={13} />
-                            </button>
+                        )}
+
+                        <div className="prof-field-grid">
+                          <div className="prof-field" style={{ marginBottom: 0 }}>
+                            <label className="prof-label">Label Alamat</label>
+                            <input
+                              type="text"
+                              required
+                              minLength={2}
+                              maxLength={30}
+                              className="prof-input"
+                              placeholder="Rumah / Kantor"
+                              value={newAddressForm.label}
+                              onChange={(e) =>
+                                setNewAddressForm({ ...newAddressForm, label: sanitizeAddressLabel(e.target.value) })
+                              }
+                            />
+                          </div>
+                          <div className="prof-field" style={{ marginBottom: 0 }}>
+                            <label className="prof-label">Nomor HP Penerima</label>
+                            <input
+                              type="tel"
+                              inputMode="tel"
+                              required
+                              minLength={9}
+                              maxLength={18}
+                              className="prof-input"
+                              placeholder="08xxxxxxxxxx"
+                              value={newAddressForm.recipient_phone}
+                              onChange={(e) =>
+                                setNewAddressForm({
+                                  ...newAddressForm,
+                                  recipient_phone: sanitizePhone(e.target.value),
+                                })
+                              }
+                            />
                           </div>
                         </div>
-                        <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--color-text-main)" }}>
-                          {addr.recipient_name} ({addr.recipient_phone})
+
+                        <div className="prof-field" style={{ marginTop: "10px" }}>
+                          <label className="prof-label">Nama Penerima</label>
+                          <input
+                            type="text"
+                            required
+                            minLength={2}
+                            maxLength={80}
+                            className="prof-input"
+                            placeholder="Nama penerima"
+                            value={newAddressForm.recipient_name}
+                            onChange={(e) =>
+                              setNewAddressForm({
+                                ...newAddressForm,
+                                recipient_name: sanitizePersonName(e.target.value),
+                              })
+                            }
+                          />
                         </div>
-                        <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)", marginTop: "4px" }}>
-                          {addr.address}
+
+                        <div className="prof-field" style={{ marginBottom: "10px" }}>
+                          <label className="prof-label">Alamat Lengkap</label>
+                          <textarea
+                            rows={2}
+                            required
+                            className="prof-textarea"
+                            placeholder="Nama jalan, nomor rumah, patokan"
+                            value={newAddressForm.address}
+                            onChange={(e) => setNewAddressForm({ ...newAddressForm, address: e.target.value })}
+                          />
                         </div>
+
+                        <div className="prof-addr-form-footer">
+                          <label className="prof-checkbox-label">
+                            <input
+                              type="checkbox"
+                              checked={newAddressForm.is_default}
+                              onChange={(e) =>
+                                setNewAddressForm({ ...newAddressForm, is_default: e.target.checked })
+                              }
+                            />
+                            <span>Jadikan alamat utama</span>
+                          </label>
+                          <button type="submit" className="prof-btn-primary is-sm" disabled={profileSaving}>
+                            {profileSaving ? "Menyimpan..." : "Simpan Alamat"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {loadingAddresses ? (
+                      <div className="prof-empty-state">
+                        <div className="spinner-sm" style={{ margin: "0 auto 8px" }} />
+                        <span>Memuat daftar alamat...</span>
                       </div>
-                    ))}
-                  </div>
-                )}
+                    ) : addresses.length === 0 ? (
+                      <div className="prof-empty-state">
+                        <MapPin size={22} strokeWidth={1.5} style={{ color: "#94a3b8", marginBottom: "8px" }} />
+                        <div style={{ fontWeight: 600, color: "#0f172a", marginBottom: "4px" }}>
+                          Belum ada alamat tersimpan
+                        </div>
+                        <span>Tambahkan alamat agar proses checkout lebih cepat</span>
+                      </div>
+                    ) : (
+                      <div className="prof-addr-list">
+                        {addresses.map((addr) => {
+                          const hasPin = Boolean(Number(addr.latitude) && Number(addr.longitude));
+                          return (
+                            <article
+                              key={addr.id}
+                              className={`prof-addr-card ${addr.is_default ? "is-default" : ""}`}
+                            >
+                              <div className="prof-addr-top">
+                                <div className="prof-addr-badges">
+                                  <span className="prof-addr-label">{addr.label}</span>
+                                  {addr.is_default && <span className="prof-pill-primary">Utama</span>}
+                                  {hasPin && (
+                                    <span className="prof-pill-pin">
+                                      <MapPin size={11} strokeWidth={1.8} />
+                                      Titik peta
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
 
-                <div className="modal-footer" style={{ marginTop: "14px", padding: "10px 0 0" }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setIsProfileOpen(false)}
-                  >
-                    Tutup
-                  </button>
+                              <div className="prof-addr-recipient">
+                                <span>{addr.recipient_name}</span>
+                                <span className="prof-dot">·</span>
+                                <span className="is-num">{addr.recipient_phone}</span>
+                              </div>
+                              <p className="prof-addr-text">{addr.address}</p>
+
+                              <div className="prof-addr-actions">
+                                <button
+                                  type="button"
+                                  className="prof-addr-link"
+                                  onClick={() => handleStartEditAddress(addr)}
+                                >
+                                  <Pencil size={13} strokeWidth={1.7} />
+                                  <span>Ubah</span>
+                                </button>
+                                {!addr.is_default && (
+                                  <button
+                                    type="button"
+                                    className="prof-addr-link"
+                                    onClick={() => handleSetDefaultAddress(addr.id)}
+                                  >
+                                    <Star size={13} strokeWidth={1.7} />
+                                    <span>Jadikan Utama</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="prof-addr-link is-danger"
+                                  style={{ marginLeft: "auto" }}
+                                  onClick={() => handleDeleteAddress(addr.id)}
+                                >
+                                  <Trash2 size={13} strokeWidth={1.7} />
+                                  <span>Hapus</span>
+                                </button>
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
+              )}
+
+              {/* TAB: KEAMANAN / KATA SANDI */}
+              {profileTab === "password" && (
+                <form className="prof-form-shell" onSubmit={handleChangePassword}>
+                  <div className="prof-main-body">
+                    {profileFeedback.text && (
+                      <div
+                        className={`alert alert-${profileFeedback.type === "error" ? "danger" : "success"}`}
+                        style={{ marginBottom: "16px" }}
+                      >
+                        {profileFeedback.type === "error" ? (
+                          <AlertCircle size={16} />
+                        ) : (
+                          <CheckCircle2 size={16} />
+                        )}
+                        <span>{profileFeedback.text}</span>
+                      </div>
+                    )}
+
+                    <div className="prof-field">
+                      <label className="prof-label" htmlFor="prof-pwd-current">
+                        Kata Sandi Saat Ini
+                      </label>
+                      <div className="prof-pwd-wrap">
+                        <input
+                          id="prof-pwd-current"
+                          type={showPwd.current ? "text" : "password"}
+                          required
+                          className="prof-input has-icon-right"
+                          placeholder="Masukkan kata sandi saat ini"
+                          value={passwordForm.current_password}
+                          onChange={(e) =>
+                            setPasswordForm({ ...passwordForm, current_password: e.target.value })
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="prof-pwd-toggle"
+                          aria-label={showPwd.current ? "Sembunyikan kata sandi" : "Lihat kata sandi"}
+                          onClick={() => setShowPwd((p) => ({ ...p, current: !p.current }))}
+                        >
+                          {showPwd.current ? <EyeOff size={16} /> : <Eye size={16} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="prof-field">
+                      <label className="prof-label" htmlFor="prof-pwd-new">
+                        Kata Sandi Baru
+                      </label>
+                      <div className="prof-pwd-wrap">
+                        <input
+                          id="prof-pwd-new"
+                          type={showPwd.next ? "text" : "password"}
+                          required
+                          minLength={6}
+                          className="prof-input has-icon-right"
+                          placeholder="Minimal 6 karakter"
+                          value={passwordForm.new_password}
+                          onChange={(e) =>
+                            setPasswordForm({ ...passwordForm, new_password: e.target.value })
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="prof-pwd-toggle"
+                          aria-label={showPwd.next ? "Sembunyikan kata sandi" : "Lihat kata sandi"}
+                          onClick={() => setShowPwd((p) => ({ ...p, next: !p.next }))}
+                        >
+                          {showPwd.next ? <EyeOff size={16} /> : <Eye size={16} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="prof-field" style={{ marginBottom: 0 }}>
+                      <label className="prof-label" htmlFor="prof-pwd-confirm">
+                        Konfirmasi Kata Sandi Baru
+                      </label>
+                      <div className="prof-pwd-wrap">
+                        <input
+                          id="prof-pwd-confirm"
+                          type={showPwd.confirm ? "text" : "password"}
+                          required
+                          minLength={6}
+                          className="prof-input has-icon-right"
+                          placeholder="Ketik ulang kata sandi baru"
+                          value={passwordForm.confirm_password}
+                          onChange={(e) =>
+                            setPasswordForm({ ...passwordForm, confirm_password: e.target.value })
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="prof-pwd-toggle"
+                          aria-label={showPwd.confirm ? "Sembunyikan kata sandi" : "Lihat kata sandi"}
+                          onClick={() => setShowPwd((p) => ({ ...p, confirm: !p.confirm }))}
+                        >
+                          {showPwd.confirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                        </button>
+                      </div>
+                      <span className="prof-hint">
+                        Minimal 6 karakter
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="prof-main-footer">
+                    <button
+                      type="button"
+                      className="prof-btn-ghost"
+                      onClick={() => setIsProfileOpen(false)}
+                    >
+                      Batal
+                    </button>
+                    <button type="submit" className="prof-btn-primary" disabled={profileSaving}>
+                      {profileSaving ? "Memperbarui..." : "Perbarui Kata Sandi"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Mobile-only footer logout */}
+              <div className="prof-mobile-logout-bar">
+                <button
+                  type="button"
+                  className="prof-side-logout"
+                  onClick={() => {
+                    setIsProfileOpen(false);
+                    logout();
+                  }}
+                >
+                  <LogOut size={15} strokeWidth={1.7} />
+                  <span>Keluar Akun</span>
+                </button>
               </div>
-            )}
-
-            {profileTab === "biodata" && (
-              <form onSubmit={handleSaveProfile}>
-                <div className="modal-body">
-                  {profileFeedback.text && (
-                    <div
-                      className={`alert alert-${profileFeedback.type === "error" ? "danger" : "success"}`}
-                      style={{ marginBottom: "14px" }}
-                    >
-                      {profileFeedback.type === "error" ? (
-                        <AlertCircle size={16} />
-                      ) : (
-                        <CheckCircle2 size={16} />
-                      )}
-                      <span>{profileFeedback.text}</span>
-                    </div>
-                  )}
-
-                  <div className="form-group">
-                    <label className="form-label">Nama Lengkap</label>
-                    <input
-                      type="text"
-                      required
-                      className="form-input"
-                      value={profileForm.name}
-                      onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Nomor Telepon / WhatsApp</label>
-                    <input
-                      type="tel"
-                      disabled
-                      readOnly
-                      className="form-input"
-                      placeholder="08xxxxxxxxxx"
-                      value={profileForm.phone}
-                      style={{ background: "var(--color-bg)", cursor: "not-allowed", opacity: 0.8 }}
-                    />
-                    <span style={{ fontSize: "0.72rem", color: "var(--color-text-muted)", marginTop: "4px", display: "block" }}>
-                      Email dan nomor WhatsApp terverifikasi tidak dapat diubah.
-                    </span>
-                  </div>
-
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Alamat Pengiriman Utama</label>
-                    <textarea
-                      rows={3}
-                      className="form-textarea"
-                      placeholder="Alamat lengkap rumah atau kantor (otomatis terisi saat checkout)"
-                      value={profileForm.address}
-                      onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="modal-footer">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setIsProfileOpen(false)}
-                  >
-                    Tutup
-                  </button>
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={profileSaving}>
-                    {profileSaving ? "Menyimpan..." : "Simpan Biodata"}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {profileTab === "password" && (
-              <form onSubmit={handleChangePassword}>
-                <div className="modal-body">
-                  {profileFeedback.text && (
-                    <div
-                      className={`alert alert-${profileFeedback.type === "error" ? "danger" : "success"}`}
-                      style={{ marginBottom: "14px" }}
-                    >
-                      {profileFeedback.type === "error" ? (
-                        <AlertCircle size={16} />
-                      ) : (
-                        <CheckCircle2 size={16} />
-                      )}
-                      <span>{profileFeedback.text}</span>
-                    </div>
-                  )}
-
-                  <div className="form-group">
-                    <label className="form-label">Password Saat Ini *</label>
-                    <input
-                      type="password"
-                      required
-                      className="form-input"
-                      placeholder="Masukkan password aktif Anda"
-                      value={passwordForm.current_password}
-                      onChange={(e) =>
-                        setPasswordForm({ ...passwordForm, current_password: e.target.value })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Password Baru * (Min. 6 Karakter)</label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      className="form-input"
-                      placeholder="Masukkan password baru"
-                      value={passwordForm.new_password}
-                      onChange={(e) =>
-                        setPasswordForm({ ...passwordForm, new_password: e.target.value })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Konfirmasi Password Baru *</label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      className="form-input"
-                      placeholder="Ketik ulang password baru"
-                      value={passwordForm.confirm_password}
-                      onChange={(e) =>
-                        setPasswordForm({ ...passwordForm, confirm_password: e.target.value })
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div className="modal-footer">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setIsProfileOpen(false)}
-                  >
-                    Tutup
-                  </button>
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={profileSaving}>
-                    {profileSaving ? "Memperbarui..." : "Perbarui Password"}
-                  </button>
-                </div>
-              </form>
-            )}
+            </section>
           </div>
         </div>
       )}

@@ -1,14 +1,34 @@
 "use strict";
+const { Op, fn, col, where } = require("sequelize");
 const { Category } = require("../models");
+
+const normalizeName = (val) => String(val || "").trim().replace(/\s+/g, " ");
+
+const findDuplicateCategory = async (name, excludeId = null) => {
+  const conditions = [where(fn("LOWER", col("name")), name.toLowerCase())];
+  if (excludeId !== null) {
+    conditions.push({ id: { [Op.ne]: excludeId } });
+  }
+  return Category.findOne({ where: { [Op.and]: conditions } });
+};
 
 // 1. Membuat Kategori Baru (Create)
 exports.createCategory = async (req, res, next) => {
   try {
-    const { name, desc } = req.body;
+    const cleanName = normalizeName(req.body.name);
+    const cleanDesc = typeof req.body.desc === "string" ? req.body.desc.trim() : "";
+
+    const existing = await findDuplicateCategory(cleanName);
+    if (existing) {
+      return res.status(409).json({
+        status: "error",
+        message: `Kategori "${existing.name}" sudah terdaftar.`,
+      });
+    }
 
     const newCategory = await Category.create({
-      name,
-      desc: desc || null,
+      name: cleanName,
+      desc: cleanDesc || null,
     });
 
     return res.status(201).json({
@@ -65,10 +85,21 @@ exports.updateCategory = async (req, res, next) => {
       return res.status(404).json({ message: "Kategori tidak ditemukan" });
     }
 
-    // Melakukan update (jika field tidak dikirim/kosong, tetap pertahankan data lama di DB)
+    const cleanName = name !== undefined ? normalizeName(name) : category.name;
+    const existing = await findDuplicateCategory(cleanName, category.id);
+    if (existing) {
+      return res.status(409).json({
+        status: "error",
+        message: `Kategori "${existing.name}" sudah terdaftar.`,
+      });
+    }
+
+    const cleanDesc =
+      desc !== undefined ? (typeof desc === "string" ? desc.trim() || null : desc) : category.desc;
+
     await category.update({
-      name: name || category.name,
-      desc: desc !== undefined ? desc : category.desc,
+      name: cleanName,
+      desc: cleanDesc,
     });
 
     return res.status(200).json({

@@ -3,7 +3,6 @@ import {
   X,
   QrCode,
   Building2,
-  Wallet,
   CheckCircle2,
   Copy,
   Check,
@@ -13,12 +12,14 @@ import {
 } from "lucide-react";
 import { api } from "../services/api";
 
-const CHANNELS = [
-  { id: "QRIS", label: "QRIS", desc: "Scan semua e-wallet & m-banking", icon: QrCode },
-  { id: "VA_BCA", label: "BCA Virtual Account", desc: "Transfer otomatis via BCA", icon: Building2 },
-  { id: "VA_BRI", label: "BRI Virtual Account", desc: "Transfer otomatis via BRIVA", icon: Building2 },
-  { id: "GOPAY", label: "GoPay / E-Wallet", desc: "Pembayaran instan aplikasi", icon: Wallet },
-];
+const CHANNEL_META = {
+  QRIS: { label: "QRIS", desc: "Scan lewat e-wallet atau mobile banking", isQris: true },
+  VA_BRI: { label: "Bank BRI (BRIVA)", desc: "BRI Virtual Account", prefix: "880800" },
+  VA_BNI: { label: "Bank BNI", desc: "BNI Virtual Account", prefix: "824100" },
+  VA_BCA: { label: "Bank BCA", desc: "BCA Virtual Account", prefix: "390100" },
+  VA_MANDIRI: { label: "Bank Mandiri", desc: "Mandiri Bill Payment", prefix: "700120" },
+  VA_PERMATA: { label: "Bank Permata", desc: "Permata Virtual Account", prefix: "852800" },
+};
 
 export const SimulatedMidtransModal = ({
   isOpen,
@@ -26,28 +27,30 @@ export const SimulatedMidtransModal = ({
   orderId,
   amount,
   paymentDeadline,
+  initialChannel = "VA_BRI",
   onSuccess,
 }) => {
-  const [channel, setChannel] = useState("QRIS");
   const [paying, setPaying] = useState(false);
   const [paidSuccess, setPaidSuccess] = useState(false);
   const [copied, setCopied] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
+  const activeChannel = CHANNEL_META[initialChannel] ? initialChannel : "VA_BRI";
+  const meta = CHANNEL_META[activeChannel];
+
   useEffect(() => {
     if (isOpen) {
-      setChannel("QRIS");
       setPaying(false);
       setPaidSuccess(false);
       setCopied(false);
       setErrorMsg("");
     }
-  }, [isOpen, orderId]);
+  }, [isOpen, orderId, initialChannel]);
 
   if (!isOpen || !orderId) return null;
 
-  const vaNumber = `80777000${String(orderId).padStart(6, "0")}`;
-  const qrisRef = `QRIS-HADINATA-${orderId}`;
+  const vaNumber = `${meta.prefix || "807770"}${String(orderId).padStart(8, "0")}`;
+  const qrisRef = `QRIS-HADINATA-${String(orderId).padStart(4, "0")}`;
 
   const handleCopy = async (text) => {
     try {
@@ -63,7 +66,7 @@ export const SimulatedMidtransModal = ({
     try {
       setPaying(true);
       setErrorMsg("");
-      const res = await api.verifyOrderPayment(orderId, true);
+      const res = await api.verifyOrderPayment(orderId, true, activeChannel);
       if (res?.payment_status === "paid") {
         setPaidSuccess(true);
         if (onSuccess) {
@@ -73,7 +76,7 @@ export const SimulatedMidtransModal = ({
         setErrorMsg(res?.message || "Pembayaran belum terkonfirmasi.");
       }
     } catch (err) {
-      setErrorMsg(err.message || "Gagal memproses simulasi pembayaran.");
+      setErrorMsg(err.message || "Gagal memproses pembayaran.");
     } finally {
       setPaying(false);
     }
@@ -83,74 +86,78 @@ export const SimulatedMidtransModal = ({
     <div className="modal-overlay" onClick={onClose}>
       <div
         className="modal-container"
-        style={{ maxWidth: "480px", overflow: "hidden" }}
+        style={{ maxWidth: "440px" }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header Midtrans Snap Style */}
+        {/* Clean Header */}
         <div
           style={{
-            background: "linear-gradient(135deg, #0b2e4d 0%, #0d5c46 100%)",
-            color: "#ffffff",
             padding: "16px 20px",
+            borderBottom: "1px solid rgba(15, 23, 42, 0.08)",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            gap: "10px",
+            gap: "12px",
+            background: "#ffffff",
           }}
         >
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-              <strong style={{ fontSize: "1.02rem", letterSpacing: "0.01em" }}>
-                Pembayaran Online
-              </strong>
-              <span
-                style={{
-                  background: "#facc15",
-                  color: "#422006",
-                  fontSize: "0.66rem",
-                  fontWeight: 800,
-                  padding: "2px 8px",
-                  borderRadius: "999px",
-                  letterSpacing: "0.04em",
-                }}
-              >
-                MODE SIMULASI
-              </span>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+            <div
+              style={{
+                width: "36px",
+                height: "36px",
+                borderRadius: "10px",
+                background: "#f0fdfa",
+                color: "#0f766e",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              {meta.isQris ? <QrCode size={18} /> : <Building2 size={18} />}
             </div>
-            <div style={{ fontSize: "0.75rem", opacity: 0.85, marginTop: "3px" }}>
-              Apotek Hadinata • Order ID #{orderId}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: "0.95rem", fontWeight: 600, color: "#0f172a", lineHeight: 1.3 }}>
+                {meta.label}
+              </div>
+              <div style={{ fontSize: "0.74rem", color: "#64748b", marginTop: "2px" }}>
+                Apotek Hadinata · Pembayaran
+              </div>
             </div>
           </div>
+
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup"
             style={{
-              background: "rgba(255,255,255,0.14)",
-              border: "none",
-              borderRadius: "6px",
-              color: "#ffffff",
+              background: "#f8fafc",
+              border: "1px solid rgba(15, 23, 42, 0.08)",
+              borderRadius: "999px",
+              color: "#64748b",
               cursor: "pointer",
-              width: "30px",
-              height: "30px",
+              width: "32px",
+              height: "32px",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
+              flexShrink: 0,
             }}
           >
             <X size={16} />
           </button>
         </div>
 
-        <div className="modal-body" style={{ padding: "18px 20px" }}>
+        <div className="modal-body" style={{ padding: "18px 20px 20px" }}>
           {/* Ringkasan Tagihan */}
           <div
             style={{
-              background: "var(--color-bg)",
-              border: "1px solid var(--color-border)",
-              borderRadius: "var(--radius-sm)",
+              background: "#f8faf9",
+              border: "1px solid rgba(15, 23, 42, 0.07)",
+              borderRadius: "12px",
               padding: "12px 14px",
-              marginBottom: "14px",
+              marginBottom: "16px",
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
@@ -158,22 +165,29 @@ export const SimulatedMidtransModal = ({
             }}
           >
             <div>
-              <div style={{ fontSize: "0.74rem", color: "var(--color-text-muted)" }}>
-                Total Pembayaran
-              </div>
+              <div style={{ fontSize: "0.74rem", color: "#64748b" }}>Total Pembayaran</div>
               <div
                 style={{
-                  fontSize: "1.25rem",
-                  fontWeight: 800,
-                  fontFamily: "var(--font-display)",
-                  color: "var(--color-primary)",
+                  fontSize: "1.22rem",
+                  fontWeight: 700,
+                  color: "#0f172a",
+                  fontVariantNumeric: "tabular-nums",
+                  marginTop: "2px",
                 }}
               >
                 Rp {Number(amount || 0).toLocaleString("id-ID")}
               </div>
             </div>
             {paymentDeadline && !paidSuccess && (
-              <div style={{ textAlign: "right", fontSize: "0.73rem", color: "var(--color-warning)", fontWeight: 600 }}>
+              <div
+                style={{
+                  textAlign: "right",
+                  fontSize: "0.74rem",
+                  color: "#b45309",
+                  fontWeight: 600,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
                 <Clock size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} />
                 Batas{" "}
                 {new Date(paymentDeadline).toLocaleTimeString("id-ID", {
@@ -186,7 +200,7 @@ export const SimulatedMidtransModal = ({
           </div>
 
           {errorMsg && (
-            <div className="alert alert-danger" style={{ marginBottom: "12px", fontSize: "0.82rem" }}>
+            <div className="alert alert-danger" style={{ marginBottom: "14px", fontSize: "0.82rem" }}>
               <AlertCircle size={15} />
               <span>{errorMsg}</span>
             </div>
@@ -197,152 +211,99 @@ export const SimulatedMidtransModal = ({
               style={{
                 textAlign: "center",
                 padding: "20px 14px",
-                background: "var(--color-primary-light)",
-                border: "1px solid var(--color-primary-border)",
-                borderRadius: "var(--radius-md)",
+                background: "#f0fdfa",
+                border: "1px solid rgba(15, 118, 110, 0.2)",
+                borderRadius: "12px",
               }}
             >
-              <CheckCircle2 size={42} color="var(--color-primary)" style={{ margin: "0 auto 10px" }} />
-              <h4 style={{ fontSize: "1.08rem", marginBottom: "6px", color: "var(--color-text-main)" }}>
-                Pembayaran Lunas!
+              <CheckCircle2 size={40} color="#0f766e" style={{ margin: "0 auto 10px" }} />
+              <h4 style={{ fontSize: "1.04rem", marginBottom: "6px", color: "#0f172a" }}>
+                Pembayaran Lunas
               </h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)", marginBottom: "16px" }}>
-                Pembayaran otomatis terverifikasi LUNAS! Pesanan #{orderId} kini tinggal menunggu ACC dari Admin Apotek.
+              <p style={{ fontSize: "0.84rem", color: "#475569", marginBottom: "16px" }}>
+                Pembayaran diterima. Pesanan segera diproses apotek.
               </p>
               <button type="button" className="btn btn-primary btn-block" onClick={onClose}>
-                Selesai &amp; Tutup
+                Selesai
               </button>
             </div>
           ) : (
             <>
-              {/* Pilihan Kanal Pembayaran */}
-              <div style={{ marginBottom: "14px" }}>
-                <div style={{ fontSize: "0.78rem", fontWeight: 700, marginBottom: "8px", color: "var(--color-text-main)" }}>
-                  Pilih Metode Pembayaran
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                  {CHANNELS.map((ch) => {
-                    const Icon = ch.icon;
-                    const active = channel === ch.id;
-                    return (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => setChannel(ch.id)}
-                        style={{
-                          textAlign: "left",
-                          padding: "9px 10px",
-                          borderRadius: "var(--radius-sm)",
-                          border: active
-                            ? "1.5px solid var(--color-primary)"
-                            : "1px solid var(--color-border)",
-                          background: active ? "var(--color-primary-light)" : "#ffffff",
-                          cursor: "pointer",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "8px",
-                        }}
-                      >
-                        <Icon
-                          size={16}
-                          color={active ? "var(--color-primary)" : "var(--color-text-muted)"}
-                          style={{ flexShrink: 0 }}
-                        />
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--color-text-main)" }}>
-                            {ch.label}
-                          </div>
-                          <div style={{ fontSize: "0.68rem", color: "var(--color-text-muted)" }}>
-                            {ch.desc}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Detail Instruksi Kanal */}
+              {/* Instruksi Kanal Terpilih */}
               <div
                 style={{
-                  border: "1px dashed var(--color-border-strong)",
-                  borderRadius: "var(--radius-sm)",
-                  padding: "14px",
+                  border: "1px dashed rgba(15, 23, 42, 0.16)",
+                  borderRadius: "12px",
+                  padding: "18px 14px",
                   background: "#fafcfb",
-                  marginBottom: "14px",
+                  marginBottom: "16px",
                   textAlign: "center",
                 }}
               >
-                {channel === "QRIS" && (
+                {meta.isQris ? (
                   <>
                     <div
                       style={{
-                        width: "120px",
-                        height: "120px",
+                        width: "132px",
+                        height: "132px",
                         margin: "0 auto 10px",
                         background: "#ffffff",
-                        border: "1px solid var(--color-border)",
-                        borderRadius: "8px",
+                        border: "1px solid rgba(15, 23, 42, 0.08)",
+                        borderRadius: "10px",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
                       }}
                     >
-                      <QrCode size={88} strokeWidth={1.6} color="#0f172a" />
+                      <QrCode size={96} strokeWidth={1.5} color="#0f172a" />
                     </div>
-                    <div style={{ fontSize: "0.8rem", fontWeight: 700, fontFamily: "var(--font-mono)" }}>
+                    <div style={{ fontSize: "0.8rem", fontWeight: 600, fontFamily: "var(--font-mono)", color: "#0f172a" }}>
                       {qrisRef}
                     </div>
-                    <div style={{ fontSize: "0.73rem", color: "var(--color-text-muted)", marginTop: "3px" }}>
-                      Mode Simulasi Lokal (Rp 0) — tekan tombol di bawah untuk menyelesaikan pembayaran.
+                    <div style={{ fontSize: "0.74rem", color: "#64748b", marginTop: "4px" }}>
+                      Scan kode QR atau klik tombol di bawah untuk bayar.
                     </div>
                   </>
-                )}
-
-                {(channel === "VA_BCA" || channel === "VA_BRI") && (
+                ) : (
                   <>
-                    <div style={{ fontSize: "0.74rem", color: "var(--color-text-muted)", marginBottom: "4px" }}>
-                      Nomor {channel === "VA_BCA" ? "BCA Virtual Account" : "BRI Virtual Account (BRIVA)"}
+                    <div style={{ fontSize: "0.76rem", color: "#64748b", marginBottom: "8px" }}>
+                      Nomor {meta.desc}
                     </div>
                     <div
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
-                        gap: "8px",
+                        gap: "10px",
                         background: "#ffffff",
-                        border: "1px solid var(--color-border)",
-                        padding: "8px 12px",
-                        borderRadius: "6px",
-                        marginBottom: "6px",
+                        border: "1px solid rgba(15, 23, 42, 0.1)",
+                        padding: "9px 14px",
+                        borderRadius: "8px",
+                        marginBottom: "8px",
                       }}
                     >
-                      <span style={{ fontFamily: "var(--font-mono)", fontWeight: 800, fontSize: "1rem", letterSpacing: "0.06em" }}>
+                      <span
+                        style={{
+                          fontFamily: "var(--font-mono)",
+                          fontWeight: 700,
+                          fontSize: "1.02rem",
+                          letterSpacing: "0.06em",
+                          color: "#0f172a",
+                        }}
+                      >
                         {vaNumber}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleCopy(vaNumber)}
                         className="btn btn-secondary btn-sm"
-                        style={{ padding: "3px 8px", fontSize: "0.72rem" }}
+                        style={{ padding: "4px 9px", fontSize: "0.72rem" }}
                       >
                         {copied ? <Check size={12} /> : <Copy size={12} />}
                         {copied ? "Tersalin" : "Salin"}
                       </button>
                     </div>
-                    <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>
-                      Transfer simulasi otomatis terverifikasi saat tombol konfirmasi ditekan.
-                    </div>
-                  </>
-                )}
-
-                {channel === "GOPAY" && (
-                  <>
-                    <Wallet size={34} color="var(--color-primary)" style={{ margin: "0 auto 6px" }} />
-                    <div style={{ fontSize: "0.84rem", fontWeight: 700 }}>
-                      Pembayaran Instan GoPay / E-Wallet
-                    </div>
-                    <div style={{ fontSize: "0.74rem", color: "var(--color-text-muted)", marginTop: "4px" }}>
-                      Tagihan Rp {Number(amount || 0).toLocaleString("id-ID")} siap dikonfirmasi secara instan (Mode Simulasi Lokal).
+                    <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
+                      Salin nomor Virtual Account lalu klik konfirmasi di bawah.
                     </div>
                   </>
                 )}
@@ -353,7 +314,7 @@ export const SimulatedMidtransModal = ({
                 className="btn btn-primary btn-block"
                 disabled={paying}
                 onClick={handleConfirmPayment}
-                style={{ padding: "12px", fontSize: "0.95rem" }}
+                style={{ padding: "12px", fontSize: "0.94rem" }}
               >
                 <ShieldCheck size={17} />
                 {paying ? "Memverifikasi Pembayaran..." : "Konfirmasi & Bayar Sekarang"}

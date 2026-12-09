@@ -11,10 +11,13 @@ const {
   OrderStatusHistory,
   sequelize,
 } = require("../models");
+const { Op } = require("sequelize");
 const { restockOrderFefo } = require("../utils/fefoRestock");
 const {
   assignOrderToDeliveryWave,
   evaluateWavesDispatchState,
+  recalculateCourierRouteOrder,
+  formatDateLocal,
 } = require("../utils/deliveryWaveService");
 const { sendWhatsAppMessage, formatReceiptWhatsAppMessage } = require("../utils/whatsappService");
 const {
@@ -170,8 +173,8 @@ exports.updateCourierStatus = async (req, res, next) => {
           for (const adm of admins) {
             await createSafeNotification({
               user_id: adm.id,
-              title: "Kurir Standby di Apotek — Pesanan Siap Di-ACC",
-              message: `${courier.name || "Kurir Internal"} kini Standby di Apotek. Ada ${waitingAccCount} pesanan pelanggan yang dapat segera Anda ACC.`,
+              title: "Kurir Siap di Apotek",
+              message: `${courier.name || "Kurir Apotek"} sudah siap di apotek. Ada ${waitingAccCount} pesanan yang menunggu persetujuan.`,
               type: "new_order",
             });
           }
@@ -310,7 +313,7 @@ exports.claimDeliveryWave = async (req, res, next) => {
     const courierId = req.user.id;
     const courier = await User.findByPk(courierId, { transaction: t });
 
-    if (!courier || courier.courier_status !== "available") {
+    if (!courier || courier.courier_status === "offline") {
       await t.rollback();
       return res.status(400).json({
         message: "Aktifkan status kehadiran menjadi 'Standby di Apotek' terlebih dahulu sebelum mengambil tugas antar.",
@@ -325,6 +328,14 @@ exports.claimDeliveryWave = async (req, res, next) => {
     if (!wave) {
       await t.rollback();
       return res.status(404).json({ message: "Antrean pengantaran Shift tidak ditemukan." });
+    }
+
+    const todayLocalStr = formatDateLocal(new Date());
+    if (wave.delivery_date && wave.delivery_date > todayLocalStr) {
+      await t.rollback();
+      return res.status(400).json({
+        message: `Antrean ini dijadwalkan untuk tanggal ${wave.delivery_date}, belum dapat diambil hari ini.`,
+      });
     }
 
     const pendingShippings = (wave.shippings || []).filter(
@@ -396,14 +407,17 @@ exports.claimDeliveryWave = async (req, res, next) => {
       await courier.update({ courier_status: "on_delivery" }, { transaction: t });
     }
 
+    await recalculateCourierRouteOrder(courierId, t);
+    await evaluateWavesDispatchState({ transaction: t });
+
     await t.commit();
 
     for (const s of actuallyClaimed) {
       if (s.Order?.user_id) {
         await createSafeNotification({
           user_id: s.Order.user_id,
-          title: `Pesanan #${s.order_id} Sedang Diantar`,
-          message: `Kurir ${courier?.name || "Apotek Hadinata"} sedang mengantar pesanan Shift ${wave.batch_number} (urutan rute #${s.route_order}).`,
+          title: "Pesanan Sedang Diantar",
+          message: `Kurir ${courier?.name || "Apotek Hadinata"} sedang mengantar pesanan Anda.`,
           type: "order_status",
           order_id: s.order_id,
         });
@@ -456,10 +470,24 @@ exports.pickupOrder = async (req, res, next) => {
     }
 
     const courier = await User.findByPk(courierId, { transaction: t });
-    if (!courier || courier.courier_status !== "available") {
+    if (!courier || courier.courier_status === "offline") {
       await t.rollback();
       return res.status(400).json({
         message: "Aktifkan status 'Standby di Apotek' terlebih dahulu sebelum mengambil tugas baru.",
+      });
+    }
+
+    const activeCarriedCount = await Shipping.count({
+      where: {
+        admin_id: courierId,
+        shipping_status: { [Op.in]: ["assigned", "shipping", "in_transit"] },
+      },
+      transaction: t,
+    });
+    if (activeCarriedCount >= 10) {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Batas maksimal pengantaran aktif kurir adalah 10 paket sekaligus.",
       });
     }
 
@@ -475,7 +503,14 @@ exports.pickupOrder = async (req, res, next) => {
     }
 
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = formatDateLocal(now);
+    const scheduledDate = deliveryBatch?.delivery_date || shipping.delivery_date || todayStr;
+    if (scheduledDate > todayStr) {
+      await t.rollback();
+      return res.status(400).json({
+        message: `Pesanan ini dijadwalkan untuk tanggal ${scheduledDate}, belum dapat diambil hari ini.`,
+      });
+    }
 
     // Atomic lock agar 2 kurir tidak bisa mengambil paket yang sama bersamaan
     const [claimedRows] = await Shipping.update(
@@ -529,13 +564,16 @@ exports.pickupOrder = async (req, res, next) => {
       { transaction: t }
     ).catch(() => {});
 
+    await recalculateCourierRouteOrder(courierId, t);
+    await evaluateWavesDispatchState({ transaction: t });
+
     await t.commit();
 
     if (shipping.Order?.user_id) {
       await createSafeNotification({
         user_id: shipping.Order.user_id,
-        title: `Pesanan #${shipping.order_id} Sedang Diantar`,
-        message: `Kurir ${courier?.name || "Apotek Hadinata"} sedang mengantarkan paket obat ke alamat Anda (Shift ${deliveryBatch?.batch_number || 1}).`,
+        title: "Pesanan Sedang Diantar",
+        message: `Kurir ${courier?.name || "Apotek Hadinata"} sedang mengantarkan pesanan ke alamat Anda.`,
         type: "order_status",
         order_id: shipping.order_id,
       });
@@ -583,7 +621,7 @@ exports.updateShippingStatus = async (req, res, next) => {
     const courierUser = await User.findByPk(courierId, { attributes: ["id", "name"], transaction: t });
     const prevOrderStatus = shipping.Order?.order_status;
     const updateFields = { shipping_status };
-    if (proof_photo !== undefined) updateFields.proof_photo = proof_photo || null;
+    if (proof_photo !== undefined) updateFields.proof_photo = proof_photo ? String(proof_photo).trim() : null;
     if (recipient_received_by !== undefined) {
       updateFields.recipient_received_by = recipient_received_by ? String(recipient_received_by).trim() : null;
     }
@@ -591,6 +629,12 @@ exports.updateShippingStatus = async (req, res, next) => {
       updateFields.failure_reason = failure_reason ? String(failure_reason).trim() : null;
     }
     if (shipping_status === "delivered") {
+      if (!updateFields.proof_photo) {
+        await t.rollback();
+        return res.status(400).json({
+          message: "Foto bukti serah terima wajib diunggah sebelum menyelesaikan pengantaran.",
+        });
+      }
       updateFields.delivered_at = new Date();
     }
 
@@ -611,7 +655,7 @@ exports.updateShippingStatus = async (req, res, next) => {
           changed_by: courierId,
           old_status: prevOrderStatus,
           new_status: "completed",
-          notes: `Pesanan diterima${recipient_received_by ? ` oleh ${recipient_received_by}` : ""} & pelunasan COD terkonfirmasi oleh Kurir`,
+          notes: `Pesanan diterima${recipient_received_by ? ` oleh ${recipient_received_by}` : ""} dengan foto bukti pengantaran`,
         },
         { transaction: t }
       ).catch(() => {});
@@ -653,6 +697,9 @@ exports.updateShippingStatus = async (req, res, next) => {
       }
     }
 
+    await recalculateCourierRouteOrder(courierId, t);
+    await evaluateWavesDispatchState({ transaction: t });
+
     // Hitung sisa paket aktif kurir; jika sudah 0, kurir TETAP 'on_delivery' (perjalanan kembali ke apotek)
     // sampai kurir secara eksplisit menekan 'Saya Sudah Tiba di Apotek' -> 'available'
     const activeShipmentsCount = await Shipping.count({
@@ -682,12 +729,12 @@ exports.updateShippingStatus = async (req, res, next) => {
         user_id: shipping.Order.user_id,
         title:
           shipping_status === "delivered"
-            ? `Pesanan #${shipping.order_id} Telah Tiba!`
-            : `Pengantaran Pesanan #${shipping.order_id} Gagal`,
+            ? "Pesanan Telah Tiba"
+            : "Pengantaran Pesanan Gagal",
         message:
           shipping_status === "delivered"
-            ? `Paket obat pesanan #${shipping.order_id} telah diterima${recipient_received_by ? ` oleh ${recipient_received_by}` : ""}. Semoga lekas pulih!`
-            : `Kurir melaporkan kendala pengantaran pada pesanan #${shipping.order_id}${failure_reason ? ` (${failure_reason})` : ""}. Paket sedang dikembalikan ke apotek.`,
+            ? `Pesanan Anda telah diterima${recipient_received_by ? ` oleh ${recipient_received_by}` : ""}. Terima kasih telah berbelanja di Apotek Hadinata.`
+            : `Kurir melaporkan kendala pengantaran pada pesanan Anda${failure_reason ? ` (${failure_reason})` : ""}. Paket sedang dikembalikan ke apotek.`,
         type: "order_status",
         order_id: shipping.order_id,
       });
@@ -698,8 +745,8 @@ exports.updateShippingStatus = async (req, res, next) => {
       for (const adm of admins) {
         await createSafeNotification({
           user_id: adm.id,
-          title: `Paket Gagal Antar #${shipping.order_id} Perlu Konfirmasi`,
-          message: `Kurir ${courierUser?.name || "Internal"} melaporkan gagal kirim${failure_reason ? ` (${failure_reason})` : ""}. Konfirmasi pengembalian paket fisik di menu Pesanan untuk memulihkan stok.`,
+          title: `Pengantaran Gagal · Pesanan ${shipping.order_id}`,
+          message: `Kurir ${courierUser?.name || "Apotek"} melaporkan kendala pengantaran${failure_reason ? ` (${failure_reason})` : ""}. Konfirmasi pengembalian paket di menu Pesanan untuk memulihkan stok.`,
           type: "order_status",
           order_id: shipping.order_id,
         });

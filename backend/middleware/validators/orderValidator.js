@@ -12,7 +12,11 @@ exports.validateOnlineCheckout = [
   body("payment_method")
     .optional()
     .isIn(["MIDTRANS", "QRIS", "COD"])
-    .withMessage("Metode pembayaran hanya mendukung MIDTRANS (Non-Tunai) atau COD"),
+    .withMessage("Metode pembayaran hanya mendukung Transfer Bank (MIDTRANS), QRIS, atau COD"),
+  body("payment_bank")
+    .optional({ nullable: true })
+    .isIn(["BRI", "BNI", "BCA", "MANDIRI", "PERMATA"])
+    .withMessage("Bank tujuan tidak valid"),
   body("preferred_shift")
     .optional({ nullable: true })
     .isInt({ min: 1, max: 2 })

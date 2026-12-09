@@ -4,6 +4,12 @@ const { Op } = require("sequelize");
 const { User, Shipping } = require("../models");
 const bcrypt = require("bcrypt");
 const { recordActivityLog } = require("../utils/activityLogger");
+const {
+  isValidPersonName,
+  isValidPhone,
+  isValidLicensePlate,
+  isValidEmail,
+} = require("../utils/inputValidators");
 
 // 1. Ambil Semua Pengguna (Filter Peran)
 exports.getAllUsers = async (req, res, next) => {
@@ -42,9 +48,36 @@ exports.createUserByAdmin = async (req, res, next) => {
     if (!name || !email || !password) {
       return res.status(400).json({ message: "Nama, email, dan password wajib diisi." });
     }
-
+    if (!isValidPersonName(name)) {
+      return res.status(400).json({ message: "Nama lengkap hanya boleh berisi huruf (tanpa angka), 2–80 karakter." });
+    }
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ message: "Format email tidak valid." });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ message: "Password minimal 6 karakter." });
+    }
     const validRoles = ["admin", "kurir", "user"];
     const targetRole = validRoles.includes(role) ? role : "kurir";
+
+    if (targetRole === "kurir") {
+      if (!phone || !String(phone).trim() || !isValidPhone(phone)) {
+        return res.status(400).json({ message: "Nomor Telepon / WA kurir wajib diisi dan valid (contoh: 0812xxxxxxxx)." });
+      }
+      if (!license_plate || !String(license_plate).trim() || !isValidLicensePlate(license_plate)) {
+        return res.status(400).json({ message: "Plat kendaraan kurir wajib diisi dengan format valid (contoh: KH 4218 FA)." });
+      }
+    } else {
+      if (phone && String(phone).trim() && !isValidPhone(phone)) {
+        return res.status(400).json({ message: "Nomor telepon / WhatsApp tidak valid (hanya angka Indonesia)." });
+      }
+      if (license_plate && String(license_plate).trim() && !isValidLicensePlate(license_plate)) {
+        return res.status(400).json({ message: "Format plat motor tidak valid (contoh: KH 4218 FA)." });
+      }
+    }
+    if (address && String(address).trim() && (String(address).trim().length < 10 || String(address).trim().length > 300)) {
+      return res.status(400).json({ message: "Alamat harus 10–300 karakter jika diisi." });
+    }
 
     if (targetRole === "admin") {
       const existingAdmin = await User.findOne({ where: { role: "admin" } });
@@ -71,7 +104,10 @@ exports.createUserByAdmin = async (req, res, next) => {
       address: address ? String(address).trim() : null,
       role: targetRole,
       courier_status: targetRole === "kurir" ? "offline" : null,
-      license_plate: targetRole === "kurir" && license_plate ? String(license_plate).trim() : null,
+      license_plate:
+        targetRole === "kurir" && license_plate
+          ? String(license_plate).trim().toUpperCase().replace(/\s+/g, " ")
+          : null,
       is_active: true,
       cod_blocked: false,
     });
@@ -234,6 +270,16 @@ exports.updateUserByAdmin = async (req, res, next) => {
       }
     }
 
+    if (name !== undefined && String(name).trim() !== "" && !isValidPersonName(name)) {
+      return res.status(400).json({ message: "Nama lengkap hanya boleh berisi huruf (tanpa angka), 2–80 karakter." });
+    }
+    if (phone !== undefined && String(phone).trim() !== "" && !isValidPhone(phone)) {
+      return res.status(400).json({ message: "Nomor telepon / WhatsApp tidak valid (hanya angka Indonesia)." });
+    }
+    if (license_plate !== undefined && license_plate && String(license_plate).trim() !== "" && !isValidLicensePlate(license_plate)) {
+      return res.status(400).json({ message: "Format plat motor tidak valid (contoh: KH 4218 FA)." });
+    }
+
     await target.update({
       name: name !== undefined && String(name).trim() !== "" ? String(name).trim() : target.name,
       phone: phone !== undefined ? String(phone).trim() : target.phone,
@@ -241,7 +287,7 @@ exports.updateUserByAdmin = async (req, res, next) => {
       license_plate:
         license_plate !== undefined
           ? license_plate
-            ? String(license_plate).trim()
+            ? String(license_plate).trim().toUpperCase()
             : null
           : target.license_plate,
       is_active: is_active !== undefined ? Boolean(is_active) : target.is_active,

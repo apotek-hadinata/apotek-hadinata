@@ -60,7 +60,7 @@ export function printOrderReceipt(
           <td>
             <strong>${name}</strong>
             ${includeBatch && sku ? `<div class="muted">SKU: ${sku}</div>` : ""}
-            ${includeBatch && batchTags ? `<div class="batch">FEFO Batch: ${batchTags}</div>` : ""}
+            ${includeBatch && batchTags ? `<div class="batch">Kode Stok: ${batchTags}</div>` : ""}
           </td>
           <td class="num">${formatRp(unitPrice)}</td>
           <td class="num">${it.quantity}</td>
@@ -75,7 +75,7 @@ export function printOrderReceipt(
     <html lang="id">
     <head>
       <meta charset="UTF-8" />
-      <title>Nota #${order.id} — Apotek Hadinata</title>
+      <title>Nota ${order.id} — Apotek Hadinata</title>
       <style>
         body { font-family: 'Segoe UI', Arial, sans-serif; color: #111915; margin: 0; padding: 28px; font-size: 13px; }
         .sheet { max-width: 640px; margin: 0 auto; border: 1px solid #cfd6cd; padding: 24px; border-radius: 6px; }
@@ -110,7 +110,7 @@ export function printOrderReceipt(
             <div class="muted">Telp/WA: (+62) 812-7878-5387</div>
           </div>
           <div style="text-align: right;">
-            <div style="font-size: 15px; font-weight: 800;">NOTA #${order.id}</div>
+            <div style="font-size: 15px; font-weight: 800;">NOTA ${order.id}</div>
             <div class="muted">${escapeHtml(createdStr)}</div>
             <div style="margin-top: 5px;">
               <span class="badge">${order.payment_status === "paid" ? "LUNAS" : "BELUM LUNAS"}</span>
@@ -133,7 +133,7 @@ export function printOrderReceipt(
         <table>
           <thead>
             <tr>
-              <th>${includeBatch ? "Sediaan Obat & Kloter FEFO" : "Produk Obat"}</th>
+              <th>${includeBatch ? "Produk & Kode Stok" : "Produk"}</th>
               <th class="num">Harga</th>
               <th class="num">Qty</th>
               <th class="num">Subtotal</th>
@@ -160,7 +160,7 @@ export function printOrderReceipt(
         </div>
 
         <div class="foot">
-          Terima kasih telah mempercayakan kebutuhan obat non-resep Anda di Apotek Hadinata.<br/>
+          Terima kasih telah mempercayakan kebutuhan obat &amp; kesehatan Anda di Apotek Hadinata.<br/>
           Simpan bukti transaksi ini. Gunakan obat sesuai aturan pakai atau konsultasi Admin Apotek.
         </div>
       </div>

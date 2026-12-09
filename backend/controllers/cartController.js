@@ -1,6 +1,8 @@
 "use strict";
-const { CartItem, Medicine, MedicineBatch, sequelize } = require("../models");
+const { CartItem, Medicine, MedicineBatch, Category, sequelize } = require("../models");
 const { isBatchSafeForOnlineSale } = require("../utils/expiryHelper");
+
+const isObatPurchaseCapped = (categoryName) => /\bobat\b/i.test(String(categoryName || ""));
 
 // Helper: hitung total stok aktif yang lolos karantina 30 hari (AD-P05, FEFO compliant)
 const getAvailableValidStock = (batches = []) => {
@@ -18,13 +20,27 @@ exports.addToCart = async (req, res, next) => {
     const parsedQty = Math.max(1, parseInt(quantity, 10) || 1);
 
     const medicine = await Medicine.findByPk(medicine_id, {
-      include: [{ model: MedicineBatch, as: "batches" }],
+      include: [
+        { model: MedicineBatch, as: "batches" },
+        { model: Category, attributes: ["id", "name"] },
+      ],
       transaction: t,
     });
 
     if (!medicine) {
       await t.rollback();
       return res.status(404).json({ message: "Data sediaan obat tidak ditemukan" });
+    }
+
+    if (
+      medicine.is_active === false ||
+      medicine.is_non_prescription === false ||
+      medicine.status === "out of stock"
+    ) {
+      await t.rollback();
+      return res.status(400).json({
+        message: `Produk ${medicine.name} sedang tidak tersedia untuk dipesan secara online.`,
+      });
     }
 
     const availableStock = getAvailableValidStock(medicine.batches || []);
@@ -42,10 +58,10 @@ exports.addToCart = async (req, res, next) => {
     });
 
     const targetQty = cartItem ? cartItem.quantity + parsedQty : parsedQty;
-    if (targetQty > 10) {
+    if (isObatPurchaseCapped(medicine.Category?.name) && targetQty > 10) {
       await t.rollback();
       return res.status(400).json({
-        message: "Batas maksimal pembelian adalah 10 unit per jenis obat.",
+        message: "Batas maksimal pembelian adalah 10 unit untuk produk kategori obat.",
       });
     }
     if (targetQty > availableStock) {
@@ -94,6 +110,7 @@ exports.getCart = async (req, res, next) => {
           model: Medicine,
           attributes: ["id", "name", "price", "SKU_code", "image", "status"],
           include: [
+            { model: Category, attributes: ["id", "name"] },
             {
               model: MedicineBatch,
               as: "batches",
@@ -125,19 +142,16 @@ exports.updateCartQuantity = async (req, res, next) => {
       await t.rollback();
       return res.status(400).json({ message: "Kuantitas minimal adalah 1 unit" });
     }
-    if (parsedQty > 10) {
-      await t.rollback();
-      return res.status(400).json({
-        message: "Batas maksimal pembelian adalah 10 unit per jenis obat.",
-      });
-    }
 
     const cartItem = await CartItem.findOne({
       where: { id, user_id: userId },
       include: [
         {
           model: Medicine,
-          include: [{ model: MedicineBatch, as: "batches" }],
+          include: [
+            { model: MedicineBatch, as: "batches" },
+            { model: Category, attributes: ["id", "name"] },
+          ],
         },
       ],
       transaction: t,
@@ -146,6 +160,25 @@ exports.updateCartQuantity = async (req, res, next) => {
     if (!cartItem) {
       await t.rollback();
       return res.status(404).json({ message: "Item di keranjang tidak ditemukan" });
+    }
+
+    if (isObatPurchaseCapped(cartItem.Medicine?.Category?.name) && parsedQty > 10) {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Batas maksimal pembelian adalah 10 unit untuk produk kategori obat.",
+      });
+    }
+
+    if (
+      !cartItem.Medicine ||
+      cartItem.Medicine.is_active === false ||
+      cartItem.Medicine.is_non_prescription === false ||
+      cartItem.Medicine.status === "out of stock"
+    ) {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Produk ini sedang tidak tersedia untuk dipesan secara online.",
+      });
     }
 
     const availableStock = getAvailableValidStock(cartItem.Medicine?.batches || []);

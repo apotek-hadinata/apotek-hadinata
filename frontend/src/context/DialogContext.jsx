@@ -148,10 +148,10 @@ export const DialogProvider = ({ children }) => {
   };
 
   const getToastIcon = (type) => {
-    if (type === "success") return <CheckCircle2 size={18} color="#24aeb1" />;
-    if (type === "error") return <AlertCircle size={18} color="#dc2626" />;
-    if (type === "warning") return <AlertTriangle size={18} color="#d97706" />;
-    return <Info size={18} color="#24aeb1" />;
+    if (type === "success") return <CheckCircle2 size={16} strokeWidth={2} />;
+    if (type === "error") return <AlertCircle size={16} strokeWidth={2} />;
+    if (type === "warning") return <AlertTriangle size={16} strokeWidth={2} />;
+    return <Info size={16} strokeWidth={2} />;
   };
 
   return (
@@ -163,24 +163,17 @@ export const DialogProvider = ({ children }) => {
         <div className="ml-toast-stack" role="status" aria-live="polite">
           {toasts.map((t) => (
             <div key={t.id} className={`ml-toast-item ${t.type}`}>
-              <span style={{ flexShrink: 0, display: "inline-flex" }}>{getToastIcon(t.type)}</span>
-              <span style={{ flex: 1, fontSize: "0.86rem", fontWeight: 600, color: "#1d2a38", lineHeight: 1.4 }}>
+              <span className="ml-toast-icon">{getToastIcon(t.type)}</span>
+              <span style={{ flex: 1, fontSize: "0.84rem", fontWeight: 500, color: "#0f172a", lineHeight: 1.45 }}>
                 {t.message}
               </span>
               <button
                 type="button"
+                className="ml-toast-close"
                 onClick={() => dismissToast(t.id)}
                 aria-label="Tutup notifikasi"
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "#9ba3b4",
-                  cursor: "pointer",
-                  padding: "2px",
-                  display: "inline-flex",
-                }}
               >
-                <X size={15} />
+                <X size={14} />
               </button>
             </div>
           ))}
@@ -199,42 +192,17 @@ export const DialogProvider = ({ children }) => {
             onClick={(e) => e.stopPropagation()}
           >
             {dialog.kind === "confirm" ? (
-              <>
-                <div className="modal-body" style={{ textAlign: "center", padding: "28px 26px 22px" }}>
+              <div className="ml-confirm-shell">
+                <div className="modal-body ml-confirm-body">
                   {getDialogIcon()}
-                  <h3
-                    style={{
-                      fontFamily: "var(--font-display)",
-                      fontSize: "1.18rem",
-                      fontWeight: 700,
-                      color: "#1d2a38",
-                      marginBottom: "8px",
-                    }}
-                  >
-                    {dialog.title}
-                  </h3>
-                  {dialog.message && (
-                    <p
-                      style={{
-                        fontSize: "0.9rem",
-                        color: "#7d879c",
-                        lineHeight: 1.6,
-                        whiteSpace: "pre-line",
-                      }}
-                    >
-                      {dialog.message}
-                    </p>
-                  )}
+                  <h3 className="ml-confirm-title">{dialog.title}</h3>
+                  {dialog.message && <p className="ml-confirm-msg">{dialog.message}</p>}
                 </div>
 
-                <div
-                  className="modal-footer"
-                  style={{ justifyContent: "center", gap: "10px", padding: "14px 24px" }}
-                >
+                <div className="modal-footer ml-confirm-footer">
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    style={{ borderRadius: "30px", padding: "9px 22px" }}
                     onClick={() => closeDialog(false)}
                   >
                     {dialog.cancelText}
@@ -242,62 +210,41 @@ export const DialogProvider = ({ children }) => {
                   <button
                     type="button"
                     className={`btn ${dialog.variant === "danger" ? "btn-danger" : "btn-primary"}`}
-                    style={{ borderRadius: "30px", padding: "9px 24px" }}
                     onClick={() => closeDialog(true)}
                     autoFocus
                   >
                     {dialog.confirmText}
                   </button>
                 </div>
-              </>
+              </div>
             ) : (
               <form onSubmit={handleSubmitPrompt}>
                 <div className="modal-header">
-                  <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
                     <span
                       className={`ml-dialog-icon-mini ${dialog.variant === "danger" ? "danger" : "primary"}`}
                     >
-                      {dialog.variant === "danger" ? <AlertTriangle size={17} /> : <HelpCircle size={17} />}
+                      {dialog.variant === "danger" ? <AlertTriangle size={16} /> : <HelpCircle size={16} />}
                     </span>
-                    <h3
-                      style={{
-                        fontFamily: "var(--font-display)",
-                        fontSize: "1.06rem",
-                        fontWeight: 700,
-                        color: "#1d2a38",
-                      }}
-                    >
-                      {dialog.title}
-                    </h3>
+                    <h3>{dialog.title}</h3>
                   </div>
                   <button
                     type="button"
                     onClick={() => closeDialog(null)}
                     aria-label="Tutup"
-                    style={{
-                      background: "#f3f5f9",
-                      border: "none",
-                      borderRadius: "50%",
-                      width: "30px",
-                      height: "30px",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      cursor: "pointer",
-                    }}
                   >
-                    <X size={15} />
+                    <X size={16} />
                   </button>
                 </div>
 
-                <div className="modal-body" style={{ padding: "20px 24px" }}>
+                <div className="modal-body">
                   {dialog.message && (
                     <p
                       style={{
-                        fontSize: "0.87rem",
-                        color: "#7d879c",
-                        lineHeight: 1.55,
-                        marginBottom: "14px",
+                        fontSize: "0.85rem",
+                        color: "#64748b",
+                        lineHeight: 1.5,
+                        margin: "0 0 14px",
                         whiteSpace: "pre-line",
                       }}
                     >
@@ -342,7 +289,7 @@ export const DialogProvider = ({ children }) => {
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    style={{ borderRadius: "30px", padding: "8px 20px" }}
+                    style={{ padding: "9px 18px" }}
                     onClick={() => closeDialog(null)}
                   >
                     {dialog.cancelText}
@@ -350,7 +297,7 @@ export const DialogProvider = ({ children }) => {
                   <button
                     type="submit"
                     className={`btn ${dialog.variant === "danger" ? "btn-danger" : "btn-primary"}`}
-                    style={{ borderRadius: "30px", padding: "8px 22px" }}
+                    style={{ padding: "9px 20px" }}
                   >
                     {dialog.confirmText}
                   </button>

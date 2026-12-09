@@ -40,8 +40,8 @@ const checkAndNotifyInventoryAlerts = async (medicineId) => {
         if (!existingStockNotif) {
           const notifications = admins.map((adm) => ({
             user_id: adm.id,
-            title: `Peringatan Stok Menipis: ${medicine.name}`,
-            message: `Stok obat ${medicine.name} pada kloter ${batch.batch_number} tersisa ${stock} unit. Segera rencanakan pengadaan ulang.`,
+            title: `Stok Menipis: ${medicine.name}`,
+            message: `Stok ${medicine.name} (${batch.batch_number}) tersisa ${stock} unit. Segera lakukan pengadaan ulang.`,
             type: "stock",
             batch_id: batch.id,
             is_read: false,
@@ -61,11 +61,10 @@ const checkAndNotifyInventoryAlerts = async (medicineId) => {
         });
 
         if (!existingExpiryNotif) {
-          const statusText = daysRemaining <= 0 ? "sudah kedaluwarsa!" : `akan kedaluwarsa dalam ${daysRemaining} hari.`;
           const notifications = admins.map((adm) => ({
             user_id: adm.id,
-            title: `Peringatan Kedaluwarsa: ${medicine.name}`,
-            message: `Kloter ${batch.batch_number} obat ${medicine.name} (ED: ${batch.expiry_date}) ${statusText}`,
+            title: `Mendekati Kedaluwarsa: ${medicine.name}`,
+            message: `Stok ${medicine.name} (${batch.batch_number}, kedaluwarsa ${batch.expiry_date}) sisa masa simpannya ≤ 30 hari dan otomatis ditarik dari etalase. Segera tarik fisik produk dari rak.`,
             type: "near_expiry",
             batch_id: batch.id,
             is_read: false,

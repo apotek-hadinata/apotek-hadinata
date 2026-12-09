@@ -2,7 +2,9 @@ import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
 import { useDialog } from "../context/DialogContext";
 import { printOrderReceipt } from "../utils/printReceipt";
+import { getPaymentMethodInfo } from "../utils/paymentLabel";
 import { SimulatedMidtransModal } from "../components/SimulatedMidtransModal";
+import { SelectDropdown } from "../components/SelectDropdown";
 import {
   Package,
   Clock,
@@ -11,31 +13,15 @@ import {
   AlertCircle,
   CreditCard,
   ExternalLink,
+  ArrowLeft,
   ArrowRight,
+  ChevronRight,
   Receipt,
-  RefreshCw,
   Printer,
   MapPin,
   XCircle,
+  ShoppingBag,
 } from "lucide-react";
-
-const getPaymentMethodInfo = (payment) => {
-  if (!payment) return { isCod: false, label: "Transfer / QRIS" };
-  if (payment.transaction_reference?.startsWith("COD-")) {
-    return { isCod: true, label: "COD (Bayar di tempat)" };
-  }
-  if (payment.raw_response) {
-    try {
-      const parsed = JSON.parse(payment.raw_response);
-      if (parsed.method === "COD") {
-        return { isCod: true, label: "COD (Bayar di tempat)" };
-      }
-    } catch {
-      // ignore
-    }
-  }
-  return { isCod: false, label: "Transfer / QRIS" };
-};
 
 const isClosedOrder = (status) => ["expired", "cancelled", "rejected"].includes(status);
 
@@ -45,12 +31,12 @@ const getOrderStatusMeta = (orderStatus, isCod = false) => {
       return { label: "Menunggu pembayaran", tone: "amber", icon: Clock };
     case "pending":
       return {
-        label: isCod ? "Menunggu ACC apotek" : "Menunggu pembayaran",
+        label: isCod ? "Menunggu konfirmasi" : "Menunggu pembayaran",
         tone: "amber",
         icon: Clock,
       };
     case "paid":
-      return { label: "Lunas • Menunggu ACC", tone: "teal", icon: CheckCircle2 };
+      return { label: "Lunas • Menunggu konfirmasi", tone: "teal", icon: CheckCircle2 };
     case "processing":
       return { label: "Disiapkan apotek", tone: "blue", icon: Package };
     case "ready_to_ship":
@@ -123,8 +109,8 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
   const [orders, setOrders] = useState([]);
   const [courierSummary, setCourierSummary] = useState(null);
   const [statusTab, setStatusTab] = useState("all"); // 'all' | 'active' | 'completed' | 'closed'
+  const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
   const [simOrder, setSimOrder] = useState(null);
   const [verifyFeedback, setVerifyFeedback] = useState({ type: "", text: "" });
@@ -146,19 +132,13 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
     }
   };
 
-  const handleManualRefresh = async () => {
-    setRefreshing(true);
-    await fetchOrders(true);
-    setRefreshing(false);
-  };
-
   const handleCancelOrder = async (orderId) => {
     const reason = await prompt({
-      title: `Batalkan Pesanan #${orderId}?`,
-      message: "Sediaan obat akan otomatis dikembalikan ke apotek. Anda dapat menuliskan alasan pembatalan (opsional):",
-      defaultValue: "Ingin mengubah daftar obat / alamat",
+      title: "Batalkan Pesanan?",
+      message: "Pesanan akan dibatalkan. Tulis alasan (opsional).",
+      defaultValue: "",
       placeholder: "Alasan pembatalan (opsional)",
-      confirmText: "Ya, Batalkan Pesanan",
+      confirmText: "Ya, Batalkan",
       cancelText: "Kembali",
       variant: "danger",
     });
@@ -170,7 +150,7 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
       const res = await api.cancelMyOrder(orderId, reason);
       setVerifyFeedback({
         type: "info",
-        text: res?.message || "Pesanan berhasil dibatalkan dan reservasi stok telah dipulihkan ke rak apotek.",
+        text: res?.message || "Pesanan dibatalkan.",
       });
       await fetchOrders(true);
     } catch (err) {
@@ -256,10 +236,10 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
           </div>
           <h2 className="uo-empty-title">Belum ada riwayat pesanan</h2>
           <p className="uo-empty-desc">
-            Anda belum membuat pesanan obat online. Telusuri katalog untuk memesan obat dan vitamin resmi BPOM.
+            Belum ada pesanan. Mulai belanja obat atau vitamin.
           </p>
           <button type="button" className="uo-primary-btn" onClick={onBackToCatalog}>
-            <span>Mulai belanja obat</span>
+            <span>Lihat Produk</span>
             <ArrowRight size={16} strokeWidth={1.5} />
           </button>
         </div>
@@ -267,195 +247,186 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
     );
   }
 
+  const buildOrderViewModel = (order) => {
+    const items = order.items || order.OrderItems || [];
+    const payment = (order.Payments && order.Payments[0]) || null;
+    const payInfo = getPaymentMethodInfo(payment);
+    const shipping = order.Shipping || null;
+    const batchInfo = shipping?.deliveryBatch || shipping?.DeliveryBatch || null;
+    const closed = isClosedOrder(order.order_status);
+
+    const statusMeta = getOrderStatusMeta(order.order_status, payInfo.isCod);
+    const payStatusMeta = getPaymentStatusMeta(order, payInfo.isCod);
+    const stepIndex = getProgressStepIndex(order.order_status);
+
+    const itemsSubtotal =
+      Number(order.total_items_price) > 0
+        ? Number(order.total_items_price)
+        : items.reduce(
+            (sum, it) =>
+              sum + Number(it.subtotal || (it.price_at_purchase || it.Medicine?.price || 0) * it.quantity),
+            0
+          );
+    const totalPayment = Number(order.total_payment || 0);
+    const shippingCost =
+      order.shipping_cost !== undefined && order.shipping_cost !== null
+        ? Number(order.shipping_cost)
+        : Math.max(0, totalPayment - itemsSubtotal);
+
+    const deadlineStr = order.payment_deadline
+      ? new Date(order.payment_deadline).toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "";
+
+    let deliveryHeadline = "";
+    if (order.order_status === "expired") {
+      deliveryHeadline = "Batas bayar habis · pesanan dibatalkan";
+    } else if (order.order_status === "cancelled" || order.order_status === "rejected") {
+      deliveryHeadline = "Pesanan dibatalkan";
+    } else if (shipping?.shipping_status === "delivered" || order.order_status === "completed") {
+      deliveryHeadline = shipping?.recipient_received_by
+        ? `Diterima oleh ${shipping.recipient_received_by}`
+        : "Pesanan selesai";
+    } else if (shipping?.shipping_status === "shipping" || shipping?.shipping_status === "in_transit") {
+      const courierLabel = shipping?.admin?.name
+        ? `${shipping.admin.name}${shipping.admin.license_plate ? ` (${shipping.admin.license_plate})` : ""}`
+        : "kurir apotek";
+      deliveryHeadline = `Diantar oleh ${courierLabel}`;
+    } else if (shipping?.shipping_status === "failed") {
+      deliveryHeadline = `Pengantaran gagal${shipping.failure_reason ? `: ${shipping.failure_reason}` : ""}`;
+    } else if (order.order_status === "processing" || order.order_status === "ready_to_ship") {
+      deliveryHeadline = "Sedang disiapkan apotek";
+    } else if (order.order_status === "pending_payment") {
+      deliveryHeadline = deadlineStr
+        ? `Bayar sebelum ${deadlineStr} WIB`
+        : "Menunggu pembayaran";
+    } else if (
+      (order.order_status === "pending" || order.order_status === "paid") &&
+      courierSummary &&
+      !courierSummary.has_available
+    ) {
+      const prefix = order.order_status === "paid" ? "Lunas" : "COD diterima";
+      deliveryHeadline =
+        courierSummary.on_delivery > 0
+          ? `${prefix} · menunggu kurir selesai antar`
+          : `${prefix} · menunggu kurir`;
+    } else if (order.order_status === "paid") {
+      deliveryHeadline = "Lunas · menunggu konfirmasi apotek";
+    } else {
+      deliveryHeadline = "Menunggu konfirmasi apotek";
+    }
+
+    const shiftLabel = batchInfo?.start_time
+      ? `${String(batchInfo.start_time).replace(":", ".")}–${String(batchInfo.end_time || "").replace(":", ".")} WIB`
+      : shipping?.preferred_shift === 1
+      ? "07.00–11.00 WIB"
+      : shipping?.preferred_shift === 2
+      ? "13.00–16.30 WIB"
+      : null;
+
+    const deliveryAddress = order.shipping_address || shipping?.shipping_address || "";
+    const canCancel =
+      (order.order_status === "pending" || order.order_status === "pending_payment") &&
+      order.payment_status !== "paid";
+    const canPayMidtrans =
+      !payInfo.isCod &&
+      (order.order_status === "pending" || order.order_status === "pending_payment") &&
+      order.payment_status !== "paid" &&
+      Boolean(payment?.qr_string);
+
+    return {
+      items,
+      payment,
+      payInfo,
+      shipping,
+      closed,
+      statusMeta,
+      payStatusMeta,
+      stepIndex,
+      itemsSubtotal,
+      totalPayment,
+      shippingCost,
+      deliveryHeadline,
+      shiftLabel,
+      deliveryAddress,
+      canCancel,
+      canPayMidtrans,
+    };
+  };
+
+  const selectedOrder = selectedOrderId ? orders.find((o) => o.id === selectedOrderId) || null : null;
+
   return (
     <>
       <div className="uo-page">
-        {/* Page Header */}
-        <header className="uo-header">
-          <div>
-            <h1 className="uo-title">Pesanan Saya</h1>
-            <p className="uo-subtitle">
-              Pantau status pembayaran, rincian biaya, dan tahap pengantaran pesanan Anda
-            </p>
-          </div>
-          <div className="uo-header-actions">
-            <button
-              type="button"
-              className="uo-secondary-btn"
-              onClick={handleManualRefresh}
-              disabled={refreshing}
-            >
-              <RefreshCw size={15} strokeWidth={1.5} className={refreshing ? "uc-spin" : ""} />
-              <span>Segarkan</span>
-            </button>
-            <button type="button" className="uo-primary-btn" onClick={onBackToCatalog}>
-              <span>Belanja lagi</span>
-            </button>
-          </div>
-        </header>
+        {selectedOrder ? (
+          /* =========================================================
+             DETAIL PESANAN (GAYA SHOPEE — STEPPER GARIS-GARIS MUNCUL DI SINI)
+             ========================================================= */
+          (() => {
+            const vm = buildOrderViewModel(selectedOrder);
+            const StatusIcon = vm.statusMeta.icon;
+            return (
+              <div className="animate-fade-in">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "18px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn-back-link is-icon-only"
+                    onClick={() => setSelectedOrderId(null)}
+                    aria-label="Kembali ke Pesanan Saya"
+                    title="Kembali ke Pesanan Saya"
+                  >
+                    <ArrowLeft size={17} strokeWidth={1.8} />
+                  </button>
+                  <span className={`uo-status-pill is-${vm.statusMeta.tone}`}>
+                    <StatusIcon size={13} strokeWidth={1.75} />
+                    <span>{vm.statusMeta.label}</span>
+                  </span>
+                </div>
 
-        {/* Status Filter Tabs */}
-        <div className="uo-tabs" role="tablist" aria-label="Filter status pesanan">
-          {[
-            { id: "all", label: "Semua", count: counts.all },
-            { id: "active", label: "Berlangsung", count: counts.active },
-            { id: "completed", label: "Selesai", count: counts.completed },
-            { id: "closed", label: "Dibatalkan", count: counts.closed },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={statusTab === tab.id}
-              className={`uo-tab ${statusTab === tab.id ? "is-active" : ""}`}
-              onClick={() => setStatusTab(tab.id)}
-            >
-              <span>{tab.label}</span>
-              <span className="uo-tab-count">{tab.count}</span>
-            </button>
-          ))}
-        </div>
+                {verifyFeedback.text && (
+                  <div
+                    className={`alert alert-${
+                      verifyFeedback.type === "error"
+                        ? "danger"
+                        : verifyFeedback.type === "success"
+                        ? "success"
+                        : "info"
+                    }`}
+                    style={{ marginBottom: "16px" }}
+                  >
+                    {verifyFeedback.type === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
+                    <span>{verifyFeedback.text}</span>
+                  </div>
+                )}
 
-        {verifyFeedback.text && (
-          <div
-            className={`alert alert-${
-              verifyFeedback.type === "error"
-                ? "danger"
-                : verifyFeedback.type === "success"
-                ? "success"
-                : "info"
-            }`}
-            style={{ marginBottom: "16px" }}
-          >
-            {verifyFeedback.type === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
-            <span>{verifyFeedback.text}</span>
-          </div>
-        )}
-
-        {filteredOrders.length === 0 ? (
-          <div className="uo-empty-card">
-            <p className="uo-empty-desc">Tidak ada pesanan pada kategori ini.</p>
-          </div>
-        ) : (
-          <div className="uo-list">
-            {filteredOrders.map((order) => {
-              const items = order.items || order.OrderItems || [];
-              const payment = (order.Payments && order.Payments[0]) || null;
-              const payInfo = getPaymentMethodInfo(payment);
-              const shipping = order.Shipping || null;
-              const batchInfo = shipping?.deliveryBatch || shipping?.DeliveryBatch || null;
-              const closed = isClosedOrder(order.order_status);
-
-              const statusMeta = getOrderStatusMeta(order.order_status, payInfo.isCod);
-              const StatusIcon = statusMeta.icon;
-              const payStatusMeta = getPaymentStatusMeta(order, payInfo.isCod);
-              const stepIndex = getProgressStepIndex(order.order_status);
-
-              const itemsSubtotal =
-                Number(order.total_items_price) > 0
-                  ? Number(order.total_items_price)
-                  : items.reduce(
-                      (sum, it) =>
-                        sum +
-                        Number(it.subtotal || (it.price_at_purchase || it.Medicine?.price || 0) * it.quantity),
-                      0
-                    );
-              const totalPayment = Number(order.total_payment || 0);
-              const shippingCost =
-                order.shipping_cost !== undefined && order.shipping_cost !== null
-                  ? Number(order.shipping_cost)
-                  : Math.max(0, totalPayment - itemsSubtotal);
-
-              const deadlineStr = order.payment_deadline
-                ? new Date(order.payment_deadline).toLocaleTimeString("id-ID", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
-                : "";
-
-              let deliveryHeadline = "";
-              if (order.order_status === "expired") {
-                deliveryHeadline =
-                  "Pembayaran tidak diselesaikan dalam batas waktu 30 menit. Stok obat otomatis dikembalikan ke apotek.";
-              } else if (order.order_status === "cancelled" || order.order_status === "rejected") {
-                deliveryHeadline = "Pesanan dibatalkan dan tidak dilanjutkan ke pengantaran.";
-              } else if (shipping?.shipping_status === "delivered" || order.order_status === "completed") {
-                deliveryHeadline = shipping?.recipient_received_by
-                  ? `Diterima oleh ${shipping.recipient_received_by}`
-                  : "Pesanan telah tiba di alamat tujuan";
-              } else if (shipping?.shipping_status === "shipping" || shipping?.shipping_status === "in_transit") {
-                const courierLabel = shipping?.admin?.name
-                  ? `${shipping.admin.name}${shipping.admin.license_plate ? ` (${shipping.admin.license_plate})` : ""}`
-                  : "kurir apotek";
-                deliveryHeadline = `Sedang diantar oleh ${courierLabel}`;
-              } else if (shipping?.shipping_status === "failed") {
-                deliveryHeadline = `Pengantaran terkendala${shipping.failure_reason ? `: ${shipping.failure_reason}` : ""}`;
-              } else if (order.order_status === "processing" || order.order_status === "ready_to_ship") {
-                deliveryHeadline = "Sedang disiapkan apotek untuk pengantaran kurir";
-              } else if (order.order_status === "pending_payment") {
-                deliveryHeadline = deadlineStr
-                  ? `Selesaikan pembayaran sebelum ${deadlineStr} WIB agar pesanan segera diproses`
-                  : "Menunggu penyelesaian pembayaran Midtrans (verifikasi otomatis)";
-              } else if (
-                (order.order_status === "pending" || order.order_status === "paid") &&
-                courierSummary &&
-                !courierSummary.has_available
-              ) {
-                const prefix = order.order_status === "paid" ? "Pembayaran lunas" : "Pesanan COD diterima";
-                deliveryHeadline =
-                  courierSummary.on_delivery > 0
-                    ? `${prefix} — menunggu kurir kembali dari pengantaran sebelumnya untuk segera di-ACC`
-                    : `${prefix} — menunggu kurir standby di apotek untuk proses ACC`;
-              } else if (order.order_status === "paid") {
-                deliveryHeadline = "Pembayaran lunas — menunggu ACC dari Admin Apotek";
-              } else {
-                deliveryHeadline = "Pesanan COD diterima — menunggu ACC dari Admin Apotek";
-              }
-
-              const shiftLabel = batchInfo
-                ? `Shift ${batchInfo.batch_number} • ${String(batchInfo.start_time || "").replace(":", ".")}–${String(batchInfo.end_time || "").replace(":", ".")} WIB`
-                : shipping?.preferred_shift
-                ? `Shift ${shipping.preferred_shift}`
-                : null;
-
-              const deliveryAddress = order.shipping_address || shipping?.shipping_address || "";
-              const canCancel =
-                (order.order_status === "pending" || order.order_status === "pending_payment") &&
-                order.payment_status !== "paid";
-              const canPayMidtrans =
-                !payInfo.isCod &&
-                (order.order_status === "pending" || order.order_status === "pending_payment") &&
-                order.payment_status !== "paid" &&
-                Boolean(payment?.qr_string);
-
-              return (
-                <article key={order.id} className={`uo-card ${closed ? "is-closed" : ""}`}>
-                  {/* Card Top Row: Nota, Date, Payment Method & Primary Status */}
+                <article className={`uo-card ${vm.closed ? "is-closed" : ""}`}>
                   <div className="uo-card-head">
                     <div className="uo-card-meta">
-                      <span className="uo-nota">Nota #{order.id}</span>
+                      <span className="uo-date" style={{ fontWeight: 600, color: "#0f172a" }}>
+                        {formatOrderDate(selectedOrder.createdAt)}
+                      </span>
                       <span className="uo-meta-sep" aria-hidden="true">•</span>
-                      <span className="uo-date">{formatOrderDate(order.createdAt)}</span>
-                      <span className="uo-meta-sep" aria-hidden="true">•</span>
-                      <span className="uo-pay-method">{payInfo.label}</span>
+                      <span className="uo-pay-method">{vm.payInfo.label}</span>
                     </div>
-                    <span className={`uo-status-pill is-${statusMeta.tone}`}>
-                      <StatusIcon size={13} strokeWidth={1.75} />
-                      <span>{statusMeta.label}</span>
+                    <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#64748b" }}>
+                      Detail Pesanan
                     </span>
                   </div>
 
-                  {/* Stepper for Active & Completed Orders */}
-                  {!closed && stepIndex >= 0 && (
+                  {/* Stepper Garis-Garis Pelacakan (Hanya di Detail Pesanan) */}
+                  {!vm.closed && vm.stepIndex >= 0 && (
                     <div className="uo-stepper" aria-label="Tahap pesanan">
                       {[
-                        order.order_status === "pending_payment" ? "Menunggu bayar" : "Pesanan masuk",
+                        selectedOrder.order_status === "pending_payment" ? "Menunggu bayar" : "Pesanan masuk",
                         "Disiapkan",
                         "Diantar kurir",
                         "Selesai",
                       ].map((stepLabel, idx) => {
-                        const isDone = idx < stepIndex || order.order_status === "completed";
-                        const isCurrent = idx === stepIndex && order.order_status !== "completed";
+                        const isDone = idx < vm.stepIndex || selectedOrder.order_status === "completed";
+                        const isCurrent = idx === vm.stepIndex && selectedOrder.order_status !== "completed";
                         return (
                           <div
                             key={stepLabel}
@@ -472,12 +443,11 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                     </div>
                   )}
 
-                  {/* Card Body: Left Items + Delivery Info, Right Receipt Summary */}
                   <div className="uo-card-body">
                     <div className="uo-body-main">
-                      {/* Ordered Items */}
+                      {/* Daftar Lengkap Item */}
                       <div className="uo-items">
-                        {items.map((item, idx) => {
+                        {vm.items.map((item, idx) => {
                           const lineSubtotal =
                             item.subtotal ||
                             (item.price_at_purchase || item.Medicine?.price || 0) * item.quantity;
@@ -486,7 +456,7 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                               <div className="uo-item-left">
                                 <span className="uo-item-qty">{item.quantity}x</span>
                                 <span className="uo-item-name">
-                                  {item.medicine_name || item.Medicine?.name || "Obat"}
+                                  {item.medicine_name || item.Medicine?.name || "Produk"}
                                 </span>
                               </div>
                               <span className="uo-item-price">{formatRupiah(lineSubtotal)}</span>
@@ -495,32 +465,32 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                         })}
                       </div>
 
-                      {/* Honest Delivery / Closed Status Box */}
-                      <div className={`uo-info-box ${closed ? "is-muted" : ""}`}>
+                      {/* Informasi Pengantaran & Alamat */}
+                      <div className={`uo-info-box ${vm.closed ? "is-muted" : ""}`}>
                         <div className="uo-info-headline">
-                          {closed ? (
+                          {vm.closed ? (
                             <AlertCircle size={15} strokeWidth={1.5} className="uo-info-icon is-red" />
                           ) : (
                             <Truck size={15} strokeWidth={1.5} className="uo-info-icon" />
                           )}
-                          <span>{deliveryHeadline}</span>
+                          <span>{vm.deliveryHeadline}</span>
                         </div>
 
-                        {!closed && (
+                        {!vm.closed && (
                           <div className="uo-info-details">
-                            {shiftLabel && <span className="uo-shift-tag">{shiftLabel}</span>}
-                            {deliveryAddress && (
+                            {vm.shiftLabel && <span className="uo-shift-tag">{vm.shiftLabel}</span>}
+                            {vm.deliveryAddress && (
                               <div className="uo-address-line">
                                 <MapPin size={13} strokeWidth={1.5} />
                                 <span>
-                                  {deliveryAddress}
-                                  {shipping?.distance ? ` (${shipping.distance} km)` : ""}
+                                  {vm.deliveryAddress}
+                                  {vm.shipping?.distance ? ` (${vm.shipping.distance} km)` : ""}
                                 </span>
                               </div>
                             )}
-                            {shipping?.proof_photo && (
+                            {vm.shipping?.proof_photo && (
                               <a
-                                href={shipping.proof_photo}
+                                href={vm.shipping.proof_photo}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="uo-proof-link"
@@ -534,85 +504,254 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                       </div>
                     </div>
 
-                    {/* Right Receipt Summary */}
+                    {/* Rincian Biaya */}
                     <div className="uo-cost-box">
                       <div className="uo-cost-row">
-                        <span>Subtotal obat</span>
-                        <span className="uo-num">{formatRupiah(itemsSubtotal)}</span>
+                        <span>Subtotal</span>
+                        <span className="uo-num">{formatRupiah(vm.itemsSubtotal)}</span>
                       </div>
                       <div className="uo-cost-row">
                         <span>Ongkos kirim</span>
                         <span className="uo-num">
-                          {shippingCost === 0 ? "Gratis" : formatRupiah(shippingCost)}
+                          {vm.shippingCost === 0 ? "Gratis" : formatRupiah(vm.shippingCost)}
                         </span>
                       </div>
                       <div className="uo-cost-total">
-                        <span>Total tagihan</span>
-                        <span className="uo-total-val">{formatRupiah(totalPayment)}</span>
+                        <span>Total</span>
+                        <span className="uo-total-val">{formatRupiah(vm.totalPayment)}</span>
                       </div>
-                      <div className={`uo-pay-state is-${payStatusMeta.tone}`}>
-                        {payStatusMeta.label}
+                      <div className={`uo-pay-state is-${vm.payStatusMeta.tone}`}>
+                        {vm.payStatusMeta.label}
                       </div>
                     </div>
                   </div>
 
-                  {/* Card Footer Actions */}
+                  {/* Aksi Detail Pesanan */}
                   <div className="uo-card-foot">
                     <button
                       type="button"
                       className="uo-secondary-btn is-sm"
-                      onClick={() => printOrderReceipt(order, payInfo.label)}
+                      onClick={() => printOrderReceipt(selectedOrder, vm.payInfo.label)}
                     >
                       <Printer size={14} strokeWidth={1.5} />
                       <span>Cetak nota</span>
                     </button>
 
                     <div className="uo-foot-right">
-                      {canCancel && (
+                      {vm.canCancel && (
                         <button
                           type="button"
                           className="uo-danger-btn is-sm"
-                          disabled={cancellingId === order.id}
-                          onClick={() => handleCancelOrder(order.id)}
+                          disabled={cancellingId === selectedOrder.id}
+                          onClick={() => handleCancelOrder(selectedOrder.id)}
                         >
                           <XCircle size={14} strokeWidth={1.5} />
-                          <span>{cancellingId === order.id ? "Membatalkan" : "Batalkan"}</span>
+                          <span>{cancellingId === selectedOrder.id ? "Membatalkan" : "Batalkan"}</span>
                         </button>
                       )}
 
-                      {canPayMidtrans &&
-                        (payment.qr_string.includes("simulated-order-") ? (
+                      {vm.canPayMidtrans &&
+                        (vm.payment.qr_string.includes("simulated-order-") ? (
                           <button
                             type="button"
                             className="uo-primary-btn is-sm"
-                            onClick={() => setSimOrder(order)}
+                            onClick={() => setSimOrder(selectedOrder)}
                           >
                             <CreditCard size={14} strokeWidth={1.5} />
                             <span>Bayar sekarang</span>
                           </button>
                         ) : (
-                          <>
-                            <span style={{ fontSize: "0.75rem", color: "#6b7280" }}>
-                              Verifikasi otomatis aktif
-                            </span>
-                            <a
-                              href={payment.qr_string}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="uo-primary-btn is-sm"
-                            >
-                              <CreditCard size={14} strokeWidth={1.5} />
-                              <span>Bayar sekarang</span>
-                              <ExternalLink size={12} strokeWidth={1.5} />
-                            </a>
-                          </>
+                          <a
+                            href={vm.payment.qr_string}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="uo-primary-btn is-sm"
+                          >
+                            <CreditCard size={14} strokeWidth={1.5} />
+                            <span>Bayar sekarang</span>
+                            <ExternalLink size={12} strokeWidth={1.5} />
+                          </a>
                         ))}
                     </div>
                   </div>
                 </article>
-              );
-            })}
-          </div>
+              </div>
+            );
+          })()
+        ) : (
+          /* =========================================================
+             DAFTAR PESANAN RINGKAS (GAYA SHOPEE — TANPA HASHTAG & TANPA STEPPER)
+             ========================================================= */
+          <>
+            <header className="uo-header">
+              <div>
+                <h1 className="uo-title">Pesanan Saya</h1>
+                <p className="uo-subtitle">Daftar dan status pesanan Anda</p>
+              </div>
+              <div className="uo-header-actions">
+                <button type="button" className="uo-primary-btn" onClick={onBackToCatalog}>
+                  <ShoppingBag size={15} strokeWidth={1.8} />
+                  <span>Beli Obat</span>
+                </button>
+              </div>
+            </header>
+
+            <div className="uo-mobile-toolbar">
+              <SelectDropdown
+                className="form-select uo-mobile-status-select"
+                value={statusTab}
+                onChange={(e) => setStatusTab(e.target.value)}
+                aria-label="Filter status pesanan"
+              >
+                <option value="all">Semua ({counts.all})</option>
+                <option value="active">Berlangsung ({counts.active})</option>
+                <option value="completed">Selesai ({counts.completed})</option>
+                <option value="closed">Dibatalkan ({counts.closed})</option>
+              </SelectDropdown>
+              <button type="button" className="uo-primary-btn uo-mobile-shop-btn" onClick={onBackToCatalog}>
+                <ShoppingBag size={14} strokeWidth={1.8} />
+                <span>Beli Obat</span>
+              </button>
+            </div>
+
+            <div className="uo-tabs" role="tablist" aria-label="Filter status pesanan">
+              {[
+                { id: "all", label: "Semua", count: counts.all },
+                { id: "active", label: "Berlangsung", count: counts.active },
+                { id: "completed", label: "Selesai", count: counts.completed },
+                { id: "closed", label: "Dibatalkan", count: counts.closed },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={statusTab === tab.id}
+                  className={`uo-tab ${statusTab === tab.id ? "is-active" : ""}`}
+                  onClick={() => setStatusTab(tab.id)}
+                >
+                  <span>{tab.label}</span>
+                  <span className="uo-tab-count">{tab.count}</span>
+                </button>
+              ))}
+            </div>
+
+            {verifyFeedback.text && (
+              <div
+                className={`alert alert-${
+                  verifyFeedback.type === "error"
+                    ? "danger"
+                    : verifyFeedback.type === "success"
+                    ? "success"
+                    : "info"
+                }`}
+                style={{ marginBottom: "16px" }}
+              >
+                {verifyFeedback.type === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
+                <span>{verifyFeedback.text}</span>
+              </div>
+            )}
+
+            {filteredOrders.length === 0 ? (
+              <div className="uo-empty-card">
+                <p className="uo-empty-desc">Belum ada pesanan di kategori ini</p>
+              </div>
+            ) : (
+              <div className="uo-list">
+                {filteredOrders.map((order) => {
+                  const vm = buildOrderViewModel(order);
+                  const StatusIcon = vm.statusMeta.icon;
+                  const firstItem = vm.items[0];
+                  const extraItemsCount = Math.max(0, vm.items.length - 1);
+
+                  return (
+                    <article
+                      key={order.id}
+                      className={`uo-card ${vm.closed ? "is-closed" : ""}`}
+                      style={{ cursor: "pointer" }}
+                      onClick={() => setSelectedOrderId(order.id)}
+                    >
+                      <div className="uo-card-head">
+                        <div className="uo-card-meta">
+                          <span className="uo-date" style={{ fontWeight: 600, color: "#0f172a" }}>
+                            {formatOrderDate(order.createdAt)}
+                          </span>
+                          <span className="uo-meta-sep" aria-hidden="true">•</span>
+                          <span className="uo-pay-method">{vm.payInfo.label}</span>
+                        </div>
+                        <span className={`uo-status-pill is-${vm.statusMeta.tone}`}>
+                          <StatusIcon size={13} strokeWidth={1.75} />
+                          <span>{vm.statusMeta.label}</span>
+                        </span>
+                      </div>
+
+                      <div className="uo-card-summary">
+                        <div style={{ minWidth: 0, flex: "1 1 200px" }}>
+                          {firstItem && (
+                            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                              <span className="uo-item-qty">{firstItem.quantity}x</span>
+                              <span className="uo-item-name" style={{ fontWeight: 600, color: "#0f172a" }}>
+                                {firstItem.medicine_name || firstItem.Medicine?.name || "Produk"}
+                              </span>
+                            </div>
+                          )}
+                          {extraItemsCount > 0 && (
+                            <div style={{ fontSize: "0.78rem", color: "#64748b", marginLeft: "34px" }}>
+                              +{extraItemsCount} produk lainnya
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="uo-card-total">
+                          <span className="uo-card-total-label">Total Pesanan</span>
+                          <span className="uo-total-val" style={{ fontSize: "1rem" }}>
+                            {formatRupiah(vm.totalPayment)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="uo-card-foot" onClick={(e) => e.stopPropagation()}>
+                        <span className="uo-foot-total-mobile">{formatRupiah(vm.totalPayment)}</span>
+
+                        <div className="uo-foot-actions">
+                          {vm.canPayMidtrans &&
+                            (vm.payment.qr_string.includes("simulated-order-") ? (
+                              <button
+                                type="button"
+                                className="uo-primary-btn is-sm"
+                                onClick={() => setSimOrder(order)}
+                              >
+                                <CreditCard size={14} strokeWidth={1.5} />
+                                <span>Bayar</span>
+                              </button>
+                            ) : (
+                              <a
+                                href={vm.payment.qr_string}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="uo-primary-btn is-sm"
+                              >
+                                <CreditCard size={14} strokeWidth={1.5} />
+                                <span>Bayar</span>
+                                <ExternalLink size={12} strokeWidth={1.5} />
+                              </a>
+                            ))}
+
+                          <button
+                            type="button"
+                            className="uo-secondary-btn is-sm uo-detail-btn"
+                            onClick={() => setSelectedOrderId(order.id)}
+                          >
+                            <span>Detail</span>
+                            <ChevronRight size={14} strokeWidth={1.75} />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </div>
 
@@ -622,10 +761,14 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
         orderId={simOrder?.id}
         amount={simOrder?.total_payment}
         paymentDeadline={simOrder?.payment_deadline}
+        initialChannel={
+          getPaymentMethodInfo((simOrder?.Payments && simOrder.Payments[0]) || null).simChannel ||
+          "QRIS"
+        }
         onSuccess={async (res) => {
           setVerifyFeedback({
             type: "success",
-            text: res?.message || "Pembayaran berhasil dikonfirmasi LUNAS.",
+            text: res?.message || "Pembayaran berhasil dikonfirmasi.",
           });
           await fetchOrders(true);
         }}

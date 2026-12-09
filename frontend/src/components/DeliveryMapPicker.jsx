@@ -20,17 +20,13 @@ export const DeliveryMapPicker = ({
   originLng = 112.9561,
   destLat = null,
   destLng = null,
-  routeGeometry = null,
-  routeSource = "osrm",
   onSelectLocation,
   onDetectGps,
   detectingGps = false,
 }) => {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
-  const originMarkerRef = useRef(null);
   const destMarkerRef = useRef(null);
-  const routeLineRef = useRef(null);
   const onSelectRef = useRef(onSelectLocation);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -90,34 +86,24 @@ export const DeliveryMapPicker = ({
       maxZoom: 19,
     }).addTo(map);
 
-    originMarkerRef.current = L.marker([originLat, originLng], {
-      icon: createPinIcon("#0f766e", "Apotek Hadinata"),
-      interactive: false,
-    }).addTo(map);
-
     map.on("click", (e) => {
       handlePinPicked(e.latlng.lat, e.latlng.lng);
     });
 
     mapRef.current = map;
+    const resizeTimer = setTimeout(() => {
+      map.invalidateSize();
+    }, 150);
 
     return () => {
+      clearTimeout(resizeTimer);
       map.remove();
       mapRef.current = null;
-      originMarkerRef.current = null;
       destMarkerRef.current = null;
-      routeLineRef.current = null;
     };
   }, []);
 
-  // Sinkronkan posisi pin Apotek
-  useEffect(() => {
-    if (originMarkerRef.current) {
-      originMarkerRef.current.setLatLng([originLat, originLng]);
-    }
-  }, [originLat, originLng]);
-
-  // Sinkronkan posisi pin tujuan & garis rute jalan OSRM
+  // Sinkronkan posisi pin lokasi pelanggan (gaya Shopee: fokus 1 pin titik pengantaran saja)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -136,7 +122,7 @@ export const DeliveryMapPicker = ({
 
       if (!destMarkerRef.current) {
         const marker = L.marker([latNum, lngNum], {
-          icon: createPinIcon("#e11d48", "Tujuan Antar"),
+          icon: createPinIcon("#e11d48", "Lokasi Pengantaran"),
           draggable: true,
         }).addTo(map);
         marker.on("dragend", () => {
@@ -148,42 +134,15 @@ export const DeliveryMapPicker = ({
         destMarkerRef.current.setLatLng([latNum, lngNum]);
       }
 
-      if (routeLineRef.current) {
-        map.removeLayer(routeLineRef.current);
-        routeLineRef.current = null;
-      }
-
-      const points =
-        Array.isArray(routeGeometry) && routeGeometry.length >= 2
-          ? routeGeometry
-          : [
-              [originLat, originLng],
-              [latNum, lngNum],
-            ];
-
-      routeLineRef.current = L.polyline(points, {
-        color: "#0d9488",
-        weight: 4.5,
-        opacity: 0.9,
-        dashArray: routeSource === "osrm" ? undefined : "7, 7",
-      }).addTo(map);
-
-      const bounds = L.latLngBounds(points);
-      bounds.extend([originLat, originLng]);
-      bounds.extend([latNum, lngNum]);
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 });
+      map.setView([latNum, lngNum], Math.max(map.getZoom(), 16), { animate: true });
     } else {
       if (destMarkerRef.current) {
         map.removeLayer(destMarkerRef.current);
         destMarkerRef.current = null;
       }
-      if (routeLineRef.current) {
-        map.removeLayer(routeLineRef.current);
-        routeLineRef.current = null;
-      }
       map.setView([originLat, originLng], 14);
     }
-  }, [originLat, originLng, destLat, destLng, routeGeometry, routeSource]);
+  }, [originLat, originLng, destLat, destLng]);
 
   const handleSearch = async () => {
     const q = searchQuery.trim();
@@ -208,14 +167,14 @@ export const DeliveryMapPicker = ({
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+    <div className="dmp-wrap">
       {/* Bar Pencarian Alamat & GPS */}
-      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-        <div style={{ position: "relative", flex: "1 1 240px", display: "flex", gap: "6px" }}>
+      <div className="dmp-toolbar">
+        <div className="dmp-search-group">
           <input
             type="text"
-            className="form-input"
-            placeholder="Cari jalan / lokasi di Sampit (mis. Jl. Tjilik Riwut, Baamang)..."
+            className="prof-input dmp-search-input"
+            placeholder="Cari jalan atau lokasi..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -224,53 +183,45 @@ export const DeliveryMapPicker = ({
                 handleSearch();
               }
             }}
-            style={{ flex: 1, fontSize: "0.84rem" }}
           />
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="dmp-search-btn"
             onClick={handleSearch}
             disabled={searching}
-            style={{ whiteSpace: "nowrap" }}
+            aria-label="Cari lokasi"
+            title="Cari lokasi"
           >
             {searching ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
-            Cari
+            <span className="dmp-btn-label">Cari</span>
           </button>
         </div>
 
         {onDetectGps && (
           <button
             type="button"
-            className="btn btn-outline-primary btn-sm"
+            className="dmp-gps-btn"
             onClick={onDetectGps}
             disabled={detectingGps}
-            style={{ whiteSpace: "nowrap" }}
+            title="Gunakan GPS Saya"
           >
             <Navigation size={13} />
-            {detectingGps ? "Mendeteksi GPS..." : "Gunakan GPS Saya"}
+            <span className="dmp-gps-full">{detectingGps ? "Mendeteksi..." : "Gunakan GPS"}</span>
+            <span className="dmp-gps-short">{detectingGps ? "..." : "GPS"}</span>
           </button>
         )}
       </div>
 
-      {searchHint && (
-        <div style={{ fontSize: "0.76rem", color: "var(--color-text-muted)" }}>{searchHint}</div>
-      )}
+      {searchHint && <div className="dmp-hint">{searchHint}</div>}
 
       {/* Dropdown Hasil Pencarian */}
       {searchResults.length > 0 && (
-        <div
-          style={{
-            border: "1px solid var(--color-border)",
-            borderRadius: "var(--radius-sm)",
-            background: "var(--color-surface)",
-            maxHeight: "170px",
-            overflowY: "auto",
-          }}
-        >
+        <div className="dmp-results">
           {searchResults.map((item, idx) => (
             <button
               key={`${item.latitude}-${item.longitude}-${idx}`}
               type="button"
+              className="dmp-result-item"
               onClick={() => {
                 setSearchResults([]);
                 setSearchQuery(item.short_name);
@@ -283,60 +234,21 @@ export const DeliveryMapPicker = ({
                   });
                 }
               }}
-              style={{
-                width: "100%",
-                textAlign: "left",
-                padding: "9px 12px",
-                border: "none",
-                borderBottom: idx < searchResults.length - 1 ? "1px solid var(--color-border)" : "none",
-                background: "transparent",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "flex-start",
-                gap: "8px",
-                fontSize: "0.8rem",
-                color: "var(--color-text-main)",
-              }}
             >
-              <MapPin size={14} color="var(--color-primary)" style={{ marginTop: "2px", flexShrink: 0 }} />
+              <MapPin size={13} color="var(--color-primary)" className="dmp-result-icon" />
               <span>{item.display_name}</span>
             </button>
           ))}
         </div>
       )}
 
-      {/* Kanvas Peta OpenStreetMap + Rute Jalan Asli */}
-      <div
-        style={{
-          position: "relative",
-          borderRadius: "var(--radius-md)",
-          overflow: "hidden",
-          border: "1px solid var(--color-border)",
-        }}
-      >
-        <div ref={mapContainerRef} style={{ width: "100%", height: "250px", zIndex: 1 }} />
-        {resolvingPin && (
-          <div
-            style={{
-              position: "absolute",
-              bottom: "8px",
-              left: "8px",
-              zIndex: 500,
-              background: "rgba(15, 23, 42, 0.82)",
-              color: "#ffffff",
-              fontSize: "0.72rem",
-              padding: "4px 9px",
-              borderRadius: "999px",
-            }}
-          >
-            Membaca nama jalan dari titik peta...
-          </div>
-        )}
+      {/* Kanvas Peta OpenStreetMap */}
+      <div className="dmp-map-frame">
+        <div ref={mapContainerRef} className="dmp-map-canvas" />
+        {resolvingPin && <div className="dmp-resolving-pill">Membaca alamat...</div>}
       </div>
 
-      <div style={{ fontSize: "0.74rem", color: "var(--color-text-muted)" }}>
-        Klik atau geser pin merah <strong>Tujuan Antar</strong> pada peta untuk menyesuaikan titik alamat. Garis hijau menunjukkan jalur jalan raya dari Apotek Hadinata.
-      </div>
+      <div className="dmp-tip">Ketuk peta atau geser pin untuk menentukan titik pengantaran.</div>
     </div>
   );
 };

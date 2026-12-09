@@ -224,8 +224,8 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     assert.equal(medRes.status, 201);
     testMedicineId = medRes.data.data.id;
 
-    // Batch 1: SUDAH KEDALUWARSA (-30 hari, stok 40) -> WAJIB DIABAIKAN FEFO!
-    const bExp = await apiCall("/medicines/batches", {
+    // Batch 1: API wajib menolak input batch baru yang sudah kedaluwarsa (-30 hari)
+    const bExpRejected = await apiCall("/medicines/batches", {
       method: "POST",
       token: adminToken,
       body: {
@@ -235,17 +235,25 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
         stock: 40,
       },
     });
-    assert.equal(bExp.status, 201);
-    batchExpiredId = bExp.data.data.id;
+    assert.equal(bExpRejected.status, 400);
 
-    // Batch 2: ED DEKAT AMAN (+45 hari > karantina 30 hari, stok 3) -> PRIORITAS POTONG PERTAMA
+    // Simulasikan batch historis yang sudah melewati ED di database -> WAJIB DIABAIKAN FEFO!
+    const bExp = await MedicineBatch.create({
+      medicine_id: testMedicineId,
+      batch_number: `B-EXP-${uniqueSuffix}`,
+      expiry_date: toIsoDate(-30),
+      stock: 40,
+    });
+    batchExpiredId = bExp.id;
+
+    // Batch 2: ED DEKAT AMAN (+65 hari >= minimal input 60 hari, stok 3) -> PRIORITAS POTONG PERTAMA
     const bNear = await apiCall("/medicines/batches", {
       method: "POST",
       token: adminToken,
       body: {
         medicine_id: testMedicineId,
         batch_number: `B-NEAR-${uniqueSuffix}`,
-        expiry_date: toIsoDate(45),
+        expiry_date: toIsoDate(65),
         stock: 3,
       },
     });
@@ -483,12 +491,12 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     assert.equal(expBatchesRes.status, 200);
     assert.ok(expBatchesRes.data.data.some((b) => b.id === batchExpiredId));
 
-    // 3. Lupa & Reset Password khusus pelanggan sementara (ditolak 403 untuk Admin & Kurir)
-    const adminForgotBlocked = await apiCall("/auth/forgot-password", {
+    // 3. Lupa & Reset Password berlaku untuk Pelanggan & Admin (ditolak 403 khusus Kurir Internal)
+    const adminForgotRes = await apiCall("/auth/forgot-password", {
       method: "POST",
       body: { email: "admin@apotekhadinata.com" },
     });
-    assert.equal(adminForgotBlocked.status, 403);
+    assert.equal(adminForgotRes.status, 200);
 
     const courierForgotBlocked = await apiCall("/auth/forgot-password", {
       method: "POST",

@@ -96,10 +96,10 @@ export const api = {
   getMyOrders: () => request("/orders/my-history"),
   getAllOrders: () => request("/orders"),
   getOrderById: (id) => request(`/orders/${id}`),
-  verifyOrderPayment: (id, simulate_sandbox = false) =>
+  verifyOrderPayment: (id, simulate_sandbox = false, channel = null) =>
     request(`/orders/${id}/verify-payment`, {
       method: "POST",
-      body: JSON.stringify({ simulate_sandbox }),
+      body: JSON.stringify(channel ? { simulate_sandbox, channel } : { simulate_sandbox }),
     }),
   updateOrderStatus: (id, order_status, payment_status) =>
     request(`/orders/${id}/status`, {

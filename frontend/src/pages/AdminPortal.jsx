@@ -9,18 +9,21 @@ import { AdminChatConsole } from "./ChatView";
 import { AdminSettings } from "./AdminSettings";
 import { NotificationsPage } from "./NotificationsPage";
 import { NotificationBell } from "../components/NotificationBell";
-import { PortalFooter } from "../components/PortalFooter";
 import { StaffProfileModal } from "../components/StaffProfileModal";
+import { AccountMenu } from "../components/AccountMenu";
 import {
   LayoutDashboard,
   Layers,
+  ShieldAlert,
+  Tag,
+  History,
   Package,
   MessageSquare,
   SlidersHorizontal,
-  Bell,
-  LogOut,
+  Users,
+  Truck,
+  ScrollText,
   ExternalLink,
-  User,
   Menu,
   X,
   PanelLeftClose,
@@ -34,26 +37,49 @@ const ADMIN_NAV_GROUPS = [
       {
         id: "dashboard",
         label: "Ringkasan",
-        subtitle: "Omzet harian, pesanan aktif, dan pantauan stok FEFO",
+        subtitle: "Omzet dan aktivitas harian",
         icon: LayoutDashboard,
       },
       {
         id: "orders",
         label: "Pesanan & Kirim",
-        subtitle: "ACC pesanan, siapkan obat, dan pantau pengantaran kurir",
+        subtitle: "Proses pesanan dan pengantaran",
         icon: Package,
-      },
-      {
-        id: "medicines",
-        label: "Obat & FEFO",
-        subtitle: "Kelola katalog obat, batch kedaluwarsa, dan mutasi stok",
-        icon: Layers,
       },
       {
         id: "chats",
         label: "Konsultasi",
-        subtitle: "Balas pertanyaan obat dan pesanan dari pelanggan",
+        subtitle: "Pesan konsultasi pelanggan",
         icon: MessageSquare,
+      },
+    ],
+  },
+  {
+    section: "Katalog & Stok",
+    items: [
+      {
+        id: "medicines",
+        label: "Produk",
+        subtitle: "Daftar produk dan harga",
+        icon: Layers,
+      },
+      {
+        id: "batches",
+        label: "Informasi Stok",
+        subtitle: "Stok tersedia & masa kedaluwarsa",
+        icon: ShieldAlert,
+      },
+      {
+        id: "categories",
+        label: "Kategori",
+        subtitle: "Kategori produk etalase",
+        icon: Tag,
+      },
+      {
+        id: "stock_logs",
+        label: "Riwayat Stok",
+        subtitle: "Catatan stok masuk & keluar",
+        icon: History,
       },
     ],
   },
@@ -61,16 +87,28 @@ const ADMIN_NAV_GROUPS = [
     section: "Sistem",
     items: [
       {
-        id: "notifications",
-        label: "Notifikasi",
-        subtitle: "Pemberitahuan pesanan masuk, kurir, dan peringatan FEFO",
-        icon: Bell,
+        id: "settings",
+        label: "Operasional & Ongkir",
+        subtitle: "Info gerai, ongkir, dan shift",
+        icon: SlidersHorizontal,
       },
       {
-        id: "settings",
-        label: "Pengaturan",
-        subtitle: "Konfigurasi gerai, ongkir, akun kurir, dan riwayat aktivitas",
-        icon: SlidersHorizontal,
+        id: "settings_users",
+        label: "Kurir & Akun",
+        subtitle: "Akun kurir dan pelanggan",
+        icon: Users,
+      },
+      {
+        id: "settings_batches",
+        label: "Jadwal Shift",
+        subtitle: "Antrean pengantaran harian",
+        icon: Truck,
+      },
+      {
+        id: "settings_activity",
+        label: "Riwayat Aktivitas",
+        subtitle: "Log aktivitas Admin",
+        icon: ScrollText,
       },
     ],
   },
@@ -82,19 +120,19 @@ export const AdminPortal = () => {
 
   // Active admin tab: 'dashboard' | 'medicines' | 'orders' | 'chats' | 'notifications' | 'settings'
   const [activeTab, setActiveTab] = useState("dashboard");
-  const [settingsSubTab, setSettingsSubTab] = useState("settings");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [navCounts, setNavCounts] = useState({ orders: 0, chats: 0 });
+  const [navCounts, setNavCounts] = useState({ orders: 0, chats: 0, batches: 0 });
 
   useEffect(() => {
     if (!isAuthenticated || role !== "admin") return undefined;
     const loadCounts = async () => {
       try {
-        const [ordRes, chatRes] = await Promise.allSettled([
+        const [ordRes, chatRes, expRes] = await Promise.allSettled([
           api.getAllOrders(),
           api.getAdminChatRooms(),
+          api.getExpiredBatches(30),
         ]);
         const ordersPendingAction =
           ordRes.status === "fulfilled" && Array.isArray(ordRes.value?.data)
@@ -106,14 +144,23 @@ export const AdminPortal = () => {
           chatRes.status === "fulfilled" && Array.isArray(chatRes.value?.data)
             ? chatRes.value.data.reduce((sum, r) => sum + (r.unread_count || 0), 0)
             : 0;
-        setNavCounts({ orders: ordersPendingAction, chats: unreadChats });
+        const expiryWarnings =
+          expRes.status === "fulfilled" && Array.isArray(expRes.value?.data)
+            ? expRes.value.data.length
+            : 0;
+        setNavCounts({ orders: ordersPendingAction, chats: unreadChats, batches: expiryWarnings });
       } catch {
         // silent background count refresh
       }
     };
     loadCounts();
     const interval = setInterval(loadCounts, 30000);
-    return () => clearInterval(interval);
+    const onRefreshCounts = () => loadCounts();
+    window.addEventListener("apotek:admin-counts-refresh", onRefreshCounts);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("apotek:admin-counts-refresh", onRefreshCounts);
+    };
   }, [isAuthenticated, role, activeTab]);
 
   // Normalisasi nama tab untuk kompatibilitas nama legacy ('admin_orders', 'admin_medicines', dll.)
@@ -129,16 +176,28 @@ export const AdminPortal = () => {
 
   const currentTab = normalizeTab(activeTab);
 
+  const SETTINGS_TAB_MAP = {
+    settings: "settings",
+    settings_users: "users",
+    settings_batches: "batches",
+    settings_activity: "activity",
+  };
+
   const handleSelectTab = (tabId) => {
     const next = normalizeTab(tabId);
-    if (next === "settings") setSettingsSubTab("settings");
     setActiveTab(next);
     setSidebarOpen(false);
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
 
   const activeNavItem =
-    ADMIN_NAV_GROUPS.flatMap((group) => group.items).find((item) => item.id === currentTab) ||
-    ADMIN_NAV_GROUPS[0].items[0];
+    currentTab === "notifications"
+      ? {
+          label: "Notifikasi",
+          subtitle: "Pemberitahuan operasional",
+        }
+      : ADMIN_NAV_GROUPS.flatMap((group) => group.items).find((item) => item.id === currentTab) ||
+        ADMIN_NAV_GROUPS[0].items[0];
 
   // Route protection
   useEffect(() => {
@@ -241,12 +300,22 @@ export const AdminPortal = () => {
                     type="button"
                     className={`admin-sidebar-item ${isActive ? "active" : ""}`}
                     onClick={() => handleSelectTab(item.id)}
-                    title={item.label}
+                    title={badgeCount > 0 ? `${item.label} (${badgeCount})` : item.label}
                   >
                     <Icon size={17} strokeWidth={1.6} />
                     <span className="admin-sidebar-item-label">{item.label}</span>
                     {badgeCount > 0 && (
-                      <span className="admin-sidebar-count">{badgeCount}</span>
+                      <>
+                        <span
+                          className={`admin-sidebar-count ${item.id === "batches" ? "is-danger" : ""}`}
+                        >
+                          {badgeCount > 99 ? "99+" : badgeCount}
+                        </span>
+                        <span
+                          className={`admin-sidebar-collapsed-dot ${item.id === "batches" ? "is-danger" : ""}`}
+                          aria-hidden="true"
+                        />
+                      </>
                     )}
                   </button>
                 );
@@ -294,35 +363,25 @@ export const AdminPortal = () => {
               isActive={currentTab === "notifications"}
             />
 
-            <button
-              type="button"
-              className="ml-header-action"
-              onClick={() => setIsProfileOpen(true)}
-              title="Profil & Keamanan Admin"
-            >
-              <User size={17} strokeWidth={1.6} />
-              <span>{user?.name?.split(" ")[0] || "Admin"}</span>
-            </button>
+            <span className="admin-topbar-divider" aria-hidden="true" />
 
-            <button
-              type="button"
-              className="ml-header-action"
-              onClick={handleLogout}
-              aria-label="Keluar"
-              title="Keluar"
-            >
-              <LogOut size={17} strokeWidth={1.6} />
-            </button>
+            <AccountMenu
+              name={user?.name || "Admin Apotek"}
+              email={user?.email}
+              subtitle={user?.email || "Panel Admin"}
+              onOpenProfile={() => setIsProfileOpen(true)}
+              onLogout={handleLogout}
+            />
           </div>
         </header>
 
-        <main className="admin-content-body">
+        <main className={`admin-content-body ${currentTab === "chats" ? "is-chat-tab" : ""}`}>
           <div className="admin-content-inner animate-fade-in">
             {currentTab === "dashboard" && (
               <DashboardAdmin onNavigate={(tab) => handleSelectTab(tab)} />
             )}
-            {currentTab === "medicines" && (
-              <AdminMedicines onBack={() => handleSelectTab("dashboard")} />
+            {["medicines", "batches", "categories", "stock_logs"].includes(currentTab) && (
+              <AdminMedicines section={currentTab} onBack={() => handleSelectTab("dashboard")} />
             )}
             {currentTab === "orders" && (
               <AdminOrders key="admin_orders_view" onBack={() => handleSelectTab("dashboard")} />
@@ -335,21 +394,20 @@ export const AdminPortal = () => {
                 role="admin"
                 onNavigateTarget={(n) => {
                   if (n.type === "chat") handleSelectTab("chats");
-                  else if (n.type === "near_expiry" || n.type === "stock") handleSelectTab("medicines");
+                  else if (n.type === "near_expiry") handleSelectTab("batches");
+                  else if (n.type === "stock") handleSelectTab("medicines");
                   else handleSelectTab("orders");
                 }}
               />
             )}
-            {currentTab === "settings" && (
+            {SETTINGS_TAB_MAP[currentTab] && (
               <AdminSettings
-                initialTab={settingsSubTab}
+                initialTab={SETTINGS_TAB_MAP[currentTab]}
                 onBack={() => handleSelectTab("dashboard")}
               />
             )}
           </div>
         </main>
-
-        <PortalFooter variant="portal" />
       </div>
 
       <StaffProfileModal

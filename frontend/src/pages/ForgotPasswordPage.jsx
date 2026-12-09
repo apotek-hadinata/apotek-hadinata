@@ -3,13 +3,19 @@ import { api } from "../services/api";
 import { useRouter } from "../context/RouterContext";
 import { PortalFooter } from "../components/PortalFooter";
 import {
+  sanitizeAuthIdentifier,
+  sanitizeDigits,
+  isValidAuthIdentifier,
+} from "../utils/inputSanitizers";
+import {
   AlertCircle,
   CheckCircle2,
   Lock,
   Mail,
   KeyRound,
-  ArrowRight,
   ArrowLeft,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 export const ForgotPasswordPage = ({ portal }) => {
@@ -21,26 +27,48 @@ export const ForgotPasswordPage = ({ portal }) => {
   const [email, setEmail] = useState("");
   const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [devToken, setDevToken] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (field) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const handleRequestToken = async (e) => {
     e.preventDefault();
     setError("");
     setSuccess("");
+
+    const cleanId = email.trim();
+    if (!isValidAuthIdentifier(cleanId)) {
+      setFieldErrors({
+        email: "Masukkan email atau nomor WhatsApp yang valid.",
+      });
+      return;
+    }
+
     setLoading(true);
 
     try {
-      const res = await api.forgotPassword({ email });
+      const res = await api.forgotPassword({ email: cleanId });
       if (res?.reset_token) {
         setDevToken(res.reset_token);
         setResetToken(res.reset_token);
       }
       setSuccess(
         res?.message ||
-          "Permintaan reset kata sandi diterima. Masukkan token reset dan kata sandi baru Anda."
+          "Kode pemulihan terkirim. Masukkan kode dan kata sandi baru."
       );
       setStep(2);
     } catch (err) {
@@ -55,24 +83,35 @@ export const ForgotPasswordPage = ({ portal }) => {
     setError("");
     setSuccess("");
 
-    if (newPassword.length < 6) {
-      setError("Kata sandi baru minimal 6 karakter.");
-      return;
+    const errs = {};
+    if (!/^\d{6}$/.test(resetToken.trim())) {
+      errs.token = "Kode pemulihan harus tepat 6 digit angka.";
     }
+    if (newPassword.length < 6 || newPassword.length > 64) {
+      errs.newPassword = "Kata sandi baru harus terdiri dari 6–64 karakter.";
+    }
+    if (!confirmPassword) {
+      errs.confirmPassword = "Konfirmasi kata sandi wajib diisi.";
+    } else if (newPassword !== confirmPassword) {
+      errs.confirmPassword = "Konfirmasi kata sandi tidak cocok.";
+    }
+
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) return;
 
     setLoading(true);
 
     try {
       const res = await api.resetPassword({
-        token: resetToken,
+        token: resetToken.trim(),
         new_password: newPassword,
       });
-      setSuccess(res?.message || "Kata sandi berhasil direset! Mengalihkan ke halaman login...");
+      setSuccess(res?.message || "Kata sandi berhasil direset! Mengalihkan ke halaman masuk...");
       setTimeout(() => {
         navigate(loginPath);
       }, 1500);
     } catch (err) {
-      setError(err.message || "Token reset tidak valid atau sudah kedaluwarsa.");
+      setError(err.message || "Kode pemulihan tidak valid atau sudah kedaluwarsa.");
     } finally {
       setLoading(false);
     }
@@ -80,53 +119,44 @@ export const ForgotPasswordPage = ({ portal }) => {
 
   return (
     <div className="auth-dedicated-layout">
-      <div className="auth-top-nav">
-        <button
-          type="button"
-          className="btn-back-link"
-          onClick={() => navigate(loginPath)}
-        >
-          <ArrowLeft size={16} />
-          <span>{isAdmin ? "Kembali ke Login Admin" : "Kembali ke Halaman Masuk"}</span>
-        </button>
-      </div>
-
       <div className="auth-card-container animate-fade-in">
-        <div className="auth-header-block">
-          <div className="auth-logo-pill">
+        <div className="auth-card-topbar">
+          <button
+            type="button"
+            className="auth-back-icon-btn"
+            onClick={() => navigate(loginPath)}
+            aria-label={isAdmin ? "Kembali ke Login Admin" : "Kembali ke Halaman Masuk"}
+            title={isAdmin ? "Kembali ke Login Admin" : "Kembali ke Halaman Masuk"}
+          >
+            <ArrowLeft size={17} strokeWidth={1.8} />
+          </button>
+
+          <div className="auth-brand-row">
             <img src="/logo-apotek.png" alt="Logo Apotek Hadinata" className="auth-logo-img" />
-            <div className="auth-logo-text">
-              APOTEK <span>HADINATA</span>
-            </div>
+            <span className="auth-brand-name">
+              Apotek <span>Hadinata</span>
+            </span>
           </div>
+
+          <span className="auth-topbar-spacer" aria-hidden="true" />
+        </div>
+
+        <div className="auth-header-block">
           <h1 className="auth-title">
-            {step === 1
-              ? isAdmin
-                ? "Lupa Kata Sandi Admin"
-                : "Lupa Kata Sandi"
-              : "Atur Kata Sandi Baru"}
+            {step === 1 ? "Lupa Kata Sandi" : "Atur Kata Sandi Baru"}
           </h1>
-          <p className="auth-subtitle">
-            {step === 1
-              ? isAdmin
-                ? "Akun Admin Apotek — Masukkan email atau nomor WhatsApp Admin terdaftar untuk mendapatkan kode OTP reset kata sandi (berlaku 15 menit)."
-                : "Akun Pelanggan — Masukkan email atau nomor WhatsApp terdaftar untuk mendapatkan kode OTP reset kata sandi (berlaku 15 menit)."
-              : isAdmin
-              ? "Masukkan kode OTP pemulihan dan buat kata sandi baru untuk mengamankan akun Admin Apotek Anda."
-              : "Masukkan kode OTP pemulihan dan buat kata sandi baru untuk mengamankan akun Pelanggan Anda."}
-          </p>
         </div>
 
         {error && (
-          <div className="alert alert-error" style={{ marginBottom: "16px" }}>
-            <AlertCircle size={18} />
+          <div className="alert alert-error" style={{ marginBottom: "18px" }}>
+            <AlertCircle size={17} />
             <span>{error}</span>
           </div>
         )}
 
         {success && (
-          <div className="alert alert-success" style={{ marginBottom: "16px" }}>
-            <CheckCircle2 size={18} />
+          <div className="alert alert-success" style={{ marginBottom: "18px" }}>
+            <CheckCircle2 size={17} />
             <span>{success}</span>
           </div>
         )}
@@ -140,76 +170,78 @@ export const ForgotPasswordPage = ({ portal }) => {
               fontSize: "0.82rem",
               marginBottom: "16px",
               padding: "10px 14px",
-              borderRadius: "8px",
+              borderRadius: "10px",
             }}
           >
-            <div style={{ fontWeight: 700, color: "#166534", marginBottom: "4px" }}>
-              Token Reset Otomatis (Demo/Sidang Capstone):
+            <div style={{ fontWeight: 700, color: "#166534", marginBottom: "2px" }}>
+              Kode Pemulihan Lokal (6 Digit):
             </div>
-            <code style={{ wordBreak: "break-all", fontSize: "0.8rem", color: "#15803d" }}>{devToken}</code>
+            <code style={{ fontSize: "0.95rem", fontWeight: 800, color: "#15803d" }}>
+              {devToken}
+            </code>
           </div>
         )}
 
         {step === 1 ? (
-          <form onSubmit={handleRequestToken} className="auth-form">
+          <form onSubmit={handleRequestToken} className="auth-form" noValidate>
             <div className="form-group">
               <label className="form-label" htmlFor="fp-email">
-                {isAdmin
-                  ? "Email atau Nomor WhatsApp Akun Admin"
-                  : "Email atau Nomor WhatsApp Akun Pelanggan"}
+                Email / No. WhatsApp
               </label>
               <div className="input-with-icon">
-                <Mail size={18} className="input-icon" />
+                <Mail size={15} className="input-icon" />
                 <input
                   id="fp-email"
                   type="text"
                   required
-                  className="form-input"
-                  placeholder={
-                    isAdmin
-                      ? "admin@apotekhadinata.com atau 0812xxxxxxxx"
-                      : "budi@gmail.com atau 0813xxxxxxxx"
-                  }
+                  maxLength={100}
+                  className={`form-input ${fieldErrors.email ? "is-invalid" : ""}`}
+                  placeholder="Email atau nomor WhatsApp"
                   value={email}
                   onChange={(e) => {
-                    setEmail(e.target.value);
+                    setEmail(sanitizeAuthIdentifier(e.target.value));
+                    clearFieldError("email");
                     setError("");
                   }}
                 />
               </div>
+              {fieldErrors.email && <span className="auth-field-error">{fieldErrors.email}</span>}
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="btn btn-primary btn-block btn-lg"
-              style={{ marginTop: "8px" }}
+              className="btn btn-primary btn-block auth-submit-btn"
             >
-              {loading ? "Memproses..." : "Kirim Token Pemulihan"}
-              {!loading && <ArrowRight size={18} />}
+              {loading ? "Memproses..." : "Kirim Kode Pemulihan"}
             </button>
           </form>
         ) : (
-          <form onSubmit={handleResetPassword} className="auth-form">
+          <form onSubmit={handleResetPassword} className="auth-form" noValidate>
             <div className="form-group">
               <label className="form-label" htmlFor="fp-token">
-                Token Reset Kata Sandi
+                Kode Pemulihan (6 Digit)
               </label>
               <div className="input-with-icon">
-                <KeyRound size={18} className="input-icon" />
+                <KeyRound size={16} className="input-icon" />
                 <input
                   id="fp-token"
                   type="text"
+                  inputMode="numeric"
+                  minLength={6}
+                  maxLength={6}
                   required
-                  className="form-input"
-                  placeholder="Tempel token reset di sini"
+                  className={`form-input ${fieldErrors.token ? "is-invalid" : ""}`}
+                  placeholder="6 digit kode"
                   value={resetToken}
                   onChange={(e) => {
-                    setResetToken(e.target.value);
+                    setResetToken(sanitizeDigits(e.target.value, 6));
+                    clearFieldError("token");
                     setError("");
                   }}
                 />
               </div>
+              {fieldErrors.token && <span className="auth-field-error">{fieldErrors.token}</span>}
             </div>
 
             <div className="form-group">
@@ -217,30 +249,81 @@ export const ForgotPasswordPage = ({ portal }) => {
                 Kata Sandi Baru
               </label>
               <div className="input-with-icon">
-                <Lock size={18} className="input-icon" />
+                <Lock size={16} className="input-icon" />
                 <input
                   id="fp-newpass"
-                  type="password"
+                  type={showPassword ? "text" : "password"}
                   required
-                  className="form-input"
+                  minLength={6}
+                  maxLength={64}
+                  autoComplete="new-password"
+                  className={`form-input ${fieldErrors.newPassword ? "is-invalid" : ""}`}
+                  style={{ paddingRight: "42px" }}
                   placeholder="Minimal 6 karakter"
                   value={newPassword}
                   onChange={(e) => {
-                    setNewPassword(e.target.value);
+                    setNewPassword(e.target.value.slice(0, 64));
+                    clearFieldError("newPassword");
                     setError("");
                   }}
                 />
+                <button
+                  type="button"
+                  className="input-eye-btn"
+                  onClick={() => setShowPassword(!showPassword)}
+                  aria-label="Lihat kata sandi baru"
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
               </div>
+              {fieldErrors.newPassword && (
+                <span className="auth-field-error">{fieldErrors.newPassword}</span>
+              )}
+            </div>
+
+            <div className="form-group">
+              <label className="form-label" htmlFor="fp-confirmpass">
+                Konfirmasi Kata Sandi Baru
+              </label>
+              <div className="input-with-icon">
+                <Lock size={16} className="input-icon" />
+                <input
+                  id="fp-confirmpass"
+                  type={showConfirmPassword ? "text" : "password"}
+                  required
+                  minLength={6}
+                  maxLength={64}
+                  autoComplete="new-password"
+                  className={`form-input ${fieldErrors.confirmPassword ? "is-invalid" : ""}`}
+                  style={{ paddingRight: "42px" }}
+                  placeholder="Ulangi kata sandi baru"
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value.slice(0, 64));
+                    clearFieldError("confirmPassword");
+                    setError("");
+                  }}
+                />
+                <button
+                  type="button"
+                  className="input-eye-btn"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  aria-label="Lihat konfirmasi kata sandi baru"
+                >
+                  {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+              {fieldErrors.confirmPassword && (
+                <span className="auth-field-error">{fieldErrors.confirmPassword}</span>
+              )}
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="btn btn-primary btn-block btn-lg"
-              style={{ marginTop: "8px" }}
+              className="btn btn-primary btn-block auth-submit-btn"
             >
               {loading ? "Menyimpan Sandi..." : "Simpan Kata Sandi Baru"}
-              {!loading && <ArrowRight size={18} />}
             </button>
           </form>
         )}
@@ -248,10 +331,10 @@ export const ForgotPasswordPage = ({ portal }) => {
         <div className="auth-footer-prompt">
           <button
             type="button"
-            className="link-subtle"
+            className="auth-link-bold"
             onClick={() => navigate(loginPath)}
           >
-            ← {isAdmin ? "Kembali ke Login Admin" : "Kembali ke Halaman Masuk"}
+            {isAdmin ? "Kembali ke Login Admin" : "Kembali ke Halaman Masuk"}
           </button>
         </div>
       </div>
@@ -260,4 +343,3 @@ export const ForgotPasswordPage = ({ portal }) => {
     </div>
   );
 };
-

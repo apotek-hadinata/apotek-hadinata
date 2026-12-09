@@ -16,6 +16,8 @@ const {
 const { normalizeWhatsAppNumber, sendWhatsAppMessage } = require("../utils/whatsappService");
 const { validateForgotPassword, validateResetPassword } = require("../middleware/validators/authValidator");
 const { validateOnlineCheckout } = require("../middleware/validators/orderValidator");
+const { validateMedicine, validateBatch } = require("../middleware/validators/medicineValidator");
+const { validateCategory } = require("../middleware/validators/categoryValidator");
 const { createRateLimiter } = require("../middleware/rateLimitMiddleware");
 const dbConfig = require("../config/config");
 
@@ -197,6 +199,141 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     });
     assert.equal(r4.passed, true);
 
+    // Validator produk & batch menolak input asal / obat keras non-resep / deskripsi kosong / ED < 60 hari
+    const validDesc = "Meredakan demam dan nyeri ringan. Aturan pakai: dewasa 1 kaplet 3x sehari sesudah makan.";
+    const mBadName = await runMiddlewares(validateMedicine, {
+      category_id: 1,
+      name: "12",
+      price: 5000,
+      SKU_code: "OBT-001",
+      desc: validDesc,
+    });
+    assert.equal(mBadName.passed, false);
+
+    const mGibberishName = await runMiddlewares(validateMedicine, {
+      category_id: 1,
+      name: "ejndoniwenodwoifn",
+      price: 5000,
+      SKU_code: "OBT-002",
+      desc: validDesc,
+    });
+    assert.equal(mGibberishName.passed, false);
+
+    const mRxBlocked = await runMiddlewares(validateMedicine, {
+      category_id: 1,
+      name: "Amoxicillin 500 mg Kaplet",
+      price: 12000,
+      SKU_code: "OBT-RX-001",
+      desc: validDesc,
+      is_non_prescription: true,
+    });
+    assert.equal(mRxBlocked.passed, false);
+
+    const mNoDesc = await runMiddlewares(validateMedicine, {
+      category_id: 1,
+      name: "Paracetamol 500 mg",
+      price: 5000,
+      SKU_code: "OBT-003",
+      desc: "",
+    });
+    assert.equal(mNoDesc.passed, false);
+
+    const mOverPrice = await runMiddlewares(validateMedicine, {
+      category_id: 1,
+      name: "Paracetamol 500 mg",
+      price: 50000000,
+      SKU_code: "OBT-004",
+      desc: validDesc,
+    });
+    assert.equal(mOverPrice.passed, false);
+
+    const mBadImg = await runMiddlewares(validateMedicine, {
+      category_id: 1,
+      name: "Paracetamol 500 mg",
+      price: 5000,
+      SKU_code: "OBT-005",
+      desc: validDesc,
+      image: "bukan-url-gambar",
+    });
+    assert.equal(mBadImg.passed, false);
+
+    const mValid = await runMiddlewares(validateMedicine, {
+      category_id: 1,
+      name: "Paracetamol 500 mg",
+      price: 5000,
+      SKU_code: "OBT-PCT-500",
+      desc: validDesc,
+      image: "/uploads/medicines/sample.png",
+      is_non_prescription: true,
+    });
+    assert.equal(mValid.passed, true);
+
+    const mBadSku = await runMiddlewares(validateMedicine, {
+      category_id: 1,
+      name: "Paracetamol 500mg",
+      price: 5000,
+      SKU_code: "OBT 001!!",
+      desc: validDesc,
+    });
+    assert.equal(mBadSku.passed, false);
+
+    const bPastEd = await runMiddlewares(validateBatch, {
+      medicine_id: 1,
+      batch_number: "BCH-001",
+      expiry_date: "2020-01-01",
+      stock: 10,
+    });
+    assert.equal(bPastEd.passed, false);
+
+    const toLocalIso = (days) => {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() + days);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+
+    const bNearEd = await runMiddlewares(validateBatch, {
+      medicine_id: 1,
+      batch_number: "BCH-NEAR-45",
+      expiry_date: toLocalIso(45),
+      stock: 10,
+    });
+    assert.equal(bNearEd.passed, false);
+
+    const bExact60 = await runMiddlewares(validateBatch, {
+      medicine_id: 1,
+      batch_number: "BCH-SAFE-60",
+      expiry_date: toLocalIso(60),
+      stock: 10,
+    });
+    assert.equal(bExact60.passed, true);
+
+    const bZeroStock = await runMiddlewares(validateBatch, {
+      medicine_id: 1,
+      batch_number: "BCH-001",
+      expiry_date: "2099-12-31",
+      stock: 0,
+    });
+    assert.equal(bZeroStock.passed, false);
+
+    const bValid = await runMiddlewares(validateBatch, {
+      medicine_id: 1,
+      batch_number: "BCH-2026-A",
+      expiry_date: "2099-12-31",
+      stock: 25,
+    });
+    assert.equal(bValid.passed, true);
+
+    // Validator kategori menolak nama asal-asalan / terlalu pendek / angka saja / keyboard smash
+    for (const badCat of ["ab", "12345", "aaaa", "ejndoniwenodwoifn", "qwertyuiop", "bcdfghj"]) {
+      const resBad = await runMiddlewares(validateCategory, { name: badCat });
+      assert.equal(resBad.passed, false, `Kategori tidak valid "${badCat}" seharusnya ditolak`);
+    }
+    for (const goodCat of ["Obat Bebas", "Vitamin & Suplemen", "P3K & Kulit", "P3K", "Alat Kesehatan"]) {
+      const resGood = await runMiddlewares(validateCategory, { name: goodCat });
+      assert.equal(resGood.passed, true, `Kategori valid "${goodCat}" seharusnya diterima`);
+    }
+
     // Mount smoke test
     const app = express();
     app.use("/api", apiRoutes);
@@ -281,5 +418,65 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
       shouldAutoCloseChatSession({ createdAt: new Date(now - 61 * min), User: { role: "admin" } }, now),
       true
     );
+  });
+
+  it("Validator pengaturan apotek menolak nilai tidak masuk akal (tarif/jarak/timer raksasa & jam rusak)", () => {
+    const { validateSettingsPayload } = require("../controllers/settingController");
+
+    const badCases = [
+      { shipping_base_fee: "800000" },
+      { shipping_base_distance_km: "30" },
+      { max_delivery_distance_km: "250" },
+      { free_shipping_min_order: "150000000" },
+      { delivery_batch_max_quota: "150000" },
+      { delivery_wave_wait_minutes: "3000000" },
+      { shift_1_start: "07:0000" },
+      { order_cutoff_time: "16:0000000" },
+      { cod_max_amount: "2000000000" },
+      { midtrans_payment_deadline_minutes: "3000000" },
+      { shipping_base_distance_km: "10", max_delivery_distance_km: "5" },
+      { shift_1_start: "11:00", shift_1_end: "09:00" },
+      { shift_1_end: "14:00", shift_2_start: "13:00" },
+    ];
+    for (const payload of badCases) {
+      const res = validateSettingsPayload(payload);
+      assert.equal(res.ok, false, `Harusnya ditolak: ${JSON.stringify(payload)}`);
+    }
+
+    const okRes = validateSettingsPayload({
+      shipping_base_fee: "8000",
+      shipping_base_distance_km: "3",
+      shipping_per_km_fee: "2500",
+      max_delivery_distance_km: "25",
+      free_shipping_min_order: "150000",
+      delivery_batch_max_quota: "10",
+      delivery_wave_wait_minutes: "30",
+      shift_1_start: "07:00",
+      shift_1_end: "11:00",
+      shift_2_start: "13:00",
+      shift_2_end: "16:30",
+      order_cutoff_time: "16:00",
+      cod_max_amount: "200000",
+      midtrans_payment_deadline_minutes: "30",
+      store_phone: "+62 812-7878-5387",
+      sipa_number: "464/SIPA-120/2026",
+    });
+    assert.equal(okRes.ok, true);
+
+    assert.equal(validateSettingsPayload({ store_phone: "+62 812-7878-5387yhujhhu" }).ok, false);
+    assert.equal(validateSettingsPayload({ sipa_number: "464/SIPA-120/2026rytgr5y" }).ok, false);
+    assert.equal(validateSettingsPayload({ sipa_number: "446/SIPA-01/DINKES/2026" }).ok, true);
+
+    const { isValidPersonName, isValidPhone, isValidLicensePlate } = require("../utils/inputValidators");
+    assert.equal(isValidPersonName("Budi Santoso"), true);
+    assert.equal(isValidPersonName("Dr. Siti Aisyah, S.Farm"), true);
+    assert.equal(isValidPersonName("Budi 123"), false);
+    assert.equal(isValidPersonName("12345"), false);
+    assert.equal(isValidPhone("+62 812-7878-5387"), true);
+    assert.equal(isValidPhone("081234567890"), true);
+    assert.equal(isValidPhone("+62 812-7878-5387yhujhhu"), false);
+    assert.equal(isValidPhone("0812abc"), false);
+    assert.equal(isValidLicensePlate("KH 4218 FA"), true);
+    assert.equal(isValidLicensePlate("PLAT-ASAL-999999"), false);
   });
 });

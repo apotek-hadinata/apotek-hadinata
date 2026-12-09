@@ -111,7 +111,10 @@ const determineTargetShift = (now = new Date(), cfg = {}) => {
  */
 const recalculateWaveRouteOrder = async (deliveryBatchId, transaction = null) => {
   const shippings = await Shipping.findAll({
-    where: { delivery_batch_id: deliveryBatchId },
+    where: {
+      delivery_batch_id: deliveryBatchId,
+      shipping_status: ["pending", "assigned", "shipping"],
+    },
     order: [
       ["distance", "ASC"],
       ["id", "ASC"],
@@ -123,6 +126,31 @@ const recalculateWaveRouteOrder = async (deliveryBatchId, transaction = null) =>
     const orderNum = i + 1;
     if (shippings[i].route_order !== orderNum) {
       await shippings[i].update({ route_order: orderNum }, { transaction });
+    }
+  }
+};
+
+/**
+ * Mengurutkan urutan tujuan (1, 2, 3...) dari paket aktif yang sedang dibawa satu kurir (jarak terdekat dulu).
+ */
+const recalculateCourierRouteOrder = async (courierId, transaction = null) => {
+  if (!courierId) return;
+  const activeShippings = await Shipping.findAll({
+    where: {
+      admin_id: courierId,
+      shipping_status: ["assigned", "shipping"],
+    },
+    order: [
+      ["distance", "ASC"],
+      ["id", "ASC"],
+    ],
+    transaction,
+  });
+
+  for (let i = 0; i < activeShippings.length; i++) {
+    const orderNum = i + 1;
+    if (activeShippings[i].route_order !== orderNum) {
+      await activeShippings[i].update({ route_order: orderNum }, { transaction });
     }
   }
 };
@@ -163,16 +191,13 @@ const hasAvailableCourier = async (transaction = null) => {
 };
 
 /**
- * Mengevaluasi pemicu keberangkatan pada semua antrean Shift collecting/waiting_courier:
- * 1) timer_30m tercapai sejak wave_started_at
- * 2) quota_full tercapai (>= dispatchPacketThreshold [5 paket] atau >= capacity shift)
- * 3) shift_close tercapai (>= end_time pada delivery_date)
+ * Menyinkronkan status antrean Shift (1 Shift = 1 Antrean, tanpa pecah kloter timer 30 menit):
+ * - done: seluruh paket sudah selesai / dibatalkan
+ * - ready: ada paket siap diantar (ready_to_ship) menunggu diambil kurir
+ * - dispatching: ada paket sedang diantar kurir dan tidak ada paket pending siap antar
+ * - collecting: ada paket sedang disiapkan/dikemas Admin
  */
 const evaluateWavesDispatchState = async ({ transaction = null } = {}) => {
-  const cfg = await loadWaveSettings(transaction);
-  const now = new Date();
-  const courierStandby = await hasAvailableCourier(transaction);
-
   const openWaves = await DeliveryBatch.findAll({
     where: { status: ["collecting", "waiting_courier", "ready", "dispatching"] },
     include: [
@@ -191,41 +216,21 @@ const evaluateWavesDispatchState = async ({ transaction = null } = {}) => {
         ["pending", "assigned", "shipping"].includes(s.shipping_status) &&
         !["cancelled", "expired", "rejected", "completed"].includes(s.Order?.order_status)
     );
-    const count = activeShippings.length;
-    if (count === 0) {
-      await wave.update({ status: "done" }, { transaction });
+    if (activeShippings.length === 0) {
+      if (wave.status !== "done") {
+        await wave.update({ status: "done" }, { transaction });
+      }
       continue;
     }
 
-    if (wave.status === "dispatching") continue;
+    const hasReadyPending = activeShippings.some(
+      (s) => s.shipping_status === "pending" && s.Order?.order_status === "ready_to_ship"
+    );
+    const hasInTransit = activeShippings.some((s) => ["assigned", "shipping"].includes(s.shipping_status));
 
-    let trigger = wave.dispatch_trigger || null;
-
-    if (!trigger) {
-      if (count >= wave.capacity || count >= cfg.dispatchPacketThreshold) {
-        trigger = "quota_full";
-      } else if (wave.wave_started_at) {
-        const deadlineMs = new Date(wave.wave_started_at).getTime() + cfg.waitMinutes * 60 * 1000;
-        if (now.getTime() >= deadlineMs) {
-          trigger = "timer_30m";
-        }
-      }
-
-      if (!trigger && wave.end_time) {
-        const todayStr = formatDateLocal(now);
-        const nowMins = now.getHours() * 60 + now.getMinutes();
-        const endMins = parseTimeMinutes(wave.end_time, 16 * 60 + 30);
-        if (wave.delivery_date < todayStr || (wave.delivery_date === todayStr && nowMins >= endMins)) {
-          trigger = "shift_close";
-        }
-      }
-    }
-
-    if (trigger) {
-      const nextStatus = courierStandby ? "ready" : "waiting_courier";
-      if (wave.dispatch_trigger !== trigger || wave.status !== nextStatus) {
-        await wave.update({ dispatch_trigger: trigger, status: nextStatus }, { transaction });
-      }
+    const nextStatus = hasReadyPending ? "ready" : hasInTransit ? "dispatching" : "collecting";
+    if (wave.status !== nextStatus) {
+      await wave.update({ status: nextStatus, dispatch_trigger: null }, { transaction });
     }
   }
 };
@@ -273,27 +278,22 @@ const assignOrderToDeliveryWave = async ({ orderId, transaction = null }) => {
     };
   }
 
-  const existingWaves = await DeliveryBatch.findAll({
+  // Model 1 Shift = 1 Antrean (tidak memecah kloter/wave baru dalam shift yang sama)
+  let batch = await DeliveryBatch.findOne({
     where: {
       delivery_date: target.deliveryDate,
       batch_number: target.batchNumber,
     },
-    include: [{ model: Shipping, as: "shippings" }],
-    order: [["wave_number", "ASC"]],
+    order: [["id", "ASC"]],
     transaction,
   });
 
-  let batch = existingWaves.find(
-    (w) => w.status === "collecting" && (w.shippings || []).length < (w.capacity || cfg.maxQuota)
-  );
-
   if (!batch) {
-    const nextWaveNum = existingWaves.reduce((max, w) => Math.max(max, w.wave_number || 1), 0) + 1;
     batch = await DeliveryBatch.create(
       {
         delivery_date: target.deliveryDate,
         batch_number: target.batchNumber,
-        wave_number: nextWaveNum,
+        wave_number: 1,
         start_time: target.startTime,
         end_time: target.endTime,
         capacity: cfg.maxQuota,
@@ -302,8 +302,14 @@ const assignOrderToDeliveryWave = async ({ orderId, transaction = null }) => {
       },
       { transaction }
     );
-  } else if (!batch.wave_started_at) {
-    await batch.update({ wave_started_at: now }, { transaction });
+  } else {
+    const patch = {};
+    if (!batch.wave_started_at) patch.wave_started_at = now;
+    if (batch.status === "done") patch.status = "collecting";
+    if (batch.capacity !== cfg.maxQuota) patch.capacity = cfg.maxQuota;
+    if (Object.keys(patch).length > 0) {
+      await batch.update(patch, { transaction });
+    }
   }
 
   await shipping.update(
@@ -381,8 +387,8 @@ const releaseExpiredMidtransOrders = async () => {
       await Notification.create(
         {
           user_id: freshOrder.user_id,
-          title: `Pesanan #${freshOrder.id} Kedaluwarsa`,
-          message: `Batas waktu pembayaran Midtrans 30 menit untuk pesanan #${freshOrder.id} telah berakhir. Stok obat telah dikembalikan ke apotek.`,
+          title: "Pesanan Kedaluwarsa",
+          message: "Batas waktu pembayaran 30 menit untuk pesanan Anda telah berakhir. Pesanan dibatalkan otomatis.",
           type: "order_status",
           order_id: freshOrder.id,
         },
@@ -431,37 +437,49 @@ const countShiftOrders = async ({ shiftNumber, deliveryDate, transaction = null 
   return count;
 };
 
+const isWithinOrderingHours = (now = new Date(), cfg = {}) => {
+  const s1Start = cfg.shift1Start || "07:00";
+  const orderCutoff = cfg.orderCutoffTime || "16:00";
+  const s1StartMins = parseTimeMinutes(s1Start, 7 * 60);
+  const cutoffMins = parseTimeMinutes(orderCutoff, 16 * 60);
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const isBeforeOpen = nowMins < s1StartMins;
+  const isAfterCutoff = nowMins >= cutoffMins;
+  return {
+    isBeforeOpen,
+    isAfterCutoff,
+    isOrderingOpen: !isBeforeOpen && !isAfterCutoff,
+    nowMins,
+    s1StartMins,
+    cutoffMins,
+    windowLabel: `${s1Start.replace(":", ".")} – ${orderCutoff.replace(":", ".")} WIB`,
+  };
+};
+
 const getShiftAvailability = async ({ transaction = null } = {}) => {
   const cfg = await loadWaveSettings(transaction);
   const now = new Date();
   const todayStr = formatDateLocal(now);
-  const tomorrow = new Date(now);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = formatDateLocal(tomorrow);
 
-  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const hourState = isWithinOrderingHours(now, cfg);
   const s1EndMins = parseTimeMinutes(cfg.shift1End, 11 * 60);
-  const cutoffMins = parseTimeMinutes(cfg.orderCutoffTime, 16 * 60);
-
-  const s1TodayOpen = nowMins < s1EndMins;
-  const s2TodayOpen = nowMins < cutoffMins;
-  const isAfterCutoff = !s2TodayOpen;
-
-  const s1Date = s1TodayOpen ? todayStr : tomorrowStr;
-  const s2Date = s2TodayOpen ? todayStr : tomorrowStr;
 
   const [s1Used, s2Used] = await Promise.all([
-    countShiftOrders({ shiftNumber: 1, deliveryDate: s1Date, transaction }),
-    countShiftOrders({ shiftNumber: 2, deliveryDate: s2Date, transaction }),
+    countShiftOrders({ shiftNumber: 1, deliveryDate: todayStr, transaction }),
+    countShiftOrders({ shiftNumber: 2, deliveryDate: todayStr, transaction }),
   ]);
 
-  const s1TimePassed = !s1TodayOpen && !isAfterCutoff;
+  const s1TimePassed = hourState.isBeforeOpen || hourState.nowMins >= s1EndMins || hourState.isAfterCutoff;
+  const s2TimePassed = !hourState.isOrderingOpen;
 
   return {
     quota: cfg.maxQuota,
-    is_after_cutoff: isAfterCutoff,
+    is_ordering_open: hourState.isOrderingOpen,
+    is_before_open: hourState.isBeforeOpen,
+    is_after_cutoff: hourState.isAfterCutoff,
+    ordering_window: hourState.windowLabel,
     shift_1: {
-      date: s1Date,
+      date: todayStr,
       used: s1Used,
       remaining: Math.max(0, cfg.maxQuota - s1Used),
       enabled: cfg.shift1Enabled,
@@ -470,27 +488,30 @@ const getShiftAvailability = async ({ transaction = null } = {}) => {
       available: cfg.shift1Enabled && s1Used < cfg.maxQuota && !s1TimePassed,
     },
     shift_2: {
-      date: s2Date,
+      date: todayStr,
       used: s2Used,
       remaining: Math.max(0, cfg.maxQuota - s2Used),
       enabled: cfg.shift2Enabled,
-      time_passed: false,
+      time_passed: s2TimePassed,
       is_full: s2Used >= cfg.maxQuota,
-      available: cfg.shift2Enabled && s2Used < cfg.maxQuota,
+      available: cfg.shift2Enabled && s2Used < cfg.maxQuota && !s2TimePassed,
     },
   };
 };
 
 module.exports = {
   loadWaveSettings,
+  isWithinOrderingHours,
   determineTargetShift,
   getCourierAvailabilitySummary,
   hasAvailableCourier,
   countShiftOrders,
   getShiftAvailability,
   recalculateWaveRouteOrder,
+  recalculateCourierRouteOrder,
   evaluateWavesDispatchState,
   assignOrderToDeliveryWave,
   releaseExpiredMidtransOrders,
+  formatDateLocal,
 };
 

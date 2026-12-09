@@ -3,6 +3,7 @@
 const { SystemSetting, User } = require("../models");
 const { recordActivityLog } = require("../utils/activityLogger");
 const { getShiftAvailability } = require("../utils/deliveryWaveService");
+const { isValidPhone, isValidSipa } = require("../utils/inputValidators");
 
 const DEFAULT_SETTINGS = [
   {
@@ -183,21 +184,161 @@ exports.getAllSettingsAdmin = async (req, res, next) => {
   }
 };
 
+const TIME_HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const SETTING_RULES = {
+  shipping_base_fee: { label: "Tarif Dasar Ongkir", type: "int", min: 0, max: 100000, unit: "Rp" },
+  shipping_cost_default: { label: "Tarif Dasar Ongkir", type: "int", min: 0, max: 100000, unit: "Rp" },
+  shipping_base_distance_km: { label: "Jarak Dasar", type: "float", min: 0.5, max: 15, unit: "KM" },
+  shipping_per_km_fee: { label: "Tarif Tambahan / KM", type: "int", min: 0, max: 25000, unit: "Rp" },
+  max_delivery_distance_km: { label: "Batas Jarak Maksimal", type: "float", min: 1, max: 50, unit: "KM" },
+  free_shipping_min_order: { label: "Ambang Bebas Ongkir", type: "int", min: 0, max: 5000000, unit: "Rp" },
+  apotek_latitude: { label: "Latitude Gerai", type: "float", min: -90, max: 90 },
+  apotek_longitude: { label: "Longitude Gerai", type: "float", min: -180, max: 180 },
+  delivery_batch_max_quota: { label: "Kuota Pesanan per Shift", type: "int", min: 1, max: 100, unit: "pesanan" },
+  delivery_dispatch_min_packets: { label: "Minimal Paket Berangkat", type: "int", min: 1, max: 20, unit: "paket" },
+  delivery_wave_wait_minutes: { label: "Timer Tunggu Kumpul", type: "int", min: 5, max: 180, unit: "menit" },
+  shift_1_start: { label: "Jam Mulai Shift 1", type: "time" },
+  shift_1_end: { label: "Jam Tutup Shift 1", type: "time" },
+  shift_2_start: { label: "Jam Mulai Shift 2", type: "time" },
+  shift_2_end: { label: "Jam Tutup Shift 2", type: "time" },
+  order_cutoff_time: { label: "Batas Terima Pesanan", type: "time" },
+  shift_1_enabled: { label: "Status Shift 1", type: "bool" },
+  shift_2_enabled: { label: "Status Shift 2", type: "bool" },
+  cod_max_amount: { label: "Batas Maksimal COD", type: "int", min: 0, max: 2000000, unit: "Rp" },
+  midtrans_payment_deadline_minutes: { label: "Batas Bayar Midtrans", type: "int", min: 5, max: 1440, unit: "menit" },
+  sipa_number: { label: "Nomor SIPA", type: "sipa" },
+  operational_hours: { label: "Jam Operasional", type: "text", minLen: 5, maxLen: 150 },
+  store_phone: { label: "Nomor Telepon Gerai", type: "phone" },
+  store_address: { label: "Alamat Gerai", type: "text", minLen: 10, maxLen: 300 },
+};
+
+const toMinutes = (hhmm) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+};
+
+const validateSettingsPayload = (payload, existingMap = {}) => {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { ok: false, message: "Payload pengaturan tidak valid." };
+  }
+
+  const sanitized = {};
+
+  for (const [key, raw] of Object.entries(payload)) {
+    if (raw === undefined || raw === null) continue;
+    const rule = SETTING_RULES[key];
+    if (!rule) continue;
+
+    const val = String(raw).trim();
+    if (val === "") {
+      return { ok: false, message: `${rule.label} tidak boleh kosong.` };
+    }
+
+    if (rule.type === "int" || rule.type === "float") {
+      const num = Number(val);
+      if (!Number.isFinite(num) || (rule.type === "int" && !Number.isInteger(num))) {
+        return { ok: false, message: `${rule.label} harus berupa angka${rule.type === "int" ? " bulat" : ""} yang valid.` };
+      }
+      if (num < rule.min || num > rule.max) {
+        const suffix = rule.unit ? ` ${rule.unit}` : "";
+        return {
+          ok: false,
+          message: `${rule.label} harus antara ${rule.min.toLocaleString("id-ID")} sampai ${rule.max.toLocaleString("id-ID")}${suffix}.`,
+        };
+      }
+      sanitized[key] = String(num);
+    } else if (rule.type === "time") {
+      if (!TIME_HHMM_RE.test(val)) {
+        return { ok: false, message: `${rule.label} harus berformat jam valid HH:MM (contoh 07:00).` };
+      }
+      sanitized[key] = val;
+    } else if (rule.type === "bool") {
+      if (val !== "true" && val !== "false") {
+        return { ok: false, message: `${rule.label} hanya boleh bernilai aktif atau tutup.` };
+      }
+      sanitized[key] = val;
+    } else if (rule.type === "phone") {
+      if (!isValidPhone(val)) {
+        return { ok: false, message: `${rule.label} hanya boleh angka Indonesia valid (contoh: +62 812-7878-5387 atau 0812xxxxxxxx).` };
+      }
+      sanitized[key] = val;
+    } else if (rule.type === "sipa") {
+      if (!isValidSipa(val)) {
+        return { ok: false, message: `${rule.label} tidak valid. Gunakan format resmi (contoh: 464/SIPA-120/2026).` };
+      }
+      sanitized[key] = val.toUpperCase();
+    } else if (rule.type === "text") {
+      if (val.length < rule.minLen || val.length > rule.maxLen) {
+        return {
+          ok: false,
+          message: `${rule.label} harus ${rule.minLen}–${rule.maxLen} karakter.`,
+        };
+      }
+      sanitized[key] = val;
+    }
+  }
+
+  const merged = { ...existingMap, ...sanitized };
+
+  const baseDist = Number(merged.shipping_base_distance_km);
+  const maxDist = Number(merged.max_delivery_distance_km);
+  if (Number.isFinite(baseDist) && Number.isFinite(maxDist) && maxDist < baseDist) {
+    return { ok: false, message: "Batas Jarak Maksimal (KM) tidak boleh lebih kecil dari Jarak Dasar (KM)." };
+  }
+
+  const s1Start = merged.shift_1_start;
+  const s1End = merged.shift_1_end;
+  const s2Start = merged.shift_2_start;
+  const s2End = merged.shift_2_end;
+  const cutoff = merged.order_cutoff_time;
+
+  if (TIME_HHMM_RE.test(s1Start || "") && TIME_HHMM_RE.test(s1End || "")) {
+    if (toMinutes(s1Start) >= toMinutes(s1End)) {
+      return { ok: false, message: "Jam mulai Shift 1 harus lebih awal dari jam tutup Shift 1." };
+    }
+  }
+  if (TIME_HHMM_RE.test(s2Start || "") && TIME_HHMM_RE.test(s2End || "")) {
+    if (toMinutes(s2Start) >= toMinutes(s2End)) {
+      return { ok: false, message: "Jam mulai Shift 2 harus lebih awal dari jam tutup Shift 2." };
+    }
+  }
+  if (TIME_HHMM_RE.test(s1End || "") && TIME_HHMM_RE.test(s2Start || "")) {
+    if (toMinutes(s1End) > toMinutes(s2Start)) {
+      return { ok: false, message: "Jam tutup Shift 1 tidak boleh melewati jam mulai Shift 2." };
+    }
+  }
+  if (TIME_HHMM_RE.test(cutoff || "") && TIME_HHMM_RE.test(s2End || "")) {
+    if (toMinutes(cutoff) > toMinutes(s2End)) {
+      return { ok: false, message: "Batas terima pesanan online tidak boleh melewati jam tutup Shift 2." };
+    }
+  }
+
+  return { ok: true, data: sanitized };
+};
+
+exports.validateSettingsPayload = validateSettingsPayload;
+
 // 3. Perbarui Pengaturan Sistem (Sisi Admin)
 exports.updateSettings = async (req, res, next) => {
   try {
     const adminId = req.user.id;
-    const settingsPayload = req.body; // e.g. { shipping_cost_default: "12000", free_shipping_min_order: "200000" }
+    const settingsPayload = req.body;
 
-    if (!settingsPayload || typeof settingsPayload !== "object") {
-      return res.status(400).json({ message: "Payload pengaturan tidak valid." });
+    const existingRows = await SystemSetting.findAll();
+    const existingMap = {};
+    for (const s of existingRows) {
+      existingMap[s.setting_key] = s.setting_value;
+    }
+
+    const validation = validateSettingsPayload(settingsPayload, existingMap);
+    if (!validation.ok) {
+      return res.status(400).json({ status: "error", message: validation.message });
     }
 
     const updatedKeys = [];
 
-    for (const [key, value] of Object.entries(settingsPayload)) {
-      if (value === undefined || value === null) continue;
-
+    for (const [key, value] of Object.entries(validation.data)) {
       const [record] = await SystemSetting.findOrCreate({
         where: { setting_key: key },
         defaults: {
@@ -212,7 +353,18 @@ exports.updateSettings = async (req, res, next) => {
           setting_value: String(value),
           updated_by: adminId,
         });
-        updatedKeys.push(`${key}: ${oldValue} -> ${value}`);
+        if (!(key === "shipping_cost_default" && validation.data.shipping_base_fee !== undefined)) {
+          const rule = SETTING_RULES[key];
+          const label = rule?.label || key;
+          const fmtVal = (v) => {
+            if (rule?.type === "bool") return v === "true" ? "Aktif" : "Tutup";
+            const n = Number(v);
+            if (rule?.unit === "Rp" && Number.isFinite(n)) return `Rp ${n.toLocaleString("id-ID")}`;
+            if (rule?.unit && Number.isFinite(n)) return `${n.toLocaleString("id-ID")} ${rule.unit}`;
+            return v;
+          };
+          updatedKeys.push(`${label}: ${fmtVal(oldValue)} -> ${fmtVal(String(value))}`);
+        }
       }
     }
 
@@ -220,7 +372,7 @@ exports.updateSettings = async (req, res, next) => {
       await recordActivityLog({
         admin_id: adminId,
         action: "UPDATE_SYSTEM_SETTINGS",
-        description: `Admin memperbarui pengaturan: ${updatedKeys.join(", ")}`,
+        description: `Admin memperbarui pengaturan: ${updatedKeys.join("; ")}`,
         entity_type: "SystemSetting",
         req,
       });

@@ -6,6 +6,7 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const { sendWhatsAppMessage, normalizeWhatsAppNumber } = require("../utils/whatsappService");
 const { createRegisterOtp, verifyRegisterOtp, checkRateLimit } = require("../utils/otpStore");
+const { isValidPersonName, isValidPhone, isValidEmail } = require("../utils/inputValidators");
 
 const serializeUserSafe = (user) => ({
   id: user.id,
@@ -24,19 +25,38 @@ const serializeUserSafe = (user) => ({
 exports.requestRegisterOtp = async (req, res, next) => {
   try {
     const { email, phone } = req.body;
-    if (!phone || String(phone).trim().length < 9) {
-      return res.status(400).json({ message: "Nomor WhatsApp aktif wajib diisi." });
+    const cleanPhone = String(phone || "").trim();
+    if (!isValidPhone(cleanPhone)) {
+      return res.status(400).json({
+        message: "Nomor WhatsApp harus nomor Indonesia valid (10–13 digit, contoh: 0812xxxxxxxx).",
+      });
     }
 
     if (email) {
       const normalizedEmail = String(email).trim().toLowerCase();
+      if (!isValidEmail(normalizedEmail)) {
+        return res.status(400).json({ message: "Format email tidak valid." });
+      }
       const existingEmail = await User.findOne({ where: { email: normalizedEmail } });
       if (existingEmail) {
-        return res.status(409).json({ message: "Email sudah terdaftar, silakan gunakan email lain" });
+        return res.status(409).json({ message: "Email sudah terdaftar, silakan gunakan email lain." });
       }
     }
 
-    const otpResult = createRegisterOtp(phone, 5);
+    const normalizedWa = normalizeWhatsAppNumber(cleanPhone);
+    const localWa = normalizedWa.startsWith("62") ? `0${normalizedWa.slice(2)}` : cleanPhone;
+    const existingPhone = await User.findOne({
+      where: {
+        [Op.or]: [{ phone: cleanPhone }, { phone: localWa }, { phone: normalizedWa }, { phone: `+${normalizedWa}` }],
+      },
+    });
+    if (existingPhone) {
+      return res.status(409).json({
+        message: "Nomor WhatsApp sudah terdaftar. Silakan masuk atau gunakan nomor lain.",
+      });
+    }
+
+    const otpResult = createRegisterOtp(cleanPhone, 5);
     if (!otpResult.ok) {
       return res.status(otpResult.status || 400).json({ message: otpResult.message });
     }
@@ -71,7 +91,21 @@ exports.register = async (req, res, next) => {
 
     const existingUser = await User.findOne({ where: { email: normalizedEmail } });
     if (existingUser) {
-      return res.status(409).json({ message: "Email sudah terdaftar, silakan gunakan email lain" });
+      return res.status(409).json({ message: "Email sudah terdaftar, silakan gunakan email lain." });
+    }
+
+    const cleanPhone = String(phone || "").trim();
+    const normalizedWa = normalizeWhatsAppNumber(cleanPhone);
+    const localWa = normalizedWa.startsWith("62") ? `0${normalizedWa.slice(2)}` : cleanPhone;
+    const existingPhone = await User.findOne({
+      where: {
+        [Op.or]: [{ phone: cleanPhone }, { phone: localWa }, { phone: normalizedWa }, { phone: `+${normalizedWa}` }],
+      },
+    });
+    if (existingPhone) {
+      return res.status(409).json({
+        message: "Nomor WhatsApp sudah terdaftar. Silakan masuk atau gunakan nomor lain.",
+      });
     }
 
     if (otp_code !== undefined) {
@@ -201,26 +235,41 @@ exports.getProfile = async (req, res, next) => {
   }
 };
 
-// 4. Update Profile (Hanya Pelanggan - Nama & Alamat Pengiriman Utama; Email & Nomor WA terkunci sesuai AD-P04)
+// 4. Update Profile (Pelanggan & Admin Apotek; Email & Nomor WA terkunci sesuai AD-P04)
 exports.updateProfile = async (req, res, next) => {
   try {
-    if (req.user.role !== "user") {
+    if (!["user", "admin"].includes(req.user.role)) {
       return res.status(403).json({
-        message: "Pengaturan profil dan kata sandi mandiri hanya tersedia untuk akun Pelanggan.",
+        message:
+          "Pengaturan profil mandiri hanya tersedia untuk akun Pelanggan dan Admin Apotek. Akun Kurir dikelola melalui Admin.",
       });
     }
 
     const userId = req.user.id;
     const { name, address } = req.body;
 
+    if (name !== undefined) {
+      if (!isValidPersonName(name)) {
+        return res.status(400).json({
+          message: "Nama hanya boleh berisi huruf (tanpa angka), 2–80 karakter.",
+        });
+      }
+    }
+
     const user = await User.findByPk(userId);
     if (!user) {
       return res.status(404).json({ message: "Pengguna tidak ditemukan" });
     }
 
+    const nextName =
+      name !== undefined ? String(name).trim().replace(/\s+/g, " ") : user.name;
+
     await user.update({
-      name: name !== undefined && String(name).trim() !== "" ? String(name).trim() : user.name,
-      address: address !== undefined ? String(address).trim() : user.address,
+      name: nextName,
+      address:
+        req.user.role === "user" && address !== undefined
+          ? String(address).trim()
+          : user.address,
     });
 
     return res.status(200).json({
@@ -251,9 +300,9 @@ exports.changePassword = async (req, res, next) => {
       });
     }
 
-    if (String(new_password).length < 6) {
+    if (String(new_password).length < 6 || String(new_password).length > 64) {
       return res.status(400).json({
-        message: "Password baru minimal terdiri dari 6 karakter.",
+        message: "Password baru harus terdiri dari 6–64 karakter.",
       });
     }
 

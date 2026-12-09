@@ -3,13 +3,15 @@ import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
 import { PortalFooter } from "../components/PortalFooter";
 import {
+  sanitizeEmail,
+  sanitizeAuthIdentifier,
+  isValidEmail,
+  isValidAuthIdentifier,
+} from "../utils/inputSanitizers";
+import {
   AlertCircle,
   Lock,
   Mail,
-  ArrowRight,
-  ShieldCheck,
-  User,
-  Truck,
   ArrowLeft,
   Eye,
   EyeOff,
@@ -37,6 +39,16 @@ export const LoginPage = ({ portal }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (field) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   // Jika sudah terautentikasi dan berada di portal yang sesuai, redirect ke dashboard terkait
   useEffect(() => {
@@ -53,20 +65,47 @@ export const LoginPage = ({ portal }) => {
     }
   }, [isAuthenticated, role, isAdmin, isKurir, navigate]);
 
+  const validateForm = () => {
+    const errs = {};
+    const cleanId = email.trim();
+
+    if (!cleanId) {
+      errs.email = isPelanggan
+        ? "Email atau nomor WhatsApp wajib diisi."
+        : "Alamat email wajib diisi.";
+    } else if (isPelanggan ? !isValidAuthIdentifier(cleanId) : !isValidEmail(cleanId)) {
+      errs.email = isPelanggan
+        ? "Masukkan email atau nomor WhatsApp Indonesia yang valid (10–13 digit)."
+        : "Format email tidak valid (contoh: nama@apotekhadinata.com).";
+    }
+
+    if (!password) {
+      errs.password = "Kata sandi wajib diisi.";
+    } else if (password.length < 6 || password.length > 64) {
+      errs.password = "Kata sandi harus terdiri dari 6–64 karakter.";
+    }
+
+    setFieldErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    if (!validateForm()) return;
+
+    const cleanId = email.trim();
     setLoading(true);
 
     try {
-      const loggedUser = await login(email, password);
+      const loggedUser = await login(cleanId, password);
 
       // Verifikasi peran ketat sesuai portal login yang dibuka
       if (isAdmin) {
         if (loggedUser?.role !== "admin") {
           logout();
           throw new Error(
-            `Akses ditolak! Akun '${email}' terdaftar sebagai role '${loggedUser?.role}', bukan Administrator. Silakan gunakan portal yang sesuai.`
+            `Akses ditolak! Akun '${cleanId}' tidak memiliki hak akses pengelola gerai.`
           );
         }
         navigate("/admin");
@@ -74,7 +113,7 @@ export const LoginPage = ({ portal }) => {
         if (loggedUser?.role !== "kurir") {
           logout();
           throw new Error(
-            `Akses ditolak! Akun '${email}' terdaftar sebagai role '${loggedUser?.role}', bukan Kurir Internal. Silakan gunakan portal yang sesuai.`
+            `Akses ditolak! Akun '${cleanId}' tidak terdaftar sebagai Kurir Internal.`
           );
         }
         navigate("/kurir");
@@ -92,12 +131,12 @@ export const LoginPage = ({ portal }) => {
       const msg = err.message || "";
       if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
         setError(
-          "Gagal terhubung ke server backend! Pastikan server backend sudah dinyalakan di port 3000 (jalankan: npm run dev di folder backend)."
+          "Gagal terhubung ke server. Coba beberapa saat lagi."
         );
       } else {
         setError(
           msg ||
-            "Email atau kata sandi tidak sesuai. Pastikan akun terdaftar dan password benar."
+            "Email atau kata sandi salah."
         );
       }
     } finally {
@@ -108,132 +147,102 @@ export const LoginPage = ({ portal }) => {
   const handleQuickLogin = async (demoEmail, demoPassword, expectedRole) => {
     setEmail(demoEmail);
     setPassword(demoPassword);
+    setFieldErrors({});
     setError("");
     setLoading(true);
-
     try {
       const loggedUser = await login(demoEmail, demoPassword);
       if (expectedRole && loggedUser?.role !== expectedRole) {
         logout();
-        throw new Error(
-          `Akun demo '${demoEmail}' memiliki role '${loggedUser?.role}', bukan '${expectedRole}'.`
-        );
+        throw new Error("Akun demo tidak sesuai dengan portal ini.");
       }
-      if (loggedUser?.role === "admin") {
-        navigate("/admin");
-      } else if (loggedUser?.role === "kurir") {
-        navigate("/kurir");
-      } else {
-        navigate("/");
-      }
+      if (loggedUser?.role === "admin") navigate("/admin");
+      else if (loggedUser?.role === "kurir") navigate("/kurir");
+      else navigate("/");
     } catch (err) {
       const msg = err.message || "";
-      if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
-        setError(
-          "Gagal terhubung ke server backend! Pastikan server backend sudah dinyalakan di port 3000."
-        );
-      } else {
-        setError(msg || "Gagal masuk dengan akun demo.");
-      }
+      setError(
+        msg.includes("Failed to fetch") || msg.includes("NetworkError")
+          ? "Gagal terhubung ke server backend! Pastikan server backend sudah dinyalakan di port 3000."
+          : msg || "Gagal masuk dengan akun demo."
+      );
     } finally {
       setLoading(false);
     }
   };
 
+  const portalTitle = isAdmin
+    ? "Masuk Panel Admin"
+    : isKurir
+    ? "Masuk Portal Kurir"
+    : "Masuk ke Akun";
+
   return (
     <div className="auth-dedicated-layout">
-      {/* Back to Storefront Link */}
-      <div className="auth-top-nav">
-        <button
-          type="button"
-          className="btn-back-link"
-          onClick={() => navigate("/")}
-        >
-          <ArrowLeft size={16} />
-          <span>Kembali ke Katalog Toko Obat</span>
-        </button>
-      </div>
-
       <div className="auth-card-container animate-fade-in">
-        {/* Brand Header Berdasarkan Portal */}
+        <div className="auth-card-topbar">
+          <button
+            type="button"
+            className="auth-back-icon-btn"
+            onClick={() => navigate("/")}
+            aria-label="Kembali ke Beranda"
+            title="Kembali ke Beranda"
+          >
+            <ArrowLeft size={17} strokeWidth={1.8} />
+          </button>
+
+          <div className="auth-brand-row">
+            <img src="/logo-apotek.png" alt="Logo Apotek Hadinata" className="auth-logo-img" />
+            <span className="auth-brand-name">
+              Apotek <span>Hadinata</span>
+            </span>
+          </div>
+
+          <span className="auth-topbar-spacer" aria-hidden="true" />
+        </div>
+
         <div className="auth-header-block">
-          {isAdmin && (
-            <div className="auth-logo-pill admin">
-              <img src="/logo-apotek.png" alt="Logo Apotek Hadinata" className="auth-logo-img" />
-              <div className="auth-logo-text">
-                APOTEK <span>HADINATA</span> &bull; ADMIN
-              </div>
-            </div>
-          )}
-
-          {isKurir && (
-            <div className="auth-logo-pill kurir">
-              <img src="/logo-apotek.png" alt="Logo Apotek Hadinata" className="auth-logo-img" />
-              <div className="auth-logo-text">
-                APOTEK <span>HADINATA</span> &bull; KURIR
-              </div>
-            </div>
-          )}
-
-          {isPelanggan && (
-            <div className="auth-logo-pill">
-              <img src="/logo-apotek.png" alt="Logo Apotek Hadinata" className="auth-logo-img" />
-              <div className="auth-logo-text" style={{ textTransform: "none", letterSpacing: "-0.01em", fontWeight: 600 }}>
-                Apotek Hadinata
-              </div>
-            </div>
-          )}
-
-          <h1 className="auth-title">
-            {isAdmin && "Login Portal Admin Apotek"}
-            {isKurir && "Login Portal Kurir Internal"}
-            {isPelanggan && "Masuk ke Akun Pelanggan"}
-          </h1>
-          <p className="auth-subtitle">
-            {isAdmin &&
-              "Khusus untuk Admin Pengelola Apotek Hadinata"}
-            {isKurir &&
-              "Khusus untuk Petugas Kurir Internal Apotek Hadinata"}
-            {isPelanggan &&
-              "Pesan obat non-resep, konsultasi dengan Admin Apotek, dan pantau pengantaran Anda"}
-          </p>
+          <h1 className="auth-title">{portalTitle}</h1>
         </div>
 
         {error && (
-          <div className="alert alert-error" style={{ marginBottom: "16px" }}>
-            <AlertCircle size={18} />
+          <div className="alert alert-error" style={{ marginBottom: "18px" }}>
+            <AlertCircle size={17} />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="auth-form">
+        <form onSubmit={handleSubmit} className="auth-form" noValidate>
           <div className="form-group">
             <label className="form-label" htmlFor="login-email">
-              {isAdmin && "Alamat Email Admin"}
-              {isKurir && "Alamat Email Kurir"}
-              {isPelanggan && "Email atau Nomor WhatsApp"}
+              {isPelanggan ? "Email / No. WhatsApp" : "Email"}
             </label>
             <div className="input-with-icon">
-              <Mail size={18} className="input-icon" />
+              <Mail size={15} className="input-icon" />
               <input
                 id="login-email"
                 type={isPelanggan ? "text" : "email"}
                 required
-                className="form-input"
+                maxLength={100}
+                autoComplete="username"
+                className={`form-input ${fieldErrors.email ? "is-invalid" : ""}`}
                 placeholder={
-                  isAdmin
-                    ? "admin@apotekhadinata.com"
-                    : isKurir
-                    ? "kurir@apotekhadinata.com"
-                    : "nama@email.com atau 0812xxxxxxxx"
+                  isPelanggan
+                    ? "Email atau nomor WhatsApp"
+                    : "Email akun"
                 }
                 value={email}
                 onChange={(e) => {
-                  setEmail(e.target.value);
+                  const next = isPelanggan
+                    ? sanitizeAuthIdentifier(e.target.value)
+                    : sanitizeEmail(e.target.value);
+                  setEmail(next);
+                  clearFieldError("email");
                   setError("");
                 }}
               />
             </div>
+            {fieldErrors.email && <span className="auth-field-error">{fieldErrors.email}</span>}
           </div>
 
           <div className="form-group">
@@ -258,21 +267,26 @@ export const LoginPage = ({ portal }) => {
                   className="link-subtle"
                   onClick={() => navigate(isAdmin ? "/admin/forgot-password" : "/forgot-password")}
                 >
-                  Lupa sandi?
+                  Lupa kata sandi?
                 </button>
               )}
             </div>
             <div className="input-with-icon">
-              <Lock size={18} className="input-icon" />
+              <Lock size={15} className="input-icon" />
               <input
                 id="login-password"
                 type={showPassword ? "text" : "password"}
                 required
-                className="form-input"
-                placeholder="Masukkan kata sandi"
+                minLength={6}
+                maxLength={64}
+                autoComplete="current-password"
+                className={`form-input ${fieldErrors.password ? "is-invalid" : ""}`}
+                style={{ paddingRight: "40px" }}
+                placeholder="Kata sandi"
                 value={password}
                 onChange={(e) => {
-                  setPassword(e.target.value);
+                  setPassword(e.target.value.slice(0, 64));
+                  clearFieldError("password");
                   setError("");
                 }}
               />
@@ -285,154 +299,58 @@ export const LoginPage = ({ portal }) => {
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
+            {fieldErrors.password && (
+              <span className="auth-field-error">{fieldErrors.password}</span>
+            )}
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className={`btn btn-block btn-lg ${
-              isAdmin
-                ? "btn-primary"
-                : isKurir
-                ? "btn-primary"
-                : "btn-primary"
-            }`}
-            style={{ marginTop: "8px" }}
+            className="btn btn-primary btn-block auth-submit-btn"
           >
-            {loading
-              ? "Memverifikasi Kredensial..."
-              : isAdmin
-              ? "Masuk ke Panel Administrator"
-              : isKurir
-              ? "Masuk ke Portal Kurir"
-              : "Masuk Sekarang"}
-            {!loading && <ArrowRight size={18} />}
+            {loading ? "Memproses..." : "Masuk"}
           </button>
         </form>
 
-        {/* Footer Prompt & Switcher Links */}
-        <div className="auth-footer-prompt" style={{ flexDirection: "column", gap: "8px" }}>
-          {isPelanggan && (
-            <div>
-              <span>Belum memiliki akun pelanggan?</span>{" "}
-              <button
-                type="button"
-                className="auth-link-bold"
-                onClick={() => navigate("/register")}
-              >
-                Daftar Akun Baru
-              </button>
-            </div>
-          )}
-
-          {isAdmin && (
-            <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-              Akses Admin Apotek tunggal yang mengelola operasional, katalog obat, dan kurir internal.
-            </p>
-          )}
-
-          {isKurir && (
-            <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-              Akses tugas logistik internal. Akun kurir baru didaftarkan oleh Administrator Apotek.
-            </p>
-          )}
-
-          {/* Navigation link back to storefront on staff portals */}
-          {!isPelanggan && (
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "center",
-                gap: "12px",
-                flexWrap: "wrap",
-                marginTop: "4px",
-                paddingTop: "10px",
-                borderTop: "1px dashed var(--color-border)",
-                fontSize: "0.82rem",
-              }}
+        {isPelanggan && (
+          <div className="auth-footer-prompt">
+            <span>Belum punya akun?</span>{" "}
+            <button
+              type="button"
+              className="auth-link-bold"
+              onClick={() => navigate("/register")}
             >
-              <button
-                type="button"
-                className="link-subtle"
-                onClick={() => navigate("/")}
-              >
-                &larr; Kembali ke Beranda Toko
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Quick Demo Login Cards (Scoped strictly to each portal) */}
-        <div className="demo-credentials-box">
-          <div className="demo-credentials-title">
-            <span>
-              {isAdmin && "Akses Cepat Pengujian Administrator:"}
-              {isKurir && "Akses Cepat Pengujian Kurir Internal:"}
-              {isPelanggan && "Akun Demo Pengujian Pelanggan:"}
-            </span>
+              Daftar
+            </button>
           </div>
+        )}
 
-          <div className="demo-buttons-grid">
-            {isAdmin && (
-              <button
-                type="button"
-                className="demo-btn admin"
-                onClick={() =>
-                  handleQuickLogin(
-                    "admin@apotekhadinata.com",
-                    "password123",
-                    "admin"
-                  )
-                }
-              >
-                <ShieldCheck size={14} />
-                <div>
-                  <strong>Admin Apotek</strong>
-                  <span>Admin Apotek Hadinata</span>
-                </div>
-              </button>
-            )}
-
-            {isPelanggan && (
-              <button
-                type="button"
-                className="demo-btn user"
-                onClick={() =>
-                  handleQuickLogin(
-                    "budi@gmail.com",
-                    "password123",
-                    "user"
-                  )
-                }
-              >
-                <User size={14} />
-                <div>
-                  <strong>Pelanggan (Budi)</strong>
-                  <span>Halaman Toko</span>
-                </div>
-              </button>
-            )}
-
-            {isKurir && (
-              <button
-                type="button"
-                className="demo-btn kurir"
-                onClick={() =>
-                  handleQuickLogin(
-                    "kurir@apotekhadinata.com",
-                    "password123",
-                    "kurir"
-                  )
-                }
-              >
-                <Truck size={14} />
-                <div>
-                  <strong>Kurir Internal</strong>
-                  <span>Rizky Pratama (Kurir Sampit)</span>
-                </div>
-              </button>
-            )}
+        {isKurir && (
+          <div className="auth-info-note">
+            Lupa kata sandi? Hubungi Admin Apotek untuk reset.
           </div>
+        )}
+
+        <div className="auth-demo-wrap">
+          <button
+            type="button"
+            className="auth-demo-trigger"
+            disabled={loading}
+            onClick={() =>
+              isAdmin
+                ? handleQuickLogin("admin@apotekhadinata.com", "password123", "admin")
+                : isKurir
+                ? handleQuickLogin("kurir@apotekhadinata.com", "password123", "kurir")
+                : handleQuickLogin("budi@gmail.com", "password123", "user")
+            }
+          >
+            {isAdmin
+              ? "Masuk cepat dengan akun demo (Admin)"
+              : isKurir
+              ? "Masuk cepat dengan akun demo (Kurir)"
+              : "Masuk cepat dengan akun demo (Budi)"}
+          </button>
         </div>
       </div>
 

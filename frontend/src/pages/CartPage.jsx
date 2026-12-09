@@ -4,6 +4,8 @@ import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
 import { SimulatedMidtransModal } from "../components/SimulatedMidtransModal";
 import { DeliveryMapPicker } from "../components/DeliveryMapPicker";
+import { TRANSFER_BANK_OPTIONS, formatTransferBankLabel } from "../utils/paymentLabel";
+import { sanitizePersonName, sanitizePhone } from "../utils/inputSanitizers";
 import {
   ShoppingBag,
   Trash2,
@@ -15,14 +17,18 @@ import {
   MapPin,
   Phone,
   User,
-  ShieldCheck,
   Truck,
   CreditCard,
   AlertCircle,
   ExternalLink,
   ReceiptText,
   Banknote,
-  Clock
+  Building2,
+  QrCode,
+  Clock,
+  ChevronRight,
+  X,
+  Check,
 } from "lucide-react";
 
 const parseTimeMins = (str, fallbackMins) => {
@@ -43,9 +49,6 @@ const formatLocalDateISO = (d) => {
 const getShiftOptions = (cfg, availability = null) => {
   const now = new Date();
   const todayISO = formatLocalDateISO(now);
-  const tomorrow = new Date(now);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowISO = formatLocalDateISO(tomorrow);
 
   const s1Start = cfg.shift_1_start || "07:00";
   const s1End = cfg.shift_1_end || "11:00";
@@ -54,13 +57,13 @@ const getShiftOptions = (cfg, availability = null) => {
   const cutoff = cfg.order_cutoff_time || "16:00";
 
   const nowMins = now.getHours() * 60 + now.getMinutes();
+  const s1StartMins = parseTimeMins(s1Start, 7 * 60);
   const s1EndMins = parseTimeMins(s1End, 11 * 60);
   const cutoffMins = parseTimeMins(cutoff, 16 * 60);
 
-  const shift1TodayOpen = nowMins < s1EndMins;
-  const shift2TodayOpen = nowMins < cutoffMins;
-  const isAfterCutoff = !shift2TodayOpen;
-  const shift1DisabledByTime = !shift1TodayOpen && !isAfterCutoff;
+  const isBeforeOpen = nowMins < s1StartMins;
+  const isAfterCutoff = nowMins >= cutoffMins;
+  const isOutsideHours = isBeforeOpen || isAfterCutoff;
 
   const s1Avail = availability?.shift_1;
   const s2Avail = availability?.shift_2;
@@ -71,27 +74,32 @@ const getShiftOptions = (cfg, availability = null) => {
   const shift1Full = Boolean(s1Avail?.is_full);
   const shift2Full = Boolean(s2Avail?.is_full);
 
-  const shift1Disabled = shift1DisabledByTime || !shift1Enabled || shift1Full;
-  const shift2Disabled = !shift2Enabled || shift2Full;
+  const shift1Disabled = isOutsideHours || nowMins >= s1EndMins || !shift1Enabled || shift1Full;
+  const shift2Disabled = isOutsideHours || !shift2Enabled || shift2Full;
+  const allUnavailable = shift1Disabled && shift2Disabled;
+  const isQuotaFull = !isOutsideHours && allUnavailable && (shift1Full || shift2Full);
 
-  return [
-    {
-      shift: 1,
-      title: "Shift 1",
-      timeRange: `${s1Start.replace(":", ".")} – ${s1End.replace(":", ".")} WIB`,
-      dateISO: s1Avail?.date || (shift1TodayOpen ? todayISO : tomorrowISO),
-      disabled: shift1Disabled,
-      recommended: !shift1Disabled && (shift1TodayOpen || isAfterCutoff || shift2Disabled),
-    },
-    {
-      shift: 2,
-      title: "Shift 2",
-      timeRange: `${s2Start.replace(":", ".")} – ${s2End.replace(":", ".")} WIB`,
-      dateISO: s2Avail?.date || (shift2TodayOpen ? todayISO : tomorrowISO),
-      disabled: shift2Disabled,
-      recommended: !shift2Disabled && (shift1Disabled || (!shift1TodayOpen && shift2TodayOpen)),
-    },
-  ];
+  return {
+    isOutsideHours,
+    isQuotaFull,
+    orderingWindow: `${s1Start.replace(":", ".")} – ${cutoff.replace(":", ".")} WIB`,
+    options: [
+      {
+        shift: 1,
+        timeRange: `${s1Start.replace(":", ".")} – ${s1End.replace(":", ".")} WIB`,
+        dateISO: todayISO,
+        disabled: shift1Disabled,
+        recommended: !shift1Disabled,
+      },
+      {
+        shift: 2,
+        timeRange: `${s2Start.replace(":", ".")} – ${s2End.replace(":", ".")} WIB`,
+        dateISO: todayISO,
+        disabled: shift2Disabled,
+        recommended: !shift2Disabled && shift1Disabled,
+      },
+    ],
+  };
 };
 
 const APOTEK_COORDS = { lat: -2.5332, lng: 112.9561 }; // Sampit, Kalimantan Tengah
@@ -154,6 +162,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
   const [selectedAddressId, setSelectedAddressId] = useState(null);
   const [addressMode, setAddressMode] = useState(null); // null | 'saved' | 'custom'
   const [addressConfirmed, setAddressConfirmed] = useState(false);
+  const [showAddressModal, setShowAddressModal] = useState(false);
+  const [showSavedMap, setShowSavedMap] = useState(false);
 
   // Checkout flow state: 'cart' | 'checkout' | 'success'
   const [step, setStep] = useState("cart");
@@ -169,7 +179,8 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
     recipient_phone: user?.phone || "",
     shipping_address: user?.address || "",
     delivery_notes: "",
-    payment_method: "MIDTRANS", // 'MIDTRANS' | 'COD'
+    payment_method: "MIDTRANS", // 'MIDTRANS' | 'QRIS' | 'COD'
+    payment_bank: "BRI", // 'BRI' | 'BNI' | 'BCA' | 'MANDIRI' | 'PERMATA'
     preferred_shift: null, // 1 | 2
   });
 
@@ -195,7 +206,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
     label: "",
   });
 
-  const requestRoadShippingEstimate = async (lat, lng, labelPrefix = "") => {
+  const requestRoadShippingEstimate = async (lat, lng) => {
     try {
       setEstimatingRoute(true);
       const res = await api.estimateShipping({
@@ -207,9 +218,6 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
         const q = res.data;
         setShippingQuote(q);
         setAddressConfirmed(true);
-        const routeTag =
-          q.source === "osrm" ? "Rute jalan OpenStreetMap" : "Estimasi rute jalan";
-        const prefix = labelPrefix ? `${labelPrefix} • ` : "";
         setGpsState((prev) => ({
           ...prev,
           latitude: lat,
@@ -217,7 +225,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
           distance: q.distance_km,
           detected: true,
           detecting: false,
-          info: `${prefix}Jarak jalan: ${q.distance_km} km (± ${q.duration_minutes} mnt • ${routeTag})`,
+          info: `Jarak ${q.distance_km} km dari apotek`,
         }));
       }
     } catch {
@@ -254,7 +262,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
       detected: true,
       detecting: false,
       label: fromSearch ? "Hasil Pencarian" : fromMapClick ? "Pin Peta" : "Lokasi",
-      info: `Titik dipilih (${latitude}, ${longitude}) • Menghitung jarak rute jalan...`,
+      info: "Menghitung jarak & ongkir...",
     });
     requestRoadShippingEstimate(
       latitude,
@@ -267,7 +275,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
     if (!navigator.geolocation) {
       setGpsState((prev) => ({
         ...prev,
-        info: "Browser tidak mendukung fitur Geolocation GPS.",
+        info: "Browser tidak mendukung deteksi lokasi.",
       }));
       return;
     }
@@ -293,7 +301,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
           detected: true,
           detecting: false,
           label: "GPS",
-          info: `Titik GPS aktif (${lat}, ${lng}) • Membaca alamat & rute jalan...`,
+          info: "Membaca alamat & menghitung ongkir...",
         });
         requestRoadShippingEstimate(lat, lng, `Titik GPS (${lat}, ${lng})`);
         api
@@ -306,17 +314,99 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
               }));
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       },
       () => {
         setGpsState((prev) => ({
           ...prev,
           detecting: false,
-          info: "Izin lokasi ditolak atau sinyal GPS tidak tersedia. Silakan cari alamat atau klik langsung titik pada peta.",
+          info: "Lokasi tidak dapat diakses. Cari jalan atau ketuk peta.",
         }));
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
+  };
+
+  const handleSelectSavedAddress = async (addr, originLatOverride = null, originLngOverride = null) => {
+    const originLat = originLatOverride ?? storeSettings.apotek_latitude;
+    const originLng = originLngOverride ?? storeSettings.apotek_longitude;
+    setAddressMode("saved");
+    setSelectedAddressId(addr.id);
+    setShowAddressModal(false);
+    setErrorMsg("");
+    setFormData((prev) => ({
+      ...prev,
+      recipient_name: addr.recipient_name || prev.recipient_name,
+      recipient_phone: addr.recipient_phone || prev.recipient_phone,
+      shipping_address: addr.address || prev.shipping_address,
+    }));
+
+    if (addr.latitude && addr.longitude) {
+      const dist = calculateDistanceKm(originLat, originLng, addr.latitude, addr.longitude);
+      setAddressConfirmed(true);
+      setShowSavedMap(false);
+      setGpsState({
+        latitude: addr.latitude,
+        longitude: addr.longitude,
+        distance: dist,
+        detected: true,
+        detecting: false,
+        label: addr.label,
+        info: `Menghitung ongkir untuk ${addr.label}...`,
+      });
+      requestRoadShippingEstimate(addr.latitude, addr.longitude, `Buku Alamat (${addr.label})`);
+      return;
+    }
+
+    // Jika alamat tersimpan belum punya titik GPS, cari koordinat otomatis dari teks alamat
+    setShippingQuote(null);
+    setAddressConfirmed(false);
+    setGpsState({
+      latitude: null,
+      longitude: null,
+      distance: 0,
+      detected: false,
+      detecting: true,
+      label: addr.label,
+      info: `Mencari titik lokasi ${addr.label}...`,
+    });
+
+    try {
+      const geoRes = await api.geocodeAddress(addr.address || "");
+      const first = Array.isArray(geoRes?.data) && geoRes.data[0];
+      if (first) {
+        setAddressConfirmed(true);
+        setShowSavedMap(false);
+        setGpsState({
+          latitude: first.latitude,
+          longitude: first.longitude,
+          distance: calculateDistanceKm(originLat, originLng, first.latitude, first.longitude),
+          detected: true,
+          detecting: false,
+          label: addr.label,
+          info: `Menghitung ongkir untuk ${addr.label}...`,
+        });
+        requestRoadShippingEstimate(first.latitude, first.longitude, `Buku Alamat (${addr.label})`);
+      } else {
+        setShowSavedMap(true);
+        setGpsState({
+          latitude: null,
+          longitude: null,
+          distance: 0,
+          detected: false,
+          detecting: false,
+          label: addr.label,
+          info: "Titik peta belum diatur. Ketuk peta atau pakai GPS.",
+        });
+      }
+    } catch {
+      setShowSavedMap(true);
+      setGpsState((prev) => ({
+        ...prev,
+        detecting: false,
+        info: "Ketuk peta atau pakai GPS untuk hitung ongkir.",
+      }));
+    }
   };
 
   const loadInitialData = async () => {
@@ -335,15 +425,21 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
         setCartItems([]);
       }
 
+      let resolvedApotekLat = APOTEK_COORDS.lat;
+      let resolvedApotekLng = APOTEK_COORDS.lng;
+
       if (settingsRes.status === "fulfilled" && settingsRes.value?.data) {
         const s = settingsRes.value.data;
-        const sBaseFee = Number(s.shipping_base_fee ?? s.shipping_cost_default) || 8000;
-        const sBaseDist = Number(s.shipping_base_distance_km) || 3;
-        const sPerKm = Number(s.shipping_per_km_fee) || 2500;
-        const sMaxDist = Number(s.max_delivery_distance_km) || 25;
-        const sFreeMin = Number(s.free_shipping_min_order) || 150000;
-        const sLat = Number(s.apotek_latitude) || APOTEK_COORDS.lat;
-        const sLng = Number(s.apotek_longitude) || APOTEK_COORDS.lng;
+        const parseNum = (v, fb) => (v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : fb);
+        const sBaseFee = parseNum(s.shipping_base_fee ?? s.shipping_cost_default, 8000);
+        const sBaseDist = parseNum(s.shipping_base_distance_km, 3);
+        const sPerKm = parseNum(s.shipping_per_km_fee, 2500);
+        const sMaxDist = parseNum(s.max_delivery_distance_km, 25);
+        const sFreeMin = parseNum(s.free_shipping_min_order, 150000);
+        const sLat = parseNum(s.apotek_latitude, APOTEK_COORDS.lat);
+        const sLng = parseNum(s.apotek_longitude, APOTEK_COORDS.lng);
+        resolvedApotekLat = sLat;
+        resolvedApotekLng = sLng;
         setStoreSettings({
           shipping_cost_default: sBaseFee,
           shipping_base_fee: sBaseFee,
@@ -367,8 +463,11 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
       if (addrRes.status === "fulfilled" && addrRes.value?.data && Array.isArray(addrRes.value.data)) {
         const addrs = addrRes.value.data;
         setSavedAddresses(addrs);
-        // Jangan otomatis mengunci alamat sebelum pelanggan memilih sendiri alamat yang ingin dipakai
-        if (addrs.length === 0) {
+        if (addrs.length > 0) {
+          // Otomatis pilih alamat Utama (atau alamat pertama) agar tidak menumpuk di checkout
+          const defaultAddr = addrs.find((a) => a.is_default) || addrs[0];
+          handleSelectSavedAddress(defaultAddr, resolvedApotekLat, resolvedApotekLng);
+        } else {
           setAddressMode("custom");
         }
       } else {
@@ -385,94 +484,11 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
     loadInitialData();
   }, []);
 
-  const handleSelectSavedAddress = async (addr) => {
-    setAddressMode("saved");
-    setSelectedAddressId(addr.id);
-    setErrorMsg("");
-    setFormData((prev) => ({
-      ...prev,
-      recipient_name: addr.recipient_name || prev.recipient_name,
-      recipient_phone: addr.recipient_phone || prev.recipient_phone,
-      shipping_address: addr.address || prev.shipping_address,
-    }));
-
-    if (addr.latitude && addr.longitude) {
-      const dist = calculateDistanceKm(
-        storeSettings.apotek_latitude,
-        storeSettings.apotek_longitude,
-        addr.latitude,
-        addr.longitude
-      );
-      setAddressConfirmed(true);
-      setGpsState({
-        latitude: addr.latitude,
-        longitude: addr.longitude,
-        distance: dist,
-        detected: true,
-        detecting: false,
-        label: addr.label,
-        info: `Buku Alamat (${addr.label}) • Menghitung jarak rute jalan...`,
-      });
-      requestRoadShippingEstimate(addr.latitude, addr.longitude, `Buku Alamat (${addr.label})`);
-      return;
-    }
-
-    // Jika alamat tersimpan belum punya titik GPS, cari koordinat otomatis dari teks alamat
-    setShippingQuote(null);
-    setAddressConfirmed(false);
-    setGpsState({
-      latitude: null,
-      longitude: null,
-      distance: 0,
-      detected: false,
-      detecting: true,
-      label: addr.label,
-      info: `Mencari titik koordinat jalan untuk "${addr.label}"...`,
-    });
-
-    try {
-      const geoRes = await api.geocodeAddress(addr.address || "");
-      const first = Array.isArray(geoRes?.data) && geoRes.data[0];
-      if (first) {
-        setAddressConfirmed(true);
-        setGpsState({
-          latitude: first.latitude,
-          longitude: first.longitude,
-          distance: calculateDistanceKm(
-            storeSettings.apotek_latitude,
-            storeSettings.apotek_longitude,
-            first.latitude,
-            first.longitude
-          ),
-          detected: true,
-          detecting: false,
-          label: addr.label,
-          info: `Buku Alamat (${addr.label}) • Menghitung jarak rute jalan...`,
-        });
-        requestRoadShippingEstimate(first.latitude, first.longitude, `Buku Alamat (${addr.label})`);
-      } else {
-        setGpsState({
-          latitude: null,
-          longitude: null,
-          distance: 0,
-          detected: false,
-          detecting: false,
-          label: addr.label,
-          info: `Titik peta untuk "${addr.label}" belum tersimpan. Klik lokasi pada peta di bawah atau gunakan GPS untuk menghitung ongkir.`,
-        });
-      }
-    } catch {
-      setGpsState((prev) => ({
-        ...prev,
-        detecting: false,
-        info: `Klik lokasi pada peta di bawah atau gunakan GPS untuk menghitung ongkir "${addr.label}".`,
-      }));
-    }
-  };
-
   const handleChooseCustomAddress = () => {
     setAddressMode("custom");
     setSelectedAddressId(null);
+    setShowAddressModal(false);
+    setShowSavedMap(true);
     setShippingQuote(null);
     setAddressConfirmed(false);
     setErrorMsg("");
@@ -487,20 +503,20 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
       detected: false,
       detecting: false,
       label: "Alamat Baru",
-      info: "Cari nama jalan, gunakan GPS, atau klik titik lokasi pengantaran pada peta untuk menghitung ongkir.",
+      info: "Tentukan titik pengantaran di peta untuk hitung ongkir.",
     });
   };
 
   // Update quantity handler (+ or -)
-  const handleUpdateQty = async (cartItemId, currentQty, delta, maxStock = null) => {
+  const handleUpdateQty = async (cartItemId, currentQty, delta, maxStock = null, isMedicineCapped = false) => {
     const newQty = currentQty + delta;
     if (newQty < 1) {
       handleRemoveItem(cartItemId);
       return;
     }
 
-    if (newQty > 10) {
-      setErrorMsg("Batas maksimal pembelian adalah 10 unit per jenis obat.");
+    if (isMedicineCapped && newQty > 10) {
+      setErrorMsg("Batas maksimal pembelian adalah 10 unit untuk produk kategori obat.");
       return;
     }
 
@@ -542,7 +558,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
   const handleClearCart = async () => {
     const ok = await confirm({
       title: "Kosongkan Keranjang?",
-      message: "Seluruh obat di dalam keranjang belanja Anda akan dihapus.",
+      message: "Semua produk di keranjang akan dihapus.",
       confirmText: "Ya, Kosongkan",
       variant: "danger",
     });
@@ -585,10 +601,21 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
   const isDistanceValid = !hasCalculatedShipping
     ? true
     : shippingQuote !== null
-    ? shippingQuote.is_within_range !== false
-    : effectiveDistanceKm <= maxDeliveryKm;
-  const shiftOptions = getShiftOptions(storeSettings, shiftAvailability);
-  const allShiftsUnavailable = shiftOptions.every((o) => o.disabled);
+      ? shippingQuote.is_within_range !== false
+      : effectiveDistanceKm <= maxDeliveryKm;
+  const shiftMeta = getShiftOptions(storeSettings, shiftAvailability);
+  const shiftOptions = shiftMeta.options;
+  const isOutsideOrderingHours = shiftMeta.isOutsideHours;
+  const isQuotaFull = shiftMeta.isQuotaFull;
+  const orderingWindowLabel = shiftMeta.orderingWindow;
+  const allShiftsUnavailable = isOutsideOrderingHours || shiftOptions.every((o) => o.disabled);
+  const unavailableSummaryLabel = isQuotaFull ? "Kuota Penuh" : "Tutup";
+  const unavailableButtonLabel = isQuotaFull ? "Kuota Pengantaran Penuh" : "Pemesanan Tutup";
+  const unavailableBannerText = isOutsideOrderingHours
+    ? `Pemesanan tutup di luar jam layanan (${orderingWindowLabel}). Silakan pesan kembali saat apotek buka.`
+    : isQuotaFull
+    ? "Kuota pengantaran hari ini sudah penuh."
+    : "Pemesanan sedang ditutup sementara oleh Admin Apotek.";
   const preferredShiftOpt = shiftOptions.find(
     (o) => o.shift === formData.preferred_shift && !o.disabled
   );
@@ -667,7 +694,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
       return;
     }
     if (allShiftsUnavailable) {
-      setErrorMsg("Semua jadwal pengantaran Shift saat ini penuh atau ditutup oleh Admin Apotek.");
+      setErrorMsg(unavailableBannerText);
       return;
     }
 
@@ -683,6 +710,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
         recipient_name: formData.recipient_name,
         recipient_phone: formData.recipient_phone,
         payment_method: formData.payment_method,
+        ...(formData.payment_method === "MIDTRANS" ? { payment_bank: formData.payment_bank } : {}),
         shipping_cost: shippingCost,
         shipping_address: `${formData.shipping_address}${formData.delivery_notes ? ` (Catatan: ${formData.delivery_notes})` : ""
           }`,
@@ -706,7 +734,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
             longitude: gpsState.longitude,
             is_default: true,
           })
-          .catch(() => {});
+          .catch(() => { });
       }
 
       // Clean the cart after checkout
@@ -719,13 +747,14 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
         order_id: res.order_id,
         redirect_url: res.redirect_url,
         payment_method: formData.payment_method,
+        payment_bank: formData.payment_method === "MIDTRANS" ? formData.payment_bank : null,
         payment_deadline: res.payment_deadline,
         warning: res.warning,
         total: res.total_payment ?? totalPayment,
         itemsCount: cartItems.length,
         recipient: formData.recipient_name,
         address: formData.shipping_address,
-        shiftSummary: `${selectedShiftObj.title} • ${selectedShiftObj.timeRange}`,
+        shiftSummary: selectedShiftObj.timeRange,
         paid: false,
         payment_failed_msg: "",
       });
@@ -745,7 +774,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
     return (
       <div className="card" style={{ padding: "60px 20px", textAlign: "center" }}>
         <div className="spinner" style={{ margin: "0 auto 16px" }}></div>
-        <p style={{ color: "var(--color-text-muted)", fontWeight: 600 }}>Memuat keranjang belanja Anda...</p>
+        <p style={{ color: "var(--color-text-muted)", fontWeight: 600 }}>Memuat keranjang...</p>
       </div>
     );
   }
@@ -758,169 +787,227 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
 
     return (
       <>
-      <div className="card animate-fade-in" style={{ maxWidth: "640px", margin: "0 auto", padding: "36px 32px", textAlign: "center" }}>
-        <div style={{
-          width: "48px",
-          height: "48px",
-          borderRadius: "var(--radius-md)",
-          background: "var(--color-primary-light)",
-          border: "1px solid var(--color-primary-border)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          margin: "0 auto 16px",
-          color: "var(--color-primary)"
-        }}>
-          <CheckCircle2 size={24} />
-        </div>
-
-        <h2 style={{ fontSize: "1.5rem", fontWeight: 600, marginBottom: "8px", color: "#111827" }}>
-          Pesanan berhasil dibuat
-        </h2>
-        <p style={{ color: "#4b5563", marginBottom: "24px", fontSize: "0.92rem" }}>
-          Nomor pesanan <strong style={{ fontFamily: "var(--font-mono)", color: "#111827" }}>#{lastOrder.order_id}</strong> telah tercatat di sistem Apotek Hadinata.
-        </p>
-
-        <div style={{
-          background: "var(--color-bg)",
-          border: "1px solid var(--color-border)",
-          borderRadius: "var(--radius-md)",
-          padding: "20px",
-          textAlign: "left",
-          marginBottom: "28px"
-        }}>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-            <span style={{ color: "var(--color-text-muted)" }}>Penerima:</span>
-            <span style={{ fontWeight: 600 }}>{lastOrder.recipient}</span>
+        <div
+          className="card animate-fade-in"
+          style={{
+            maxWidth: "520px",
+            margin: "12px auto",
+            padding: "32px 28px",
+            textAlign: "center",
+            borderRadius: "16px",
+          }}
+        >
+          <div
+            style={{
+              width: "54px",
+              height: "54px",
+              borderRadius: "50%",
+              background: "#ecfdf5",
+              border: "1px solid #a7f3d0",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              margin: "0 auto 16px",
+              color: "#0f766e",
+            }}
+          >
+            <CheckCircle2 size={26} />
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-            <span style={{ color: "var(--color-text-muted)" }}>Alamat Kirim:</span>
-            <span style={{ fontWeight: 500, maxWidth: "60%", textAlign: "right" }}>{lastOrder.address}</span>
-          </div>
-          {lastOrder.shiftSummary && (
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-              <span style={{ color: "var(--color-text-muted)" }}>Jadwal Pengantaran:</span>
-              <span style={{ fontWeight: 600, color: "var(--color-primary)", maxWidth: "60%", textAlign: "right" }}>
-                {lastOrder.shiftSummary}
+
+          <h2 style={{ fontSize: "1.38rem", fontWeight: 700, marginBottom: "6px", color: "#0f172a", letterSpacing: "-0.02em" }}>
+            {lastOrder.paid
+              ? "Pembayaran Berhasil"
+              : lastOrder.payment_method === "COD"
+                ? "Pesanan Berhasil Dibuat"
+                : "Menunggu Pembayaran"}
+          </h2>
+          <p style={{ color: "#64748b", marginBottom: "22px", fontSize: "0.88rem", lineHeight: 1.5 }}>
+            {lastOrder.paid
+              ? "Pesanan lunas dan segera disiapkan."
+              : lastOrder.payment_method === "COD"
+                ? "Pesanan diproses. Siapkan uang tunai saat kurir tiba."
+                : "Bayar sebelum batas waktu berakhir."}
+          </p>
+
+          <div
+            style={{
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+              borderRadius: "12px",
+              padding: "16px 18px",
+              textAlign: "left",
+              marginBottom: "20px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "10px",
+              fontSize: "0.86rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
+              <span style={{ color: "#64748b" }}>Status</span>
+              {lastOrder.paid ? (
+                <span className="badge badge-user" style={{ fontWeight: 700 }}>
+                  Lunas
+                </span>
+              ) : lastOrder.payment_method === "COD" ? (
+                <span className="badge badge-warning" style={{ fontWeight: 600 }}>
+                  Bayar di Tempat
+                </span>
+              ) : (
+                <span className="badge badge-warning" style={{ fontWeight: 600 }}>
+                  Menunggu Pembayaran
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px" }}>
+              <span style={{ color: "#64748b", flexShrink: 0 }}>Penerima</span>
+              <span style={{ fontWeight: 600, color: "#0f172a", textAlign: "right" }}>{lastOrder.recipient}</span>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px" }}>
+              <span style={{ color: "#64748b", flexShrink: 0 }}>Alamat</span>
+              <span style={{ fontWeight: 500, color: "#334155", textAlign: "right", lineHeight: 1.45 }}>
+                {lastOrder.address}
               </span>
             </div>
-          )}
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-            <span style={{ color: "var(--color-text-muted)" }}>Metode Pembayaran:</span>
-            <span style={{ fontWeight: 700 }}>
-              {lastOrder.payment_method === "COD" ? "Bayar di Tempat (COD)" : "Transfer / QRIS"}
-            </span>
-          </div>
-          {lastOrder.payment_deadline && (
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-              <span style={{ color: "var(--color-text-muted)" }}>Bayar Sebelum:</span>
-              <span style={{ fontWeight: 700, color: "var(--color-warning)" }}>
-                {new Date(lastOrder.payment_deadline).toLocaleTimeString("id-ID", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}{" "}
-                WIB
-              </span>
-            </div>
-          )}
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-            <span style={{ color: "#6b7280" }}>Total tagihan</span>
-            <span style={{ fontWeight: 600, color: "#111827", fontSize: "1.08rem", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
-              Rp {lastOrder.total.toLocaleString("id-ID")}
-            </span>
-          </div>
-        </div>
 
-        {lastOrder.warning && (
-          <div className="alert alert-warning" style={{ textAlign: "left", marginBottom: "14px", fontSize: "0.82rem" }}>
-            <AlertCircle size={16} />
-            <span>{lastOrder.warning}</span>
-          </div>
-        )}
+            {lastOrder.shiftSummary && (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px" }}>
+                <span style={{ color: "#64748b", flexShrink: 0 }}>Pengantaran</span>
+                <span style={{ fontWeight: 600, color: "#0f766e", textAlign: "right" }}>
+                  {lastOrder.shiftSummary}
+                </span>
+              </div>
+            )}
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          {lastOrder.payment_method === "COD" && (
-            <div className="alert alert-info" style={{ textAlign: "left", marginBottom: "4px" }}>
-              <Truck size={18} />
-              <span>
-                Pesanan COD Anda sedang diproses. Siapkan uang tunai saat kurir tiba di alamat tujuan.
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "16px" }}>
+              <span style={{ color: "#64748b" }}>Pembayaran</span>
+              <span style={{ fontWeight: 600, color: "#0f172a" }}>
+                {lastOrder.payment_method === "COD"
+                  ? "COD (Bayar di Tempat)"
+                  : lastOrder.payment_method === "QRIS"
+                    ? "QRIS"
+                    : formatTransferBankLabel(lastOrder.payment_bank)}
               </span>
             </div>
-          )}
-          {lastOrder.paid ? (
-            <div className="alert alert-success" style={{ textAlign: "left", marginBottom: "4px" }}>
-              <CheckCircle2 size={18} />
-              <span>
-                Pembayaran terverifikasi lunas. Pesanan #{lastOrder.order_id} kini menunggu ACC dari Admin Apotek.
-              </span>
-            </div>
-          ) : lastOrder.payment_failed_msg ? (
-            <div className="alert alert-danger" style={{ textAlign: "left", marginBottom: "4px" }}>
-              <AlertCircle size={18} />
-              <span>{lastOrder.payment_failed_msg}</span>
-            </div>
-          ) : (
-            lastOrder.redirect_url &&
-            (isSimulatedMidtrans ? (
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
-                onClick={() => setShowSimMidtrans(true)}
+
+            {!lastOrder.paid && lastOrder.payment_deadline && (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "16px" }}>
+                <span style={{ color: "#64748b" }}>Bayar Sebelum</span>
+                <span style={{ fontWeight: 700, color: "#d97706" }}>
+                  {new Date(lastOrder.payment_deadline).toLocaleTimeString("id-ID", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}{" "}
+                  WIB
+                </span>
+              </div>
+            )}
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "baseline",
+                paddingTop: "12px",
+                marginTop: "4px",
+                borderTop: "1px solid #e2e8f0",
+              }}
+            >
+              <span style={{ fontWeight: 600, color: "#0f172a" }}>Total</span>
+              <span
+                style={{
+                  fontWeight: 700,
+                  color: "#0f172a",
+                  fontSize: "1.12rem",
+                  fontFamily: "var(--font-mono)",
+                  fontVariantNumeric: "tabular-nums",
+                }}
               >
-                <CreditCard size={18} />
-                Bayar Sekarang
-              </button>
-            ) : (
-              <>
+                Rp {lastOrder.total.toLocaleString("id-ID")}
+              </span>
+            </div>
+          </div>
+
+          {lastOrder.warning && (
+            <div className="alert alert-warning" style={{ textAlign: "left", marginBottom: "14px", fontSize: "0.82rem" }}>
+              <AlertCircle size={16} />
+              <span>{lastOrder.warning}</span>
+            </div>
+          )}
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            {lastOrder.payment_failed_msg && !lastOrder.paid && (
+              <div className="alert alert-danger" style={{ textAlign: "left", marginBottom: "4px", fontSize: "0.82rem" }}>
+                <AlertCircle size={16} />
+                <span>{lastOrder.payment_failed_msg}</span>
+              </div>
+            )}
+
+            {!lastOrder.paid &&
+              lastOrder.redirect_url &&
+              (isSimulatedMidtrans ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: "100%", padding: "12px", fontSize: "0.94rem" }}
+                  onClick={() => setShowSimMidtrans(true)}
+                >
+                  <CreditCard size={17} />
+                  Bayar Sekarang
+                </button>
+              ) : (
                 <a
                   href={lastOrder.redirect_url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn btn-primary"
-                  style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
+                  style={{ width: "100%", padding: "12px", fontSize: "0.94rem" }}
                 >
-                  <CreditCard size={18} />
-                  Buka Pembayaran Midtrans Snap
-                  <ExternalLink size={16} />
+                  <CreditCard size={17} />
+                  Lanjutkan Pembayaran
+                  <ExternalLink size={15} />
                 </a>
-                <div style={{ fontSize: "0.8rem", color: "var(--color-text-muted)" }}>
-                  Status pembayaran akan otomatis terverifikasi LUNAS begitu transaksi di Midtrans berhasil.
-                </div>
-              </>
-            ))
-          )}
+              ))}
 
-          <div style={{ display: "flex", gap: "12px", justifyContent: "center" }}>
-            <button
-              className="btn btn-secondary"
-              style={{ flex: 1 }}
-              onClick={onBackToCatalog}
-            >
-              Belanja Obat Lain
-            </button>
-            <button
-              className="btn btn-primary"
-              style={{ flex: 1 }}
-              onClick={onNavigateToOrders}
-            >
-              <ReceiptText size={16} />
-              Lihat Riwayat Pesanan
-            </button>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ width: "100%" }}
+                onClick={onBackToCatalog}
+              >
+                Belanja Lagi
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ width: "100%" }}
+                onClick={onNavigateToOrders}
+              >
+                <ReceiptText size={16} />
+                Lihat Pesanan
+              </button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <SimulatedMidtransModal
-        isOpen={showSimMidtrans}
-        onClose={() => setShowSimMidtrans(false)}
-        orderId={lastOrder.order_id}
-        amount={lastOrder.total}
-        paymentDeadline={lastOrder.payment_deadline}
-        onSuccess={() => {
-          setLastOrder((prev) => (prev ? { ...prev, paid: true } : prev));
-        }}
-      />
+        <SimulatedMidtransModal
+          isOpen={showSimMidtrans}
+          onClose={() => setShowSimMidtrans(false)}
+          orderId={lastOrder.order_id}
+          amount={lastOrder.total}
+          paymentDeadline={lastOrder.payment_deadline}
+          initialChannel={
+            lastOrder.payment_method === "QRIS"
+              ? "QRIS"
+              : `VA_${lastOrder.payment_bank || "BRI"}`
+          }
+          onSuccess={() => {
+            setLastOrder((prev) => (prev ? { ...prev, paid: true } : prev));
+          }}
+        />
       </>
     );
   }
@@ -945,61 +1032,70 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
         </div>
         <h2 style={{ fontSize: "1.35rem", marginBottom: "8px" }}>Keranjang Belanja Kosong</h2>
         <p style={{ color: "var(--color-text-muted)", marginBottom: "24px", fontSize: "0.9rem" }}>
-          Anda belum menambahkan sediaan obat ke dalam keranjang. Pilih obat yang dibutuhkan melalui katalog farmasi kami.
+          Keranjang masih kosong. Mulai pilih obat atau vitamin.
         </p>
         <button className="btn btn-primary" onClick={onBackToCatalog}>
-          Jelajahi Katalog Obat
+          Lihat Produk
           <ArrowRight size={16} />
         </button>
       </div>
     );
   }
 
+  const totalQtyCount = cartItems.reduce((acc, c) => acc + (c.quantity || 1), 0);
+
   return (
-    <div className="animate-fade-in" style={{ maxWidth: "1120px", margin: "0 auto" }}>
+    <div className="animate-fade-in cart-page-wrap" style={{ maxWidth: "1120px", margin: "0 auto" }}>
+      {/* Shopee-style Centered Top Bar for Mobile Checkout */}
+      {step === "checkout" && (
+        <div className="co-mobile-topbar">
+          <button
+            type="button"
+            className="co-mobile-back-btn"
+            onClick={() => setStep("cart")}
+            aria-label="Kembali ke troli"
+          >
+            <ArrowLeft size={19} strokeWidth={1.8} />
+          </button>
+          <span className="co-mobile-topbar-title">Checkout</span>
+          <span className="co-mobile-topbar-spacer" aria-hidden="true" />
+        </div>
+      )}
+
       {/* Top Header + Clean 2-Step Checkout Indicator */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: "24px", flexWrap: "wrap", gap: "16px" }}>
+      <div className={`cart-page-header ${step === "checkout" ? "is-checkout-step" : ""}`}>
         <div>
           <button
             type="button"
-            className="uc-back-link"
+            className={`btn-back-link is-icon-only ${step === "cart" ? "cart-back-desktop-only" : ""}`}
             onClick={step === "checkout" ? () => setStep("cart") : onBackToCatalog}
+            aria-label={step === "checkout" ? "Kembali ke troli" : "Kembali ke Produk"}
+            title={step === "checkout" ? "Kembali ke troli" : "Kembali ke Produk"}
+            style={{ marginBottom: "6px" }}
           >
-            <ArrowLeft size={16} strokeWidth={1.5} />
-            <span>{step === "checkout" ? "Kembali ke troli" : "Katalog obat"}</span>
+            <ArrowLeft size={17} strokeWidth={1.8} />
           </button>
-          <h1 style={{ fontSize: "1.75rem", fontWeight: 600, letterSpacing: "-0.015em", color: "#111827", margin: 0 }}>
-            {step === "cart" ? "Troli Belanja" : "Pengiriman & Pembayaran"}
+          <h1 className="cart-page-title">
+            {step === "cart" ? "Keranjang" : "Checkout"}
           </h1>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+        <div className="cart-header-right">
           <div className="cart-step-indicator" aria-label="Tahap pemesanan">
             <span className={`cart-step-pill ${step === "cart" ? "is-active" : "is-done"}`}>
-              <span className="cart-step-num">1</span> Troli
+              <span className="cart-step-num">1</span> Keranjang
             </span>
             <span className="cart-step-sep" aria-hidden="true">/</span>
             <span className={`cart-step-pill ${step === "checkout" ? "is-active" : ""}`}>
               <span className="cart-step-num">2</span> Alamat &amp; bayar
             </span>
           </div>
-
-          {step === "cart" && cartItems.length > 0 && (
-            <button
-              type="button"
-              className="uo-danger-btn is-sm"
-              onClick={handleClearCart}
-            >
-              <Trash2 size={14} strokeWidth={1.5} />
-              <span>Kosongkan</span>
-            </button>
-          )}
         </div>
       </div>
 
       {errorMsg && (
-        <div className="alert alert-danger" style={{ marginBottom: "20px" }}>
-          <AlertCircle size={18} />
+        <div className="alert alert-danger cart-banner-alert">
+          <AlertCircle size={16} />
           <span>{errorMsg}</span>
         </div>
       )}
@@ -1016,7 +1112,14 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                 const itemTotal = (med.price || 0) * (item.quantity || 1);
                 const isUpdating = updatingId === item.id;
                 const availableStock = getValidStockFromBatches(med.batches);
-                const maxAllowedQty = availableStock !== null ? Math.min(10, availableStock) : 10;
+                const isMedicineCapped = /\bobat\b/i.test(med.Category?.name || "");
+                const maxAllowedQty = isMedicineCapped
+                  ? availableStock !== null
+                    ? Math.min(10, availableStock)
+                    : 10
+                  : availableStock !== null
+                  ? availableStock
+                  : 9999;
                 const isAtMaxStock = item.quantity >= maxAllowedQty;
 
                 return (
@@ -1033,279 +1136,293 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                     </div>
 
                     {/* Details */}
-                    <div style={{ flex: 1, minWidth: "180px" }}>
-                      {availableStock !== null && (
-                        <div style={{ marginBottom: "4px" }}>
-                          <span style={{ fontSize: "0.73rem", color: isAtMaxStock ? "var(--color-warning)" : "var(--color-text-muted)", fontFamily: "var(--font-mono)" }}>
-                            Sisa stok tersedia: {availableStock} unit
-                          </span>
+                    <div className="cart-item-info">
+                      <h3 className="cart-item-name">{med.name}</h3>
+                      {isMedicineCapped && isAtMaxStock && (
+                        <div className="cart-item-cap-note">
+                          Maks. 10 unit per produk obat
                         </div>
                       )}
-                      <h3 style={{ fontSize: "1rem", fontWeight: 600, color: "#111827", marginBottom: "4px" }}>{med.name}</h3>
-                      <p style={{ color: "#111827", fontFamily: "var(--font-mono)", fontWeight: 600, fontVariantNumeric: "tabular-nums", fontSize: "0.95rem", margin: 0 }}>
+                      <p className="cart-item-unit-price">
                         Rp {(med.price || 0).toLocaleString("id-ID")}
-                        <span style={{ fontSize: "0.78rem", color: "#6b7280", fontFamily: "var(--font-sans)", fontWeight: 400 }}> / item</span>
+                        <span> / item</span>
                       </p>
                     </div>
 
-                    {/* Quantity Selector Pill */}
-                    <div className="qty-control-pill">
-                      <button
-                        className="qty-btn"
-                        onClick={() => handleUpdateQty(item.id, item.quantity, -1, availableStock)}
-                        disabled={isUpdating}
-                        title="Kurangi kuantitas"
-                      >
-                        <Minus size={14} />
-                      </button>
-                      <span className="qty-value">{item.quantity}</span>
-                      <button
-                        className="qty-btn"
-                        onClick={() => handleUpdateQty(item.id, item.quantity, 1, availableStock)}
-                        disabled={isUpdating || isAtMaxStock}
-                        title={
-                          isAtMaxStock
-                            ? `Batas maksimum pembelian (${maxAllowedQty} unit)`
-                            : "Tambah kuantitas (maks. 10 unit/obat)"
-                        }
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
-
-                    {/* Subtotal & Delete */}
-                    <div style={{ textAlign: "right", minWidth: "120px" }}>
-                      <div style={{ fontSize: "0.75rem", color: "#6b7280" }}>Subtotal</div>
-                      <div style={{ fontWeight: 600, color: "#111827", fontSize: "0.98rem", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
-                        Rp {itemTotal.toLocaleString("id-ID")}
+                    {/* Quantity, Subtotal & Delete */}
+                    <div className="cart-item-actions-row">
+                      <div className="qty-control-pill">
+                        <button
+                          className="qty-btn"
+                          onClick={() => handleUpdateQty(item.id, item.quantity, -1, availableStock, isMedicineCapped)}
+                          disabled={isUpdating}
+                          title="Kurangi kuantitas"
+                        >
+                          <Minus size={14} />
+                        </button>
+                        <span className="qty-value">{item.quantity}</span>
+                        <button
+                          className="qty-btn"
+                          onClick={() => handleUpdateQty(item.id, item.quantity, 1, availableStock, isMedicineCapped)}
+                          disabled={isUpdating || isAtMaxStock}
+                          title={
+                            isAtMaxStock
+                              ? `Batas maksimum pembelian (${maxAllowedQty} unit)`
+                              : isMedicineCapped
+                              ? "Tambah kuantitas (maks. 10 unit untuk obat)"
+                              : "Tambah kuantitas"
+                          }
+                        >
+                          <Plus size={14} />
+                        </button>
                       </div>
-                      <button
-                        onClick={() => handleRemoveItem(item.id)}
-                        disabled={isUpdating}
-                        className="btn-icon-danger"
-                        title="Hapus obat ini"
-                        style={{ marginTop: "6px" }}
-                      >
-                        <Trash2 size={16} />
-                      </button>
+
+                      <div className="cart-item-price-del">
+                        <div className="cart-item-subtotal-col">
+                          <span className="cart-item-subtotal-label">Subtotal</span>
+                          <span className="cart-item-subtotal-val">
+                            Rp {itemTotal.toLocaleString("id-ID")}
+                          </span>
+                        </div>
+                        <button
+                          onClick={() => handleRemoveItem(item.id)}
+                          disabled={isUpdating}
+                          className="btn-icon-danger"
+                          title="Hapus produk ini"
+                          aria-label={`Hapus ${med.name}`}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
               })}
+
+              {cartItems.length > 1 && (
+                <div className="cart-clear-row">
+                  <button
+                    type="button"
+                    className="cart-clear-link"
+                    onClick={handleClearCart}
+                  >
+                    <Trash2 size={13} strokeWidth={1.6} />
+                    <span>Hapus semua</span>
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
-            /* CHECKOUT ADDRESS & PAYMENT FORM */
-            <form id="checkout-form" onSubmit={handleProcessCheckout} className="card" style={{ padding: "28px" }}>
-              <h3 style={{ fontSize: "1.25rem", marginBottom: "6px", display: "flex", alignItems: "center", gap: "8px" }}>
-                <MapPin size={20} color="var(--color-primary)" />
-                Pilih Alamat Pengantaran &amp; Hitung Ongkir
-              </h3>
-              <p style={{ fontSize: "0.82rem", color: "var(--color-text-muted)", marginBottom: "16px" }}>
-                Pilih alamat dari Buku Alamat Anda atau tentukan titik alamat baru di peta agar ongkir dihitung sesuai rute jalan raya sebenarnya.
-              </p>
-
-              {/* KARTU PILIHAN ALAMAT (BUKU ALAMAT + ALAMAT BARU) */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px", marginBottom: "18px" }}>
-                {savedAddresses.map((addr) => {
-                  const isActive = addressMode === "saved" && selectedAddressId === addr.id;
+            /* CHECKOUT FORM — SHOPEE-INSPIRED CLEAN MODULAR SECTIONS */
+            <form id="checkout-form" onSubmit={handleProcessCheckout} className="co-form-stack">
+              {/* 1. ALAMAT PENGANTARAN (COMPACT CLICKABLE ROW ALA SHOPEE) */}
+              <div className="co-section">
+                {addressMode === "saved" && (() => {
+                  const activeAddr =
+                    savedAddresses.find((a) => a.id === selectedAddressId) ||
+                    savedAddresses.find((a) => a.is_default) ||
+                    savedAddresses[0];
+                  if (!activeAddr) return null;
                   return (
-                    <button
-                      key={addr.id}
-                      type="button"
-                      onClick={() => handleSelectSavedAddress(addr)}
-                      style={{
-                        textAlign: "left",
-                        padding: "12px 14px",
-                        borderRadius: "var(--radius-md)",
-                        border: isActive ? "2px solid var(--color-primary)" : "1px solid var(--color-border)",
-                        background: isActive ? "var(--color-primary-light)" : "var(--color-surface)",
-                        cursor: "pointer",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "4px",
-                        transition: "all 0.15s ease",
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px", width: "100%" }}>
-                        <span style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--color-text-main)", display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                          <MapPin size={14} color="var(--color-primary)" />
-                          {addr.label}
-                        </span>
-                        {addr.is_default && (
-                          <span className="badge badge-user" style={{ fontSize: "0.66rem", padding: "2px 6px" }}>
-                            Utama
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--color-text-main)" }}>
-                        {addr.recipient_name} • {addr.recipient_phone}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: "0.75rem",
-                          color: "var(--color-text-muted)",
-                          lineHeight: 1.35,
-                          display: "-webkit-box",
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: "vertical",
-                          overflow: "hidden",
-                        }}
+                    <>
+                      <button
+                        type="button"
+                        className="co-addr-row"
+                        onClick={() => setShowAddressModal(true)}
                       >
-                        {addr.address}
+                        <MapPin size={17} className="co-addr-pin" />
+                        <div className="co-addr-body">
+                          <div className="co-addr-title">
+                            <strong>{activeAddr.recipient_name}</strong>
+                            <span>{activeAddr.recipient_phone}</span>
+                          </div>
+                          <div className="co-addr-text">{activeAddr.address}</div>
+                        </div>
+                        <ChevronRight size={16} className="co-addr-chevron" />
+                      </button>
+                      <div className="co-addr-subbar">
+                        <span className="co-addr-meta">
+                          {activeAddr.label}
+                          {gpsState.info ? ` · ${gpsState.info}` : ""}
+                        </span>
+                        <div className="co-addr-links">
+                          <button
+                            type="button"
+                            className="co-text-link"
+                            onClick={() => setShowSavedMap((prev) => !prev)}
+                          >
+                            {showSavedMap ? "Tutup Peta" : "Titik Peta"}
+                          </button>
+                          <button
+                            type="button"
+                            className="co-text-link"
+                            onClick={handleChooseCustomAddress}
+                          >
+                            + Alamat Baru
+                          </button>
+                        </div>
                       </div>
-                    </button>
+                    </>
                   );
-                })}
+                })()}
 
-                <button
-                  type="button"
-                  onClick={handleChooseCustomAddress}
-                  style={{
-                    textAlign: "left",
-                    padding: "12px 14px",
-                    borderRadius: "var(--radius-md)",
-                    border:
-                      addressMode === "custom"
-                        ? "2px solid var(--color-primary)"
-                        : "1.5px dashed var(--color-border-strong)",
-                    background: addressMode === "custom" ? "var(--color-primary-light)" : "var(--color-bg)",
-                    cursor: "pointer",
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "center",
-                    gap: "4px",
-                    transition: "all 0.15s ease",
-                  }}
-                >
-                  <span style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--color-primary)", display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                    <Plus size={15} />
-                    Alamat Baru / Pilih di Peta
-                  </span>
-                  <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", lineHeight: 1.35 }}>
-                    Cari jalan di Sampit, klik titik lokasi pada peta, atau pakai GPS Anda.
-                  </span>
-                </button>
-              </div>
+                {addressMode !== "saved" && (
+                  <div className="co-section-head">
+                    <span className="co-section-title">
+                      <MapPin size={16} color="#0f766e" /> Alamat Baru
+                    </span>
+                    {savedAddresses.length > 0 && (
+                      <button
+                        type="button"
+                        className="co-text-link"
+                        onClick={() => setShowAddressModal(true)}
+                      >
+                        Pilih Buku Alamat
+                      </button>
+                    )}
+                  </div>
+                )}
 
-              {!addressMode && savedAddresses.length > 0 && (
-                <div className="alert alert-info" style={{ marginBottom: "18px", fontSize: "0.83rem" }}>
-                  <AlertCircle size={16} />
-                  <span>
-                    Pilih salah satu alamat di atas atau klik <strong>Alamat Baru / Pilih di Peta</strong> terlebih dahulu untuk melihat rute jalan dan ongkos kirim Anda.
-                  </span>
-                </div>
-              )}
+                {(addressMode === "custom" || showSavedMap) && (
+                  <div className="co-map-box">
+                    <DeliveryMapPicker
+                      originLat={storeSettings.apotek_latitude}
+                      originLng={storeSettings.apotek_longitude}
+                      destLat={gpsState.latitude}
+                      destLng={gpsState.longitude}
+                      routeGeometry={shippingQuote?.route_geometry || null}
+                      routeSource={shippingQuote?.source || "osrm"}
+                      onSelectLocation={handleMapLocationSelected}
+                      onDetectGps={handleDetectGps}
+                      detectingGps={gpsState.detecting}
+                    />
+                    {gpsState.info && addressMode === "custom" && (
+                      <div className="co-gps-note">{gpsState.info}</div>
+                    )}
+                  </div>
+                )}
 
-              {/* PETA INTERAKTIF RUTE JALAN (Tampil setelah memilih mode alamat) */}
-              {addressMode && (
-                <div
-                  style={{
-                    marginBottom: "18px",
-                    padding: "14px",
-                    background: "var(--color-bg)",
-                    borderRadius: "var(--radius-md)",
-                    border: "1px solid var(--color-border)",
-                  }}
-                >
-                  <DeliveryMapPicker
-                    originLat={storeSettings.apotek_latitude}
-                    originLng={storeSettings.apotek_longitude}
-                    destLat={gpsState.latitude}
-                    destLng={gpsState.longitude}
-                    routeGeometry={shippingQuote?.route_geometry || null}
-                    routeSource={shippingQuote?.source || "osrm"}
-                    onSelectLocation={handleMapLocationSelected}
-                    onDetectGps={handleDetectGps}
-                    detectingGps={gpsState.detecting}
-                  />
-                  {gpsState.info && (
-                    <div
-                      style={{
-                        marginTop: "8px",
-                        fontSize: "0.77rem",
-                        fontWeight: 600,
-                        color: gpsState.detected ? "var(--color-primary)" : "var(--color-warning)",
-                        fontFamily: "var(--font-mono)",
-                      }}
-                    >
-                      {gpsState.info}
+                {addressMode !== "saved" && (
+                  <div className="co-custom-fields">
+                    <div className="cart-grid-2">
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">
+                          <User size={13} style={{ marginRight: "4px" }} />
+                          Nama Penerima *
+                        </label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          required
+                          minLength={2}
+                          maxLength={80}
+                          placeholder="Nama penerima"
+                          value={formData.recipient_name}
+                          onChange={(e) =>
+                            setFormData({ ...formData, recipient_name: sanitizePersonName(e.target.value) })
+                          }
+                        />
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">
+                          <Phone size={13} style={{ marginRight: "4px" }} />
+                          Nomor HP / WhatsApp *
+                        </label>
+                        <input
+                          type="tel"
+                          inputMode="tel"
+                          className="form-input"
+                          required
+                          minLength={9}
+                          maxLength={18}
+                          placeholder="08xxxxxxxxxx"
+                          value={formData.recipient_phone}
+                          onChange={(e) =>
+                            setFormData({ ...formData, recipient_phone: sanitizePhone(e.target.value) })
+                          }
+                        />
+                      </div>
                     </div>
-                  )}
-                </div>
-              )}
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginBottom: "16px" }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">
-                    <User size={14} style={{ marginRight: "4px" }} />
-                    Nama Penerima *
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">Alamat Lengkap *</label>
+                      <textarea
+                        className="form-input"
+                        required
+                        minLength={10}
+                        maxLength={300}
+                        rows={2}
+                        placeholder="Nama jalan, no. rumah, patokan"
+                        value={formData.shipping_address}
+                        onChange={(e) => setFormData({ ...formData, shipping_address: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. RINGKASAN PRODUK + CATATAN KURIR (ALA SHOPEE) */}
+              <div className="co-section">
+                <div className="co-prod-list">
+                  {cartItems.map((item) => {
+                    const med = item.Medicine || {};
+                    return (
+                      <div key={item.id} className="co-prod-row">
+                        <div className="co-prod-thumb">
+                          {med.image ? (
+                            <img src={med.image} alt={med.name} />
+                          ) : (
+                            <ShoppingBag size={18} color="#0f766e" />
+                          )}
+                        </div>
+                        <div className="co-prod-info">
+                          <div className="co-prod-name">{med.name}</div>
+                          <div className="co-prod-price-line">
+                            <span>Rp {(med.price || 0).toLocaleString("id-ID")}</span>
+                            <span className="co-prod-qty">x{item.quantity}</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="co-inline-row">
+                  <label htmlFor="co-delivery-notes" className="co-inline-label">
+                    Catatan Kurir
                   </label>
                   <input
+                    id="co-delivery-notes"
                     type="text"
-                    className="form-input"
-                    required
-                    placeholder="Contoh: Budi Santoso"
-                    value={formData.recipient_name}
-                    onChange={(e) => setFormData({ ...formData, recipient_name: e.target.value })}
+                    maxLength={200}
+                    className="co-inline-input"
+                    placeholder="Catatan untuk kurir (opsional)"
+                    value={formData.delivery_notes}
+                    onChange={(e) => setFormData({ ...formData, delivery_notes: e.target.value })}
                   />
                 </div>
 
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">
-                    <Phone size={14} style={{ marginRight: "4px" }} />
-                    Nomor HP / WhatsApp *
-                  </label>
-                  <input
-                    type="tel"
-                    className="form-input"
-                    required
-                    placeholder="08xxxxxxxxxx"
-                    value={formData.recipient_phone}
-                    onChange={(e) => setFormData({ ...formData, recipient_phone: e.target.value })}
-                  />
+                <div className="co-subtotal-row">
+                  <span>Total {totalQtyCount} Produk</span>
+                  <strong>Rp {subtotal.toLocaleString("id-ID")}</strong>
                 </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Alamat Lengkap Pengiriman *</label>
-                <textarea
-                  className="form-input"
-                  required
-                  rows={3}
-                  placeholder="Jl. Mawar No. 45, RT 02 / RW 05, Kelurahan..."
-                  value={formData.shipping_address}
-                  onChange={(e) => setFormData({ ...formData, shipping_address: e.target.value })}
-                />
-              </div>
+              {/* 3. OPSI PENGANTARAN (KARTU PILIHAN ALA SHOPEE) */}
+              <div className="co-section">
+                <div className="co-section-head">
+                  <span className="co-section-title">Opsi Pengantaran</span>
+                  <span className="co-section-hint">Kurir Apotek</span>
+                </div>
 
-              <div className="form-group">
-                <label className="form-label">Catatan Pengantaran (Opsional)</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Patokan rumah, pagar warna hitam, titip di satpam, dll."
-                  value={formData.delivery_notes}
-                  onChange={(e) => setFormData({ ...formData, delivery_notes: e.target.value })}
-                />
-              </div>
-
-              <div style={{ marginTop: "24px", paddingTop: "20px", borderTop: "1px solid var(--color-border)" }}>
-                <h3 style={{ fontSize: "1.2rem", marginBottom: "6px", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <Clock size={20} color="var(--color-primary)" />
-                  Pilihan Jadwal Pengantaran (Shift Kurir)
-                </h3>
-                <p style={{ fontSize: "0.78rem", color: "var(--color-text-muted)", marginBottom: "14px" }}>
-                  Pilih gelombang pengantaran kurir internal Apotek Hadinata Sampit sesuai waktu yang Anda inginkan.
-                </p>
-
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                <div className="co-ship-list">
                   {shiftOptions.map((opt) => {
                     const isSelected = !opt.disabled && selectedShiftObj.shift === opt.shift;
                     return (
                       <label
                         key={opt.shift}
-                        className={`payment-radio-card ${isSelected ? "active" : ""}`}
-                        style={opt.disabled ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
+                        className={`co-ship-opt ${isSelected ? "is-selected" : ""} ${opt.disabled ? "is-disabled" : ""}`}
                         onClick={() => {
                           if (!opt.disabled) {
                             setFormData((prev) => ({ ...prev, preferred_shift: opt.shift }));
@@ -1321,101 +1438,125 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                           onChange={() => {}}
                           style={{ display: "none" }}
                         />
-                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                          <div className="pay-icon-box"><Truck size={17} /></div>
-                          <div style={{ flex: 1 }}>
-                            <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>{opt.title}</div>
-                            <div
-                              style={{
-                                fontSize: "0.75rem",
-                                color: "var(--color-text-muted)",
-                                marginTop: "2px",
-                              }}
-                            >
-                              {opt.timeRange}
-                            </div>
-                          </div>
+                        {isSelected && (
+                          <span className="co-ship-corner-check" aria-hidden="true">
+                            <Check size={10} strokeWidth={2.8} />
+                          </span>
+                        )}
+                        <div className="co-ship-opt-top">
+                          <span className="co-ship-time">
+                            <Truck size={14} />
+                            {opt.timeRange}
+                          </span>
+                          <span className={`co-ship-fee ${isFreeShipping ? "is-free" : ""}`}>
+                            {isFreeShipping
+                              ? "Rp0"
+                              : hasCalculatedShipping
+                              ? `Rp ${shippingCost.toLocaleString("id-ID")}`
+                              : "Hitung lokasi"}
+                          </span>
+                        </div>
+                        <div className="co-ship-opt-sub">
+                          {opt.disabled ? "Tidak tersedia saat ini" : "Diantar kurir Apotek Hadinata"}
                         </div>
                       </label>
                     );
                   })}
                 </div>
-
-                {allShiftsUnavailable && (
-                  <div className="alert alert-danger" style={{ marginTop: "12px", fontSize: "0.82rem" }}>
-                    <AlertCircle size={16} />
-                    <span>
-                      Semua jadwal pengantaran Shift saat ini penuh atau sedang ditutup sementara oleh Admin Apotek.
-                    </span>
-                  </div>
-                )}
               </div>
 
-              <div style={{ marginTop: "24px", paddingTop: "20px", borderTop: "1px solid var(--color-border)" }}>
-                <h3 style={{ fontSize: "1.2rem", marginBottom: "16px", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <CreditCard size={20} color="var(--color-primary)" />
-                  Pilihan Pembayaran
-                </h3>
+              {/* 4. METODE PEMBAYARAN */}
+              <div className="co-section">
+                <div className="co-section-head">
+                  <span className="co-section-title">Metode Pembayaran</span>
+                </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                  <label
-                    className={`payment-radio-card ${formData.payment_method === "MIDTRANS" ? "active" : ""}`}
-                    onClick={() => setFormData({ ...formData, payment_method: "MIDTRANS" })}
-                  >
-                    <input
-                      type="radio"
-                      name="payment_method"
-                      value="MIDTRANS"
-                      checked={formData.payment_method === "MIDTRANS"}
-                      onChange={() => { }}
-                      style={{ display: "none" }}
-                    />
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                      <div className="pay-icon-box"><CreditCard size={17} /></div>
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>Transfer / QRIS</div>
-                        <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-                          Transfer Bank, QRIS, &amp; E-Wallet
-                        </div>
-                      </div>
-                    </div>
-                  </label>
+                <div className="co-pay-list">
+                  {[
+                    {
+                      id: "MIDTRANS",
+                      label: "Transfer Bank",
+                      desc: "BCA, BRI, BNI, Mandiri",
+                      icon: Building2,
+                      disabled: false,
+                    },
+                    {
+                      id: "QRIS",
+                      label: "QRIS",
+                      desc: "E-wallet & mobile banking",
+                      icon: QrCode,
+                      disabled: false,
+                    },
+                    {
+                      id: "COD",
+                      label: "COD (Bayar di Tempat)",
+                      desc: isCodEligible ? "Bayar tunai saat paket tiba" : "Maks. Rp 200.000",
+                      icon: Banknote,
+                      disabled: !isCodEligible,
+                    },
+                  ].map((opt) => {
+                    const PayIcon = opt.icon;
+                    const active = formData.payment_method === opt.id;
+                    return (
+                      <div key={opt.id} className="co-pay-group">
+                        <label
+                          className={`co-pay-opt ${active ? "is-active" : ""} ${opt.disabled ? "is-disabled" : ""}`}
+                          onClick={() => {
+                            if (!opt.disabled) {
+                              setFormData({ ...formData, payment_method: opt.id });
+                            }
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name="payment_method"
+                            value={opt.id}
+                            disabled={opt.disabled}
+                            checked={active}
+                            onChange={() => {}}
+                            style={{ display: "none" }}
+                          />
+                          <div className="co-pay-left">
+                            <span className="co-pay-icon">
+                              <PayIcon size={16} />
+                            </span>
+                            <div>
+                              <div className="co-pay-label">{opt.label}</div>
+                              <div className={`co-pay-desc ${opt.disabled ? "is-error" : ""}`}>
+                                {opt.desc}
+                              </div>
+                            </div>
+                          </div>
+                          <span className={`co-radio-dot ${active ? "is-active" : ""}`} aria-hidden="true" />
+                        </label>
 
-                  <label
-                    className={`payment-radio-card ${formData.payment_method === "COD" ? "active" : ""}`}
-                    style={!isCodEligible ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
-                    onClick={() => {
-                      if (isCodEligible) {
-                        setFormData({ ...formData, payment_method: "COD" });
-                      }
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="payment_method"
-                      value="COD"
-                      disabled={!isCodEligible}
-                      checked={formData.payment_method === "COD"}
-                      onChange={() => { }}
-                      style={{ display: "none" }}
-                    />
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                      <div className="pay-icon-box"><Banknote size={17} /></div>
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>Bayar di Tempat (COD)</div>
-                        <div style={{ fontSize: "0.75rem", color: isCodEligible ? "var(--color-text-muted)" : "var(--color-danger)" }}>
-                          {isCodEligible ? "Bayar tunai langsung ke kurir saat tiba" : "Tersedia untuk transaksi hingga Rp 200.000"}
-                        </div>
+                        {opt.id === "MIDTRANS" && active && (
+                          <div className="co-bank-grid">
+                            {TRANSFER_BANK_OPTIONS.map((bank) => {
+                              const bankSelected = formData.payment_bank === bank.code;
+                              return (
+                                <button
+                                  key={bank.code}
+                                  type="button"
+                                  className={`co-bank-pill ${bankSelected ? "is-selected" : ""}`}
+                                  onClick={() => setFormData({ ...formData, payment_bank: bank.code })}
+                                >
+                                  <span>{bank.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  </label>
+                    );
+                  })}
                 </div>
 
                 {!isDistanceValid && (
-                  <div className="alert alert-danger" style={{ marginTop: "12px", fontSize: "0.82rem" }}>
-                    <AlertCircle size={16} />
+                  <div className="alert alert-danger" style={{ marginTop: "10px", fontSize: "0.8rem" }}>
+                    <AlertCircle size={15} />
                     <span>
-                      Jarak tempuh jalan ({effectiveDistanceKm} km) melebihi batas pengantaran {maxDeliveryKm} km dari Apotek Hadinata Sampit.
+                      Di luar jangkauan antar ({effectiveDistanceKm} km, maks. {maxDeliveryKm} km)
                     </span>
                   </div>
                 )}
@@ -1440,22 +1581,18 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
               </div>
 
               <div style={{ display: "flex", justifyContent: "space-between", color: "var(--color-text-muted)", alignItems: "center" }}>
-                <span>Ongkos Kirim Kurir</span>
+                <span>Ongkos Kirim</span>
                 {estimatingRoute ? (
                   <span style={{ fontSize: "0.8rem", color: "var(--color-text-muted)" }}>
-                    Menghitung rute...
+                    Menghitung...
                   </span>
                 ) : isFreeShipping ? (
                   <span className="badge badge-user" style={{ fontWeight: 700 }}>
-                    GRATIS ONGKIR
-                  </span>
-                ) : step === "cart" ? (
-                  <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--color-text-muted)" }}>
-                    Pilih alamat di Checkout
+                    Gratis
                   </span>
                 ) : !hasCalculatedShipping ? (
-                  <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--color-warning)" }}>
-                    Pilih alamat dulu
+                  <span style={{ fontSize: "0.8rem", fontWeight: 600, color: step === "cart" ? "var(--color-text-muted)" : "var(--color-warning)" }}>
+                    {step === "cart" ? "Saat checkout" : "Tentukan lokasi"}
                   </span>
                 ) : (
                   <span style={{ fontWeight: 600, color: "var(--color-text-main)" }}>
@@ -1464,19 +1601,15 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                 )}
               </div>
 
-              {!isFreeShipping && cartItems.length > 0 && (
-                <div style={{ fontSize: "0.73rem", color: "var(--color-text-muted)", marginTop: "-6px" }}>
-                  {hasCalculatedShipping
-                    ? extraKm > 0
-                      ? `Rute jalan ${effectiveDistanceKm} km${shippingQuote?.duration_minutes ? ` (± ${shippingQuote.duration_minutes} mnt)` : ""} • Dasar ${baseDistKm} km Rp ${baseFee.toLocaleString("id-ID")} + ${extraKm} km × Rp ${perKmFee.toLocaleString("id-ID")}`
-                      : `Rute jalan ${effectiveDistanceKm} km${shippingQuote?.duration_minutes ? ` (± ${shippingQuote.duration_minutes} mnt)` : ""} • Tarif dasar s/d ${baseDistKm} km`
-                    : `Tarif dasar Rp ${baseFee.toLocaleString("id-ID")} (${baseDistKm} km) + Rp ${perKmFee.toLocaleString("id-ID")}/km sesuai rute jalan alamat yang dipilih.`}
+              {!isFreeShipping && hasCalculatedShipping && cartItems.length > 0 && (
+                <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginTop: "-6px" }}>
+                  Jarak {effectiveDistanceKm} km
                 </div>
               )}
 
               {step === "checkout" && (
-                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--color-text-muted)", alignItems: "center", fontSize: "0.86rem" }}>
-                  <span>Jadwal Pengantaran</span>
+                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--color-text-muted)", alignItems: "center", fontSize: "0.88rem" }}>
+                  <span>Pengantaran</span>
                   <span
                     style={{
                       fontWeight: 600,
@@ -1484,101 +1617,238 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                       textAlign: "right",
                     }}
                   >
-                    {allShiftsUnavailable ? "Shift Penuh / Tutup" : selectedShiftObj.title}
+                    {allShiftsUnavailable ? unavailableSummaryLabel : selectedShiftObj.timeRange}
                   </span>
                 </div>
               )}
 
-              {isFreeShipping ? (
-                <div style={{ fontSize: "0.75rem", color: "var(--color-primary)", background: "var(--color-primary-light)", border: "1px solid var(--color-primary-border)", padding: "7px 10px", borderRadius: "var(--radius-sm)" }}>
-                  Bebas biaya pengantaran untuk transaksi di atas Rp {storeSettings.free_shipping_min_order.toLocaleString("id-ID")}.
+              {!isFreeShipping && cartItems.length > 0 && (
+                <div style={{ fontSize: "0.76rem", color: "var(--color-primary)", marginTop: "2px" }}>
+                  Tambah Rp {Math.max(0, storeSettings.free_shipping_min_order - subtotal).toLocaleString("id-ID")} lagi gratis ongkir
                 </div>
+              )}
+            </div>
+
+            <div className="cart-summary-desktop-cta">
+              <div style={{ paddingTop: "14px", borderTop: "1px solid var(--color-border)", marginBottom: "18px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                  <span style={{ fontWeight: 600, fontSize: "0.95rem", color: "#111827" }}>
+                    {step === "checkout" ? "Total Bayar" : hasCalculatedShipping || isFreeShipping ? "Estimasi Total" : "Subtotal"}
+                  </span>
+                  <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, fontVariantNumeric: "tabular-nums", fontSize: "1.25rem", color: "#111827" }}>
+                    Rp {totalPayment.toLocaleString("id-ID")}
+                  </span>
+                </div>
+              </div>
+
+              {step === "cart" ? (
+                <button
+                  key="btn-go-checkout"
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={allShiftsUnavailable}
+                  style={{ width: "100%", padding: "13px", fontSize: "0.96rem" }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setErrorMsg("");
+                    setStep("checkout");
+                  }}
+                >
+                  {allShiftsUnavailable ? unavailableButtonLabel : "Lanjut ke Checkout"}
+                  {!allShiftsUnavailable && <ArrowRight size={17} />}
+                </button>
               ) : (
-                <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", background: "var(--color-bg)", border: "1px solid var(--color-border)", padding: "7px 10px", borderRadius: "var(--radius-sm)" }}>
-                  Tambah Rp {Math.max(0, storeSettings.free_shipping_min_order - subtotal).toLocaleString("id-ID")} lagi untuk bebas biaya pengantaran.
-                </div>
+                <button
+                  key="btn-submit-checkout"
+                  type="submit"
+                  form="checkout-form"
+                  className="btn btn-primary"
+                  disabled={
+                    submittingOrder ||
+                    estimatingRoute ||
+                    !hasCalculatedShipping ||
+                    !isDistanceValid ||
+                    allShiftsUnavailable
+                  }
+                  style={{ width: "100%", padding: "13px", fontSize: "0.96rem" }}
+                >
+                  {submittingOrder ? (
+                    <>
+                      <div className="spinner-sm"></div>
+                      Memproses...
+                    </>
+                  ) : allShiftsUnavailable ? (
+                    <>
+                      <Clock size={17} />
+                      {unavailableButtonLabel}
+                    </>
+                  ) : !hasCalculatedShipping ? (
+                    <>
+                      <MapPin size={17} />
+                      Tentukan Lokasi Pengantaran
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 size={17} />
+                      Buat Pesanan
+                    </>
+                  )}
+                </button>
               )}
-            </div>
-
-            <div style={{ paddingTop: "14px", borderTop: "2px dashed var(--color-border)", marginBottom: "20px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <span style={{ fontWeight: 600, fontSize: "0.95rem", color: "#111827" }}>
-                  {step === "cart" || (!isFreeShipping && !hasCalculatedShipping) ? "Subtotal sementara" : "Total tagihan"}
-                </span>
-                <span style={{ fontFamily: "var(--font-mono)", fontWeight: 600, fontVariantNumeric: "tabular-nums", fontSize: "1.25rem", color: "#111827" }}>
-                  Rp {totalPayment.toLocaleString("id-ID")}
-                </span>
-              </div>
-              {step === "checkout" && !isFreeShipping && !hasCalculatedShipping && (
-                <div style={{ fontSize: "0.74rem", color: "var(--color-warning)", marginTop: "4px" }}>
-                  Belum termasuk ongkir — pilih alamat pengantaran di sebelah kiri.
-                </div>
-              )}
-            </div>
-
-            {step === "cart" ? (
-              <button
-                key="btn-go-checkout"
-                type="button"
-                className="btn btn-primary"
-                style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
-                onClick={(e) => {
-                  e.preventDefault();
-                  setErrorMsg("");
-                  setStep("checkout");
-                }}
-              >
-                Lanjut ke Checkout
-                <ArrowRight size={18} />
-              </button>
-            ) : (
-              <button
-                key="btn-submit-checkout"
-                type="submit"
-                form="checkout-form"
-                className="btn btn-primary"
-                disabled={
-                  submittingOrder ||
-                  estimatingRoute ||
-                  !hasCalculatedShipping ||
-                  !isDistanceValid ||
-                  allShiftsUnavailable
-                }
-                style={{ width: "100%", padding: "14px", fontSize: "1rem" }}
-              >
-                {submittingOrder ? (
-                  <>
-                    <div className="spinner-sm"></div>
-                    Memproses Pemesanan...
-                  </>
-                ) : !hasCalculatedShipping ? (
-                  <>
-                    <MapPin size={18} />
-                    Pilih Alamat untuk Hitung Ongkir
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 size={18} />
-                    Konfirmasi &amp; Buat Pesanan
-                  </>
-                )}
-              </button>
-            )}
-
-            {/* Quality & Trust Badges */}
-            <div style={{ marginTop: "24px", paddingTop: "16px", borderTop: "1px solid var(--color-border)", display: "flex", flexDirection: "column", gap: "10px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.8rem", color: "var(--color-text-muted)" }}>
-                <ShieldCheck size={16} color="var(--color-primary)" />
-                <span>100% Produk Obat Resmi & Terdaftar BPOM</span>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.8rem", color: "var(--color-text-muted)" }}>
-                <Truck size={16} color="var(--color-primary)" />
-                <span>Pengantaran Cepat Kurir Apotek Hadinata</span>
-              </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Shopee-style Sticky Bottom Checkout Bar (Mobile Only) */}
+      <div className="cart-mobile-checkout-bar">
+        <div className="cart-mobile-total-wrap">
+          <span className="cart-mobile-total-label">
+            {step === "checkout" ? "Total Bayar" : hasCalculatedShipping || isFreeShipping ? "Estimasi Total" : "Subtotal"}
+          </span>
+          <span className="cart-mobile-total-val">
+            Rp {totalPayment.toLocaleString("id-ID")}
+          </span>
+        </div>
+
+        {step === "cart" ? (
+          <button
+            type="button"
+            className="btn btn-primary cart-mobile-cta-btn"
+            disabled={allShiftsUnavailable}
+            onClick={(e) => {
+              e.preventDefault();
+              setErrorMsg("");
+              setStep("checkout");
+            }}
+          >
+            {allShiftsUnavailable ? unavailableSummaryLabel : `Checkout (${totalQtyCount})`}
+          </button>
+        ) : (
+          <button
+            type="submit"
+            form="checkout-form"
+            className="btn btn-primary cart-mobile-cta-btn"
+            disabled={
+              submittingOrder ||
+              estimatingRoute ||
+              !hasCalculatedShipping ||
+              !isDistanceValid ||
+              allShiftsUnavailable
+            }
+          >
+            {submittingOrder
+              ? "Memproses..."
+              : allShiftsUnavailable
+              ? unavailableSummaryLabel
+              : !hasCalculatedShipping
+              ? "Pilih Lokasi"
+              : "Buat Pesanan"}
+          </button>
+        )}
+      </div>
+
+      {/* MODAL PILIH ALAMAT PENGANTARAN (AGAR ALAMAT TIDAK MENUMPUK DI HALAMAN CHECKOUT) */}
+      {showAddressModal && (
+        <div className="modal-overlay" onClick={() => setShowAddressModal(false)}>
+          <div
+            className="modal-container"
+            style={{ maxWidth: "540px", width: "94%" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div>
+                <h3 style={{ fontSize: "1.1rem", margin: 0 }}>Pilih Alamat Pengantaran</h3>
+                <p style={{ fontSize: "0.8rem", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
+                  Pilih alamat tersimpan atau atur alamat baru
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddressModal(false)}
+                aria-label="Tutup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: "10px", maxHeight: "62vh", overflowY: "auto" }}>
+              {savedAddresses.map((addr) => {
+                const isActive = addressMode === "saved" && selectedAddressId === addr.id;
+                return (
+                  <button
+                    key={addr.id}
+                    type="button"
+                    onClick={() => handleSelectSavedAddress(addr)}
+                    style={{
+                      textAlign: "left",
+                      padding: "13px 15px",
+                      borderRadius: "var(--radius-md)",
+                      border: isActive ? "2px solid var(--color-primary)" : "1px solid var(--color-border)",
+                      background: isActive ? "var(--color-primary-light)" : "var(--color-surface)",
+                      cursor: "pointer",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "4px",
+                      width: "100%",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", width: "100%" }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "7px" }}>
+                        <MapPin size={15} color="var(--color-primary)" />
+                        <span style={{ fontWeight: 700, fontSize: "0.9rem", color: "var(--color-text-main)" }}>
+                          {addr.label}
+                        </span>
+                        {addr.is_default && (
+                          <span className="badge badge-user" style={{ fontSize: "0.66rem", padding: "2px 6px" }}>
+                            Utama
+                          </span>
+                        )}
+                      </div>
+                      {isActive && <CheckCircle2 size={17} color="var(--color-primary)" />}
+                    </div>
+                    <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--color-text-main)" }}>
+                      {addr.recipient_name} • {addr.recipient_phone}
+                    </div>
+                    <div style={{ fontSize: "0.79rem", color: "var(--color-text-muted)", lineHeight: 1.4 }}>
+                      {addr.address}
+                    </div>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={handleChooseCustomAddress}
+                style={{
+                  textAlign: "left",
+                  padding: "13px 15px",
+                  borderRadius: "var(--radius-md)",
+                  border: "1.5px dashed var(--color-border-strong)",
+                  background: "var(--color-bg)",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                  width: "100%",
+                }}
+              >
+                <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                  <span style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--color-primary)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                    <Plus size={15} />
+                    Gunakan Alamat Baru / Pilih di Peta
+                  </span>
+                  <span style={{ fontSize: "0.77rem", color: "var(--color-text-muted)" }}>
+                    Tentukan lokasi langsung di peta atau GPS
+                  </span>
+                </div>
+                <ArrowRight size={16} color="var(--color-primary)" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

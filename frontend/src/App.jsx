@@ -8,6 +8,7 @@ import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { AdminPortal } from "./pages/AdminPortal";
 import { CourierPortal } from "./pages/CourierPortal";
 import { CustomerStorefront } from "./pages/CustomerStorefront";
+import { MobilePreviewSwitch } from "./components/MobilePreviewSwitch";
 
 function AppContent() {
   const { loading } = useAuth();
@@ -79,6 +80,7 @@ export default function App() {
       <RouterProvider>
         <DialogProvider>
           <AppContent />
+          <MobilePreviewSwitch />
         </DialogProvider>
       </RouterProvider>
     </AuthProvider>

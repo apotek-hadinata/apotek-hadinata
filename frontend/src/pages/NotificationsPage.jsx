@@ -1,27 +1,28 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { api } from "../services/api";
 import { useDialog } from "../context/DialogContext";
+import { Pagination } from "../components/Pagination";
+import { SelectDropdown } from "../components/SelectDropdown";
+import { paginateList } from "../utils/paginate";
 import {
-  Bell,
   Package,
   CreditCard,
   MessageSquare,
   Layers,
   Info,
-  Search,
   CheckCheck,
   Trash2,
   ArrowLeft,
-  ArrowRight,
+  ChevronRight,
   Inbox,
 } from "lucide-react";
 
 const CATEGORY_META = {
-  pesanan: { label: "Pesanan", icon: Package, color: "#0f766e", bg: "#edf7f6" },
-  pembayaran: { label: "Pembayaran", icon: CreditCard, color: "#1d4ed8", bg: "#eff6ff" },
-  konsultasi: { label: "Konsultasi", icon: MessageSquare, color: "#15803d", bg: "#ecfdf5" },
-  stok: { label: "Stok & FEFO", icon: Layers, color: "#b45309", bg: "#fffbeb" },
-  sistem: { label: "Sistem & Lainnya", icon: Info, color: "#4b5563", bg: "#f3f4f6" },
+  pesanan: { label: "Pesanan", icon: Package },
+  pembayaran: { label: "Pembayaran", icon: CreditCard },
+  konsultasi: { label: "Konsultasi", icon: MessageSquare },
+  stok: { label: "Informasi Stok", icon: Layers },
+  sistem: { label: "Lainnya", icon: Info },
 };
 
 const classifyNotification = (notif) => {
@@ -45,6 +46,34 @@ const classifyNotification = (notif) => {
   return "sistem";
 };
 
+const formatNotifText = (text, role) => {
+  let out = String(text || "")
+    .replace(/Pembayaran Lunas\s*#(\d+)\s*Siap ACC/gi, "Pembayaran Lunas · Pesanan $1")
+    .replace(/Pesanan Online Baru\s*#(\d+)/gi, "Pesanan Baru · Pesanan $1")
+    .replace(/Pesanan\s*#(\d+)\s+telah lunas otomatis via Midtrans dan menunggu ACC Admin untuk masuk antrean pengantaran Shift\.?/gi, "Pembayaran Pesanan $1 telah lunas otomatis dan siap disiapkan.")
+    .replace(/\(MIDTRANS\)/gi, "(Non-Tunai)")
+    .replace(/pada kloter\s+([A-Z0-9-]+)/gi, "(kode $1)")
+    .replace(/\bkloter\s+([A-Z0-9-]+)/gi, "stok $1")
+    .replace(/\bStok obat\b/gi, "Stok")
+    .replace(/\bobat\b/gi, (m, offset, str) => (/Stok .* pada/i.test(str) ? "produk" : m))
+    .replace(/\bED:/gi, "Kedaluwarsa:")
+    .replace(/\bPesanan\s*#(\d+)/gi, "Pesanan $1")
+    .replace(/\s+#(\d+)\b/g, " Pesanan $1");
+
+  if (role === "user") {
+    out = out
+      .replace(/,?\s*Urutan\s*Pesanan\s*\d+/gi, "")
+      .replace(/,?\s*Urutan\s*\d+/gi, "")
+      .replace(/\s*\(urutan rute\s*\d+\)/gi, "")
+      .replace(/\s*·?\s*Pesanan\s+\d+\b/gi, "")
+      .replace(/tinggal menunggu ACC dari Admin Apotek/gi, "segera dikonfirmasi oleh apotek")
+      .replace(/menunggu persetujuan \(ACC\) Admin Apotek/gi, "menunggu konfirmasi dari apotek")
+      .replace(/telah disetujui \(ACC\) Admin/gi, "telah dikonfirmasi apotek");
+  }
+
+  return out.replace(/\s+([.,!?])/g, "$1").replace(/\s{2,}/g, " ").trim();
+};
+
 export const NotificationsPage = ({
   role = "user",
   onBack,
@@ -54,8 +83,8 @@ export const NotificationsPage = ({
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'unread' | 'read'
-  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'unread'
+  const [notifPage, setNotifPage] = useState(1);
 
   const emitRefresh = () => {
     window.dispatchEvent(new CustomEvent("apotek:notifications-updated"));
@@ -86,45 +115,37 @@ export const NotificationsPage = ({
     [notifications]
   );
 
-  const readCount = notifications.length - unreadCount;
-
-  const categoryCounts = useMemo(() => {
-    const counts = { all: notifications.length, pesanan: 0, pembayaran: 0, konsultasi: 0, stok: 0, sistem: 0 };
-    notifications.forEach((n) => {
-      const cat = classifyNotification(n);
-      counts[cat] = (counts[cat] || 0) + 1;
-    });
-    return counts;
-  }, [notifications]);
-
   const categories = useMemo(() => {
+    if (role === "kurir") {
+      return [
+        { id: "all", label: "Semua Kategori" },
+        { id: "pesanan", label: "Pesanan" },
+        { id: "sistem", label: "Lainnya" },
+      ];
+    }
     const list = [
-      { id: "all", label: "Semua", icon: Bell },
-      { id: "pesanan", label: "Pesanan", icon: Package },
-      { id: "pembayaran", label: "Pembayaran", icon: CreditCard },
-      { id: "konsultasi", label: "Konsultasi", icon: MessageSquare },
+      { id: "all", label: "Semua Kategori" },
+      { id: "pesanan", label: "Pesanan" },
+      { id: "pembayaran", label: "Pembayaran" },
+      { id: "konsultasi", label: "Konsultasi" },
     ];
     if (role === "admin") {
-      list.push({ id: "stok", label: "Stok & FEFO", icon: Layers });
+      list.push({ id: "stok", label: "Informasi Stok" });
     }
-    list.push({ id: "sistem", label: "Sistem & Lainnya", icon: Info });
+    list.push({ id: "sistem", label: "Lainnya" });
     return list;
   }, [role]);
 
   const filteredNotifications = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return notifications.filter((n) => {
       const cat = classifyNotification(n);
       if (activeCategory !== "all" && cat !== activeCategory) return false;
       if (statusFilter === "unread" && n.is_read) return false;
-      if (statusFilter === "read" && !n.is_read) return false;
-      if (q) {
-        const hay = `${n.title || ""} ${n.message || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
       return true;
     });
-  }, [notifications, activeCategory, statusFilter, searchQuery]);
+  }, [notifications, activeCategory, statusFilter]);
+
+  const paginatedNotifications = paginateList(filteredNotifications, notifPage, 10);
 
   const handleMarkReadAndOpen = async (notif) => {
     if (!notif.is_read) {
@@ -155,12 +176,12 @@ export const NotificationsPage = ({
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (e, id) => {
+    e.stopPropagation();
     try {
       await api.deleteNotification(id);
       setNotifications((prev) => prev.filter((n) => n.id !== id));
       emitRefresh();
-      showToast("Notifikasi berhasil dihapus.", "success");
     } catch {
       showToast("Gagal menghapus notifikasi.", "error");
     }
@@ -170,7 +191,7 @@ export const NotificationsPage = ({
     if (notifications.length === 0) return;
     const ok = await confirm({
       title: "Hapus Semua Notifikasi?",
-      message: `Seluruh ${notifications.length} notifikasi di akun Anda akan dihapus permanen dan tidak dapat dikembalikan.`,
+      message: `Hapus semua ${notifications.length} notifikasi?`,
       confirmText: "Ya, Hapus Semua",
       cancelText: "Batal",
       variant: "danger",
@@ -187,224 +208,211 @@ export const NotificationsPage = ({
   };
 
   const subtitleText =
-    role === "admin"
-      ? "Pemberitahuan pesanan masuk, peringatan batch FEFO, setoran COD, dan konsultasi pelanggan"
-      : role === "kurir"
-      ? "Pemberitahuan tugas gelombang pengantaran aktif, pengingat shift, dan status paket"
-      : "Pemberitahuan pesanan, pembayaran, pengantaran, dan balasan konsultasi Anda";
+    role === "kurir"
+      ? "Tugas pengantaran dan pembaruan status paket"
+      : "Status pesanan, pembayaran, dan konsultasi Anda";
 
   return (
     <div className="notif-page-shell animate-fade-in">
-      {/* Header Bar */}
-      <div className="notif-page-header">
-        <div>
+      {(role !== "admin" || onBack) && (
+        <div className="notif-page-header">
           {onBack && (
-            <button type="button" className="uc-back-link" onClick={onBack}>
-              <ArrowLeft size={16} strokeWidth={1.5} />
-              <span>Kembali</span>
+            <button
+              type="button"
+              className="btn-back-link is-icon-only"
+              onClick={onBack}
+              aria-label="Kembali"
+              title="Kembali"
+              style={{ marginBottom: "8px" }}
+            >
+              <ArrowLeft size={17} strokeWidth={1.8} />
             </button>
           )}
-          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
             <h1 className="notif-page-title">Notifikasi</h1>
             {unreadCount > 0 && (
-              <span className="notif-unread-pill">{unreadCount} belum dibaca</span>
+              <span className="notif-unread-pill">{unreadCount} baru</span>
             )}
           </div>
           <p className="notif-page-sub">{subtitleText}</p>
         </div>
+      )}
+
+      {/* Clean Single-Row Toolbar */}
+      <div className="notif-toolbar">
+        <div className="notif-segmented" role="tablist" aria-label="Filter status notifikasi">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={statusFilter === "all"}
+            className={`notif-seg-btn ${statusFilter === "all" ? "is-active" : ""}`}
+            onClick={() => {
+              setStatusFilter("all");
+              setNotifPage(1);
+            }}
+          >
+            Semua ({notifications.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={statusFilter === "unread"}
+            className={`notif-seg-btn ${statusFilter === "unread" ? "is-active" : ""}`}
+            onClick={() => {
+              setStatusFilter("unread");
+              setNotifPage(1);
+            }}
+          >
+            Belum Dibaca ({unreadCount})
+          </button>
+        </div>
+
+        <div className="notif-toolbar-controls">
+          <SelectDropdown
+            className="form-select notif-cat-select"
+            value={activeCategory}
+            onChange={(e) => {
+              setActiveCategory(e.target.value);
+              setNotifPage(1);
+            }}
+            aria-label="Filter kategori notifikasi"
+          >
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.label}
+              </option>
+            ))}
+          </SelectDropdown>
+
+          <div className="notif-toolbar-actions">
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary notif-action-btn"
+                onClick={handleMarkAllRead}
+                title="Tandai semua sudah dibaca"
+              >
+                <CheckCheck size={14} />
+                <span className="notif-action-label-desktop">Tandai Dibaca</span>
+                <span className="notif-action-label-mobile">Dibaca</span>
+              </button>
+            )}
+
+            {notifications.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary notif-action-btn notif-clear-btn"
+                onClick={handleDeleteAll}
+                title="Bersihkan semua notifikasi"
+                aria-label="Bersihkan semua notifikasi"
+                style={{ color: "#64748b" }}
+              >
+                <Trash2 size={14} />
+                <span className="notif-action-label-desktop">Bersihkan</span>
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
-      {/* 2-Column Notification Layout */}
-      <div className="notif-layout">
-        {/* Left Category Sidebar */}
-        <aside className="notif-sidebar">
-          <div className="notif-sidebar-card">
-            <div className="notif-sidebar-heading">Kategori</div>
-            <div className="notif-cat-list">
-              {categories.map((cat) => {
-                const Icon = cat.icon;
-                const count = categoryCounts[cat.id] || 0;
-                const isActive = activeCategory === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={`notif-cat-btn ${isActive ? "active" : ""}`}
-                    onClick={() => setActiveCategory(cat.id)}
-                  >
-                    <span className="notif-cat-btn-left">
-                      <Icon size={16} />
-                      <span>{cat.label}</span>
-                    </span>
-                    <span className="notif-cat-count">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </aside>
+      {/* Monochrome Notification Feed */}
+      {loading ? (
+        <div className="notif-empty-state">
+          <p>Memuat notifikasi...</p>
+        </div>
+      ) : filteredNotifications.length === 0 ? (
+        <div className="notif-empty-state">
+          <Inbox size={34} strokeWidth={1.5} color="#94a3b8" />
+          <h3>Belum ada notifikasi</h3>
+          <p>
+            {activeCategory !== "all" || statusFilter !== "all"
+              ? "Tidak ada notifikasi yang cocok dengan filter ini."
+              : "Pemberitahuan terbaru akan muncul di sini."}
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="notif-feed-box">
+            {paginatedNotifications.items.map((n) => {
+              const catKey = classifyNotification(n);
+              const meta = CATEGORY_META[catKey] || CATEGORY_META.sistem;
+              const CatIcon = meta.icon;
+              const timeLabel = n.createdAt
+                ? new Date(n.createdAt).toLocaleString("id-ID", {
+                    day: "2-digit",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
+                : "";
 
-        {/* Right Main Feed */}
-        <section className="notif-main">
-          {/* Toolbar */}
-          <div className="notif-toolbar">
-            <div className="notif-tabs">
-              <button
-                type="button"
-                className={`notif-tab-btn ${statusFilter === "all" ? "active" : ""}`}
-                onClick={() => setStatusFilter("all")}
-              >
-                Semua ({notifications.length})
-              </button>
-              <button
-                type="button"
-                className={`notif-tab-btn ${statusFilter === "unread" ? "active" : ""}`}
-                onClick={() => setStatusFilter("unread")}
-              >
-                Belum Dibaca ({unreadCount})
-              </button>
-              <button
-                type="button"
-                className={`notif-tab-btn ${statusFilter === "read" ? "active" : ""}`}
-                onClick={() => setStatusFilter("read")}
-              >
-                Sudah Dibaca ({readCount})
-              </button>
-            </div>
-
-            <div className="notif-toolbar-actions">
-              <div className="notif-search-box">
-                <Search size={15} color="#64748b" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari notifikasi..."
-                />
-              </div>
-
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline"
-                  onClick={handleMarkAllRead}
-                  style={{ whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: "6px" }}
-                >
-                  <CheckCheck size={15} />
-                  <span>Tandai Semua Dibaca</span>
-                </button>
-              )}
-
-              {notifications.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline"
-                  onClick={handleDeleteAll}
-                  style={{
-                    whiteSpace: "nowrap",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    color: "#dc2626",
-                    borderColor: "#fecaca",
-                    background: "#fff5f5",
+              return (
+                <div
+                  key={n.id}
+                  role="button"
+                  tabIndex={0}
+                  className={`notif-row ${!n.is_read ? "is-unread" : ""}`}
+                  onClick={() => handleMarkReadAndOpen(n)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleMarkReadAndOpen(n);
+                    }
                   }}
                 >
-                  <Trash2 size={15} />
-                  <span>Hapus Semua</span>
-                </button>
-              )}
-            </div>
+                  <div className={`notif-card-icon ${!n.is_read ? "is-unread" : ""}`}>
+                    <CatIcon size={17} strokeWidth={1.75} />
+                  </div>
+
+                  <div className="notif-row-body">
+                    <div className="notif-card-meta-row">
+                      <span className="notif-meta-text">
+                        {meta.label}
+                        {timeLabel ? ` · ${timeLabel}` : ""}
+                      </span>
+                      {!n.is_read && (
+                        <span className="notif-new-dot" aria-label="Belum dibaca" />
+                      )}
+                    </div>
+
+                    <div className="notif-card-title">
+                      {formatNotifText(n.title, role)}
+                    </div>
+                    <p className="notif-card-message">
+                      {formatNotifText(n.message, role)}
+                    </p>
+                  </div>
+
+                  <div className="notif-row-right">
+                    <button
+                      type="button"
+                      className="notif-row-del-btn"
+                      onClick={(e) => handleDelete(e, n.id)}
+                      title="Hapus notifikasi"
+                      aria-label="Hapus notifikasi"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                    <ChevronRight size={15} className="notif-row-arrow" />
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
-          {/* Notification Cards List */}
-          {loading ? (
-            <div className="notif-empty-state">
-              <p>Memuat daftar notifikasi...</p>
-            </div>
-          ) : filteredNotifications.length === 0 ? (
-            <div className="notif-empty-state">
-              <Inbox size={40} color="#94a3b8" />
-              <h3>Belum Ada Notifikasi</h3>
-              <p>
-                {searchQuery || activeCategory !== "all" || statusFilter !== "all"
-                  ? "Tidak ada notifikasi yang cocok dengan filter pencarian Anda."
-                  : "Semua pemberitahuan pesanan, pembayaran, maupun konsultasi akan muncul di sini."}
-              </p>
-            </div>
-          ) : (
-            <div className="notif-card-list">
-              {filteredNotifications.map((n) => {
-                const catKey = classifyNotification(n);
-                const meta = CATEGORY_META[catKey] || CATEGORY_META.sistem;
-                const CatIcon = meta.icon;
-                return (
-                  <article
-                    key={n.id}
-                    className={`notif-card ${!n.is_read ? "is-unread" : ""}`}
-                  >
-                    <div
-                      className="notif-card-icon"
-                      style={{ background: meta.bg, color: meta.color }}
-                    >
-                      <CatIcon size={20} />
-                    </div>
-
-                    <div className="notif-card-content">
-                      <div className="notif-card-meta-row">
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                          <span
-                            className="notif-category-tag"
-                            style={{ background: meta.bg, color: meta.color }}
-                          >
-                            {meta.label}
-                          </span>
-                          {!n.is_read && <span className="notif-new-dot">Baru</span>}
-                        </div>
-                        <span className="notif-card-time">
-                          {n.createdAt
-                            ? new Date(n.createdAt).toLocaleString("id-ID", {
-                                day: "2-digit",
-                                month: "short",
-                                year: "numeric",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })
-                            : ""}
-                        </span>
-                      </div>
-
-                      <h3 className="notif-card-title">{n.title}</h3>
-                      <p className="notif-card-message">{n.message}</p>
-
-                      <div className="notif-card-actions">
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          onClick={() => handleMarkReadAndOpen(n)}
-                          style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
-                        >
-                          <span>Lihat Detail</span>
-                          <ArrowRight size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline"
-                          onClick={() => handleDelete(n.id)}
-                          style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#dc2626", borderColor: "#fecaca" }}
-                        >
-                          <Trash2 size={14} />
-                          <span>Hapus</span>
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
+          {paginatedNotifications.totalItems > 10 && (
+            <div style={{ marginTop: "12px", borderRadius: "12px", overflow: "hidden", border: "1px solid rgba(15, 23, 42, 0.08)" }}>
+              <Pagination
+                page={paginatedNotifications.page}
+                totalItems={paginatedNotifications.totalItems}
+                pageSize={10}
+                onPageChange={setNotifPage}
+                itemLabel="notifikasi"
+              />
             </div>
           )}
-        </section>
-      </div>
+        </>
+      )}
     </div>
   );
 };

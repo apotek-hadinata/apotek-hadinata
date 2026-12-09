@@ -6,6 +6,7 @@ const {
   StockLog,
   Medicine,
   MedicineBatch,
+  Category,
   Payment,
   Shipping,
   DeliveryBatch,
@@ -20,6 +21,7 @@ const { recordActivityLog } = require("../utils/activityLogger");
 const { checkAndNotifyInventoryAlerts } = require("../utils/inventoryAlerts");
 const {
   loadWaveSettings,
+  isWithinOrderingHours,
   getCourierAvailabilitySummary,
   getShiftAvailability,
   evaluateWavesDispatchState,
@@ -41,6 +43,8 @@ const serializeOrder = (orderInstance) => {
 const isBatchValidForDispense = (batch) => {
   return isBatchSafeForOnlineSale(batch);
 };
+
+const isObatPurchaseCapped = (categoryName) => /\bobat\b/i.test(String(categoryName || ""));
 
 const createSafeNotifications = async (records) => {
   try {
@@ -111,15 +115,15 @@ const markMidtransOrderPaid = async ({
   await createSafeNotifications([
     {
       user_id: order.user_id,
-      title: `Pembayaran Pesanan #${order.id} Lunas`,
-      message: `Pembayaran pesanan #${order.id} telah otomatis terverifikasi LUNAS dan tinggal menunggu ACC dari Admin Apotek.`,
+      title: "Pembayaran Pesanan Lunas",
+      message: "Pembayaran pesanan Anda telah otomatis terverifikasi lunas dan segera dikonfirmasi oleh apotek.",
       type: "order_status",
       order_id: order.id,
     },
     ...admins.map((a) => ({
       user_id: a.id,
-      title: `Pembayaran Lunas #${order.id} Siap ACC`,
-      message: `Pesanan #${order.id} telah lunas otomatis via Midtrans dan menunggu ACC Admin untuk masuk antrean pengantaran Shift.`,
+      title: `Pembayaran Lunas · Pesanan ${order.id}`,
+      message: `Pembayaran Pesanan ${order.id} telah lunas otomatis dan siap disiapkan.`,
       type: "order_status",
       order_id: order.id,
     })),
@@ -204,30 +208,14 @@ const syncPendingMidtransOrders = async (extraWhere = {}, actorId = null) => {
 
 exports.syncPendingMidtransOrders = syncPendingMidtransOrders;
 
-const recordFefoAuditSafe = async ({
-  createdItems,
+const recordFefoStockLogsSafe = async ({
   batchAllocations,
   actorId,
   notePrefix,
   activityType = "stock_out",
 }) => {
   try {
-    const itemByMedId = {};
-    for (const ci of createdItems) {
-      if (!itemByMedId[ci.medicine_id]) itemByMedId[ci.medicine_id] = [];
-      itemByMedId[ci.medicine_id].push(ci);
-    }
-
     for (const alloc of batchAllocations) {
-      const targetOrderItem = itemByMedId[alloc.medicineId]?.[0];
-      if (targetOrderItem) {
-        await OrderItemBatch.create({
-          order_item_id: targetOrderItem.id,
-          batch_id: alloc.batchId,
-          quantity: alloc.deductedQty,
-        });
-      }
-
       await StockLog.create({
         medicine_id: alloc.medicineId,
         batch_id: alloc.batchId,
@@ -262,6 +250,7 @@ exports.createOnlineOrder = async (req, res, next) => {
       recipient_name,
       recipient_phone,
       payment_method,
+      payment_bank,
       preferred_shift,
       preferred_delivery_date,
     } = req.body;
@@ -275,9 +264,29 @@ exports.createOnlineOrder = async (req, res, next) => {
 
     const isCod = payment_method === "COD";
     const chosenMethod = isCod ? "COD" : payment_method === "QRIS" ? "QRIS" : "MIDTRANS";
+    const VALID_BANKS = {
+      BRI: { enabled: ["bri_va"], label: "Transfer Bank (BRI VA)", sim: "VA_BRI" },
+      BNI: { enabled: ["bni_va"], label: "Transfer Bank (BNI VA)", sim: "VA_BNI" },
+      BCA: { enabled: ["bca_va"], label: "Transfer Bank (BCA VA)", sim: "VA_BCA" },
+      MANDIRI: { enabled: ["echannel"], label: "Transfer Bank (Mandiri)", sim: "VA_MANDIRI" },
+      PERMATA: { enabled: ["permata_va"], label: "Transfer Bank (Permata VA)", sim: "VA_PERMATA" },
+    };
+    const bankCode =
+      chosenMethod === "MIDTRANS" && VALID_BANKS[String(payment_bank || "").toUpperCase()]
+        ? String(payment_bank).toUpperCase()
+        : null;
+    const bankMeta = bankCode ? VALID_BANKS[bankCode] : null;
 
     const waveCfg = await loadWaveSettings(t);
     const maxDistanceKm = waveCfg.maxDeliveryDistanceKm || 25;
+
+    const hourState = isWithinOrderingHours(new Date(), waveCfg);
+    if (!hourState.isOrderingOpen) {
+      await t.rollback();
+      return res.status(400).json({
+        message: `Pemesanan sedang tutup di luar jam layanan (${hourState.windowLabel}). Silakan pesan kembali saat apotek buka.`,
+      });
+    }
 
     const paymentDeadline = isCod
       ? null
@@ -295,10 +304,14 @@ exports.createOnlineOrder = async (req, res, next) => {
     const orderItemsData = [];
     const batchUpdates = [];
 
-    for (const item of items) {
+    // Urutkan medicine_id agar penguncian baris (LOCK.UPDATE) konsisten dan bebas deadlock
+    const orderedItems = [...items].sort((a, b) => Number(a.medicine_id) - Number(b.medicine_id));
+
+    for (const item of orderedItems) {
       const medicine = await Medicine.findByPk(item.medicine_id, {
-        include: [{ model: MedicineBatch, as: "batches" }],
+        include: [{ model: Category, attributes: ["id", "name"] }],
         transaction: t,
+        lock: t.LOCK.UPDATE,
       });
 
       if (!medicine) {
@@ -309,9 +322,33 @@ exports.createOnlineOrder = async (req, res, next) => {
       if (medicine.is_active === false || medicine.is_non_prescription === false) {
         await t.rollback();
         return res.status(400).json({
-          message: `Obat ${medicine.name} tidak tersedia untuk pemesanan online (khusus obat non-resep).`,
+          message: `Produk ${medicine.name} tidak tersedia untuk pemesanan online.`,
         });
       }
+
+      if (medicine.status === "out of stock") {
+        await t.rollback();
+        return res.status(400).json({
+          message: `Produk ${medicine.name} sedang nonaktif atau stoknya habis.`,
+        });
+      }
+
+      if (isObatPurchaseCapped(medicine.Category?.name) && Number(item.quantity) > 10) {
+        await t.rollback();
+        return res.status(400).json({
+          message: `Batas maksimal pembelian untuk ${medicine.name} adalah 10 unit (kategori obat).`,
+        });
+      }
+
+      const lockedBatches = await MedicineBatch.findAll({
+        where: { medicine_id: medicine.id },
+        order: [
+          ["expiry_date", "ASC"],
+          ["id", "ASC"],
+        ],
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
 
       const itemSubtotal = medicine.price * item.quantity;
       totalItemsPrice += itemSubtotal;
@@ -325,11 +362,9 @@ exports.createOnlineOrder = async (req, res, next) => {
         subtotal: itemSubtotal,
       });
 
-      // FEFO: potong kloter dengan tanggal kedaluwarsa terdekat lebih dulu
+      // FEFO: potong stok dengan tanggal kedaluwarsa terdekat lebih dulu
       let remainingQtyToDeduct = item.quantity;
-      const sortedBatches = [...(medicine.batches || [])]
-        .filter((b) => isBatchValidForDispense(b))
-        .sort((a, b) => new Date(a.expiry_date) - new Date(b.expiry_date));
+      const sortedBatches = lockedBatches.filter((b) => isBatchValidForDispense(b));
 
       for (const batch of sortedBatches) {
         if (remainingQtyToDeduct <= 0) break;
@@ -433,6 +468,25 @@ exports.createOnlineOrder = async (req, res, next) => {
       createdItems.push(created);
     }
 
+    // Catat alokasi stok per item di dalam transaksi agar tidak bisa dihapus admin saat checkout berjalan
+    const itemByMedId = {};
+    for (const ci of createdItems) {
+      if (!itemByMedId[ci.medicine_id]) itemByMedId[ci.medicine_id] = ci;
+    }
+    for (const alloc of batchUpdates) {
+      const targetOrderItem = itemByMedId[alloc.medicineId];
+      if (targetOrderItem) {
+        await OrderItemBatch.create(
+          {
+            order_item_id: targetOrderItem.id,
+            batch_id: alloc.batchId,
+            quantity: alloc.deductedQty,
+          },
+          { transaction: t }
+        );
+      }
+    }
+
     const parsedShift =
       preferred_shift === 1 || preferred_shift === "1" || preferred_shift === 2 || preferred_shift === "2"
         ? Number(preferred_shift)
@@ -503,9 +557,22 @@ exports.createOnlineOrder = async (req, res, next) => {
           callbacks: {
             finish: `${(process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, "")}/orders`,
           },
-          credit_card: { secure: true },
+          enabled_payments:
+            chosenMethod === "QRIS"
+              ? ["other_qris", "gopay", "shopeepay"]
+              : bankMeta
+              ? bankMeta.enabled
+              : ["bca_va", "bni_va", "bri_va", "echannel", "permata_va", "other_va"],
         };
-        const midtransTx = await snap.createTransaction(midtransParams);
+        let midtransTx;
+        try {
+          midtransTx = await snap.createTransaction(midtransParams);
+        } catch (channelErr) {
+          // Fallback jika kanal enabled_payments tertentu belum aktif di Midtrans Sandbox
+          const { enabled_payments: _ignored, ...fallbackParams } = midtransParams;
+          midtransTx = await snap.createTransaction(fallbackParams);
+          console.warn("Midtrans enabled_payments fallback used:", channelErr.message);
+        }
         redirectUrl = midtransTx.redirect_url;
         snapToken = midtransTx.token || null;
       } catch (midtransError) {
@@ -525,8 +592,14 @@ exports.createOnlineOrder = async (req, res, next) => {
         qr_string: redirectUrl,
         raw_response: JSON.stringify({
           method: chosenMethod,
+          bank: bankCode,
+          selected_channel: isCod ? null : chosenMethod === "QRIS" ? "QRIS" : bankMeta?.sim || null,
           snap_token: snapToken,
-          channel: isCod ? "Bayar di Tempat (COD)" : "Midtrans Non-Tunai / Transfer Bank",
+          channel: isCod
+            ? "COD (Bayar di Tempat)"
+            : chosenMethod === "QRIS"
+            ? "QRIS"
+            : bankMeta?.label || "Transfer Bank",
         }),
       },
       { transaction: t }
@@ -547,8 +620,7 @@ exports.createOnlineOrder = async (req, res, next) => {
 
     await t.commit();
 
-    await recordFefoAuditSafe({
-      createdItems,
+    await recordFefoStockLogsSafe({
       batchAllocations: batchUpdates,
       actorId: null,
       activityType: isCod ? "stock_out" : "reservation",
@@ -561,17 +633,17 @@ exports.createOnlineOrder = async (req, res, next) => {
     const notifPayloads = [
       {
         user_id: userId,
-        title: `Pesanan #${newOrder.id} Berhasil Dibuat`,
+        title: "Pesanan Berhasil Dibuat",
         message: isCod
-          ? `Pesanan COD sebesar Rp ${totalPayment.toLocaleString("id-ID")} menunggu persetujuan (ACC) Admin Apotek.`
-          : `Selesaikan pembayaran Non-Tunai Midtrans sebesar Rp ${totalPayment.toLocaleString("id-ID")} dalam ${waveCfg.midtransDeadlineMinutes} menit sebelum stok dilepas.`,
+          ? `Pesanan COD sebesar Rp ${totalPayment.toLocaleString("id-ID")} menunggu konfirmasi dari apotek.`
+          : `Selesaikan pembayaran ${chosenMethod === "QRIS" ? "QRIS" : bankMeta?.label || "Transfer Bank"} sebesar Rp ${totalPayment.toLocaleString("id-ID")} dalam ${waveCfg.midtransDeadlineMinutes} menit sebelum stok dilepas.`,
         type: "order_status",
         order_id: newOrder.id,
       },
       ...admins.map((adm) => ({
         user_id: adm.id,
-        title: `Pesanan Online Baru #${newOrder.id}`,
-        message: `${recipient_name || buyer?.name || "Pelanggan"} membuat pesanan baru (${chosenMethod}) senilai Rp ${totalPayment.toLocaleString("id-ID")}.`,
+        title: `Pesanan Baru · Pesanan ${newOrder.id}`,
+        message: `${recipient_name || buyer?.name || "Pelanggan"} membuat pesanan baru (${isCod ? "COD" : chosenMethod === "QRIS" ? "QRIS" : bankMeta?.label || "Transfer Bank"}) senilai Rp ${totalPayment.toLocaleString("id-ID")}.`,
         type: "new_order",
         order_id: newOrder.id,
       })),
@@ -713,6 +785,7 @@ exports.verifyOrderPayment = async (req, res, next) => {
         midtransStatusLabel = "sandbox_settlement";
         rawStatusPayload = {
           mode: "LOCAL_SANDBOX_VERIFICATION",
+          selected_channel: req.body?.channel || (payment.payment_method === "QRIS" ? "QRIS" : "VA_BCA"),
           verified_at: new Date().toISOString(),
           note: midErr.message,
         };
@@ -724,6 +797,7 @@ exports.verifyOrderPayment = async (req, res, next) => {
       midtransStatusLabel = "sandbox_settlement";
       rawStatusPayload = {
         mode: "LOCAL_SANDBOX_SIMULATION",
+        selected_channel: req.body?.channel || (payment.payment_method === "QRIS" ? "QRIS" : "VA_BCA"),
         verified_at: new Date().toISOString(),
       };
     }
@@ -743,7 +817,7 @@ exports.verifyOrderPayment = async (req, res, next) => {
         payment_status: "paid",
         order_status: nextOrderStatus,
         midtrans_status: midtransStatusLabel,
-        message: "Pembayaran otomatis terverifikasi LUNAS! Pesanan kini tinggal menunggu ACC dari Admin Apotek.",
+        message: "Pembayaran otomatis terverifikasi lunas dan segera dikonfirmasi oleh apotek.",
       });
     }
 
@@ -885,6 +959,14 @@ exports.updateOrderStatus = async (req, res, next) => {
       return res.status(404).json({ message: "Data pesanan tidak ditemukan" });
     }
 
+    // Pemisahan peran ketat: pengantaran & penyelesaian pesanan (dengan foto bukti) adalah wewenang Kurir Internal
+    if (["shipping", "completed"].includes(order_status)) {
+      await t.rollback();
+      return res.status(403).json({
+        message: "Pengantaran dan penyelesaian pesanan hanya dapat dilakukan oleh Kurir Internal beserta bukti serah terima.",
+      });
+    }
+
     const oldStatus = order.order_status;
 
     if (
@@ -992,10 +1074,13 @@ exports.updateOrderStatus = async (req, res, next) => {
     const shiftInfo = assignedWave
       ? ` (Shift ${assignedWave.batch_number}: ${assignedWave.start_time}-${assignedWave.end_time}, Urutan #${assignedWave.wave_number})`
       : "";
+    const customerShiftInfo = assignedWave
+      ? ` (Shift ${assignedWave.batch_number}: ${assignedWave.start_time}-${assignedWave.end_time})`
+      : "";
 
     const statusLabels = {
-      processing: `telah disetujui (ACC) Admin dan masuk antrean pengantaran${shiftInfo}`,
-      ready_to_ship: `siap diberangkatkan pada jadwal pengantaran${shiftInfo}`,
+      processing: `telah dikonfirmasi apotek dan masuk antrean pengantaran${customerShiftInfo}`,
+      ready_to_ship: `siap diberangkatkan pada jadwal pengantaran${customerShiftInfo}`,
       shipping: "sedang dalam pengantaran menuju alamat Anda",
       completed: "telah selesai. Terima kasih telah berbelanja di Apotek Hadinata",
       cancelled: "telah dibatalkan oleh pihak Apotek",
@@ -1005,8 +1090,8 @@ exports.updateOrderStatus = async (req, res, next) => {
     const notifs = [
       {
         user_id: order.user_id,
-        title: `Update Pesanan #${order.id}`,
-        message: `Pesanan #${order.id} Anda ${statusLabels[order_status] || `berubah status menjadi ${order_status}`}.`,
+        title: "Update Pesanan",
+        message: `Pesanan Anda ${statusLabels[order_status] || `berubah status menjadi ${order_status}`}.`,
         type: "order_status",
         order_id: order.id,
       },

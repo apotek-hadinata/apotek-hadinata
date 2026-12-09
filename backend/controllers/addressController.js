@@ -1,6 +1,7 @@
 "use strict";
 
 const { CustomerAddress, sequelize } = require("../models");
+const { isValidPersonName, isValidPhone } = require("../utils/inputValidators");
 
 // 1. Ambil Semua Alamat Tersimpan Milik Pengguna
 exports.getMyAddresses = async (req, res, next) => {
@@ -42,6 +43,18 @@ exports.createAddress = async (req, res, next) => {
       await t.rollback();
       return res.status(400).json({
         message: "Nama penerima, nomor telepon, dan alamat lengkap wajib diisi.",
+      });
+    }
+    if (!isValidPersonName(recipient_name)) {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Nama penerima hanya boleh berisi huruf (tanpa angka), 2–80 karakter.",
+      });
+    }
+    if (!isValidPhone(recipient_phone)) {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Nomor HP penerima harus nomor Indonesia valid tanpa huruf.",
       });
     }
 
@@ -118,6 +131,19 @@ exports.updateAddress = async (req, res, next) => {
     if (!existing) {
       await t.rollback();
       return res.status(404).json({ message: "Data alamat tidak ditemukan." });
+    }
+
+    if (recipient_name !== undefined && !isValidPersonName(recipient_name)) {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Nama penerima hanya boleh berisi huruf (tanpa angka), 2–80 karakter.",
+      });
+    }
+    if (recipient_phone !== undefined && !isValidPhone(recipient_phone)) {
+      await t.rollback();
+      return res.status(400).json({
+        message: "Nomor HP penerima harus nomor Indonesia valid tanpa huruf.",
+      });
     }
 
     if (is_default) {

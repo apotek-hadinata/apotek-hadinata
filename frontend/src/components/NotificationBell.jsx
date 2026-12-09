@@ -91,144 +91,54 @@ export const NotificationBell = ({ onNotificationClick, onOpenPage, isActive = f
     <div style={{ position: "relative" }} ref={bellRef}>
       <button
         type="button"
-        className={`btn btn-sm ${isOpen || isActive ? "btn-primary" : "btn-secondary"}`}
+        className={`portal-notif-btn ${isOpen || isActive ? "is-active" : ""}`}
         onClick={handleToggle}
         aria-label="Notifikasi Sistem"
         title={`Pusat Notifikasi (${unreadCount} belum dibaca)`}
-        style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: "6px" }}
       >
-        <Bell size={15} />
+        <Bell size={18} strokeWidth={1.7} />
         {unreadCount > 0 && (
-          <span
-            style={{
-              background: "var(--color-danger, #dc2626)",
-              color: "#ffffff",
-              fontSize: "0.68rem",
-              fontWeight: 800,
-              padding: "1px 6px",
-              borderRadius: "999px",
-              lineHeight: 1.3,
-            }}
-          >
-            {unreadCount}
+          <span className="portal-notif-badge">
+            {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
       </button>
 
       {isOpen && (
-        <div
-          style={{
-            position: "absolute",
-            top: "calc(100% + 8px)",
-            right: 0,
-            width: "340px",
-            maxWidth: "90vw",
-            background: "#ffffff",
-            border: "1px solid var(--color-border-strong, #cbd5e1)",
-            borderRadius: "var(--radius-lg, 12px)",
-            boxShadow: "var(--shadow-lg, 0 10px 25px rgba(0,0,0,0.12))",
-            zIndex: 1200,
-            overflow: "hidden",
-            color: "var(--color-text-main, #0f172a)",
-          }}
-        >
-          <div
-            style={{
-              padding: "10px 14px",
-              borderBottom: "1px solid var(--color-border, #e2e8f0)",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              background: "#f4f6f3",
-            }}
-          >
-            <strong style={{ fontSize: "0.82rem" }}>
-              Notifikasi {unreadCount > 0 ? `(${unreadCount})` : ""}
-            </strong>
+        <div className="notif-bell-popover">
+          <div className="notif-pop-head">
+            <div className="notif-pop-title">
+              <span>Notifikasi</span>
+              {unreadCount > 0 && <span className="notif-pop-count">{unreadCount}</span>}
+            </div>
             {unreadCount > 0 && (
               <button
                 type="button"
+                className="notif-pop-mark"
                 onClick={handleMarkAllRead}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "var(--color-primary, #0f766e)",
-                  fontSize: "0.74rem",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
-                }}
               >
                 <CheckCheck size={13} /> Tandai dibaca
               </button>
             )}
           </div>
 
-          <div style={{ maxHeight: "330px", overflowY: "auto" }}>
+          <div className="notif-pop-list">
             {notifications.length === 0 ? (
-              <div
-                style={{
-                  padding: "28px 16px",
-                  textAlign: "center",
-                  color: "var(--color-text-muted, #64748b)",
-                  fontSize: "0.8rem",
-                }}
-              >
-                Tidak ada notifikasi baru.
-              </div>
+              <div className="notif-pop-empty">Tidak ada notifikasi baru</div>
             ) : (
               notifications.map((n) => (
                 <div
                   key={n.id}
                   onClick={() => handleClickItem(n)}
-                  style={{
-                    padding: "11px 14px",
-                    borderBottom: "1px solid var(--color-border, #e2e8f0)",
-                    background: n.is_read ? "#ffffff" : "var(--color-primary-light, #f0fdfa)",
-                    cursor: "pointer",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                    gap: "8px",
-                  }}
+                  className={`notif-pop-row ${n.is_read ? "" : "is-unread"}`}
                 >
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div
-                      style={{
-                        fontSize: "0.81rem",
-                        fontWeight: n.is_read ? 600 : 700,
-                        marginBottom: "2px",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "6px",
-                      }}
-                    >
-                      {!n.is_read && (
-                        <span
-                          style={{
-                            width: "7px",
-                            height: "7px",
-                            borderRadius: "50%",
-                            background: "var(--color-primary, #0f766e)",
-                            flexShrink: 0,
-                          }}
-                        />
-                      )}
+                  <div className="notif-pop-content">
+                    <div className="notif-pop-row-title">
+                      {!n.is_read && <span className="notif-pop-dot" aria-hidden="true" />}
                       <span>{n.title}</span>
                     </div>
-                    <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted, #64748b)", lineHeight: 1.4 }}>
-                      {n.message}
-                    </div>
-                    <div
-                      style={{
-                        fontFamily: "var(--font-mono, monospace)",
-                        fontSize: "0.66rem",
-                        color: "var(--color-text-subtle, #94a3b8)",
-                        marginTop: "4px",
-                      }}
-                    >
+                    <div className="notif-pop-msg">{n.message}</div>
+                    <div className="notif-pop-time">
                       {n.createdAt
                         ? new Date(n.createdAt).toLocaleString("id-ID", {
                             day: "2-digit",
@@ -241,15 +151,10 @@ export const NotificationBell = ({ onNotificationClick, onOpenPage, isActive = f
                   </div>
                   <button
                     type="button"
+                    className="notif-pop-del"
                     onClick={(e) => handleDelete(e, n.id)}
                     title="Hapus notifikasi"
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "var(--color-text-subtle, #94a3b8)",
-                      cursor: "pointer",
-                      padding: "2px",
-                    }}
+                    aria-label="Hapus notifikasi"
                   >
                     <Trash2 size={13} />
                   </button>

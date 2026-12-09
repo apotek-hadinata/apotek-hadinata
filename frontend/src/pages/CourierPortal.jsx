@@ -4,9 +4,8 @@ import { useRouter } from "../context/RouterContext";
 import { DashboardCourier } from "./DashboardCourier";
 import { NotificationsPage } from "./NotificationsPage";
 import { NotificationBell } from "../components/NotificationBell";
-import { PortalFooter } from "../components/PortalFooter";
 import { StaffProfileModal } from "../components/StaffProfileModal";
-import { LogOut, User } from "lucide-react";
+import { AccountMenu } from "../components/AccountMenu";
 
 export const CourierPortal = () => {
   const { user, isAuthenticated, role, logout } = useAuth();
@@ -28,16 +27,16 @@ export const CourierPortal = () => {
     return (
       <div className="auth-dedicated-layout">
         <div className="auth-card-container" style={{ textAlign: "center" }}>
-          <h2>Akses Terbatas Kurir Internal</h2>
+          <h2>Akses Khusus Kurir</h2>
           <p style={{ color: "var(--color-text-muted)", margin: "12px 0 20px" }}>
-            Halaman ini khusus untuk Kurir Internal Apotek Hadinata.
+            Halaman ini khusus untuk kurir Apotek Hadinata.
           </p>
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => navigate("/kurir/login")}
           >
-            Masuk sebagai Kurir Internal
+            Masuk sebagai Kurir
           </button>
         </div>
       </div>
@@ -64,55 +63,52 @@ export const CourierPortal = () => {
               <div className="portal-brand-title">
                 Apotek <span>Hadinata</span>
               </div>
-              <div className="portal-brand-sub">Portal Kurir Internal</div>
+              <div className="portal-brand-sub">Portal Kurir</div>
             </div>
           </div>
 
           <div className="portal-header-actions">
             <NotificationBell
-              onOpenPage={() => setShowNotifications((prev) => !prev)}
+              onOpenPage={() => {
+                setShowNotifications((prev) => !prev);
+                window.scrollTo({ top: 0, behavior: "instant" });
+              }}
               isActive={showNotifications}
             />
 
-            <button
-              type="button"
-              className="ml-header-action"
-              onClick={() => setIsProfileOpen(true)}
-              title="Profil & Keamanan Kurir"
-            >
-              <User size={17} strokeWidth={1.6} />
-              <span>{user?.name?.split(" ")[0] || "Kurir"}</span>
-            </button>
+            <span className="admin-topbar-divider" aria-hidden="true" />
 
-            <button
-              type="button"
-              className="ml-header-action"
-              onClick={handleLogout}
-              aria-label="Keluar"
-              title="Keluar"
-            >
-              <LogOut size={17} strokeWidth={1.6} />
-            </button>
+            <AccountMenu
+              name={user?.name || "Kurir Internal"}
+              email={user?.email}
+              subtitle={user?.license_plate || user?.email || "Kurir Internal"}
+              onOpenProfile={() => setIsProfileOpen(true)}
+              onLogout={handleLogout}
+            />
           </div>
         </div>
       </header>
 
       {/* Main Courier Content View */}
       <main className="portal-main-content">
-        <div className="portal-content-wrapper animate-fade-in" style={{ maxWidth: "1100px", margin: "0 auto", padding: "16px" }}>
+        <div className="portal-content-wrapper courier-content-wrap animate-fade-in">
           {showNotifications ? (
             <NotificationsPage
               role="kurir"
-              onBack={() => setShowNotifications(false)}
-              onNavigateTarget={() => setShowNotifications(false)}
+              onBack={() => {
+                setShowNotifications(false);
+                window.scrollTo({ top: 0, behavior: "instant" });
+              }}
+              onNavigateTarget={() => {
+                setShowNotifications(false);
+                window.scrollTo({ top: 0, behavior: "instant" });
+              }}
             />
           ) : (
             <DashboardCourier />
           )}
         </div>
       </main>
-
-      <PortalFooter variant="portal" />
 
       <StaffProfileModal
         isOpen={isProfileOpen}

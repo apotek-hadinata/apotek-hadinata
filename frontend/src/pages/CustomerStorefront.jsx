@@ -7,13 +7,13 @@ import { CartPage } from "./CartPage";
 import { UserOrdersPage } from "./UserOrdersPage";
 import { UserChatPage } from "./ChatView";
 import { NotificationsPage } from "./NotificationsPage";
+import { FaqPage } from "./FaqPage";
 import { api } from "../services/api";
 import {
   ShieldCheck,
   Truck,
   ArrowRight,
   ChevronUp,
-  MessageSquare,
   MapPin,
 } from "lucide-react";
 
@@ -26,6 +26,16 @@ export const CustomerStorefront = () => {
   const [selectedCategory, setSelectedCategory] = useState("");
   const [searchTrigger, setSearchTrigger] = useState(0);
   const [chatDraftProduct, setChatDraftProduct] = useState(null);
+  const [faqCategory, setFaqCategory] = useState("all");
+  const [showBackTop, setShowBackTop] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setShowBackTop(window.scrollY > 360);
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
 
   const isHome = currentPath === "/";
   const isCatalog = currentPath === "/catalog";
@@ -51,6 +61,15 @@ export const CustomerStorefront = () => {
   useEffect(() => {
     refreshCart();
   }, [isAuthenticated, role]);
+
+  const handleOpenFaq = (category = "all") => {
+    setFaqCategory(category);
+    if (currentPath !== "/faq") {
+      navigate("/faq");
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
   const handleOpenCatalog = ({ search, category } = {}) => {
     if (search !== undefined) setHeaderSearch(search);
@@ -100,6 +119,9 @@ export const CustomerStorefront = () => {
       case "notifications":
         navigate("/notifications");
         break;
+      case "faq":
+        handleOpenFaq("all");
+        break;
       case "auth":
       case "login":
         navigate("/login");
@@ -131,6 +153,7 @@ export const CustomerStorefront = () => {
     if (currentPath === "/orders") return "orders";
     if (currentPath === "/chat") return "chat";
     if (currentPath === "/notifications") return "notifications";
+    if (currentPath === "/faq") return "faq";
     return "home";
   };
 
@@ -146,14 +169,14 @@ export const CustomerStorefront = () => {
           <div className="staff-banner-inner">
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <ShieldCheck size={16} />
-              <span>Sesi Administrator Aktif: Anda sedang melihat etalase publik pelanggan.</span>
+              <span>Sedang masuk sebagai Admin</span>
             </div>
             <button
               type="button"
               className="btn btn-xs btn-primary"
               onClick={() => navigate("/admin")}
             >
-              Buka Panel Admin <ArrowRight size={14} />
+              Ke Panel Admin <ArrowRight size={14} />
             </button>
           </div>
         </div>
@@ -164,14 +187,14 @@ export const CustomerStorefront = () => {
           <div className="staff-banner-inner">
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <Truck size={16} />
-              <span>Sesi Kurir Aktif: Anda sedang melihat etalase publik pelanggan.</span>
+              <span>Sedang masuk sebagai Kurir</span>
             </div>
             <button
               type="button"
               className="btn btn-xs btn-primary"
               onClick={() => navigate("/kurir")}
             >
-              Buka Portal Kurir <ArrowRight size={14} />
+              Ke Portal Kurir <ArrowRight size={14} />
             </button>
           </div>
         </div>
@@ -236,44 +259,47 @@ export const CustomerStorefront = () => {
               }}
             />
           )}
+
+          {currentPath === "/faq" && <FaqPage key={faqCategory} initialCategory={faqCategory} />}
         </main>
       </div>
 
-      {/* Compact Bottom Copyright & Location Footer */}
-      <footer className="ml-footer-light">
-        <div className="ml-container">
-          <div className="ml-footer-bottom" style={{ borderTop: "none" }}>
-            <span>© 2026 Apotek Hadinata. Seluruh sediaan obat resmi terdaftar BPOM RI.</span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "#5e6a7c" }}>
-              <MapPin size={14} color="#24aeb1" />
-              Jl. Jenderal Sudirman No. 12, Sampit, Kotawaringin Timur
-            </span>
+      {/* Compact Bottom Copyright, FAQ & Location Footer (Beranda & FAQ saja) */}
+      {(currentPath === "/" || currentPath === "/faq") && (
+        <footer className="ml-footer-light">
+          <div className="ml-container">
+            <div className="ml-footer-bottom" style={{ borderTop: "none" }}>
+              <div className="ml-footer-top-row">
+                <span>© 2026 Apotek Hadinata · BPOM RI</span>
+                <button
+                  type="button"
+                  className="ml-footer-link ml-footer-faq-btn"
+                  onClick={() => handleOpenFaq("all")}
+                >
+                  FAQ
+                </button>
+              </div>
+              <span className="ml-footer-addr">
+                <MapPin size={13} color="#0f766e" style={{ flexShrink: 0 }} />
+                <span>Jl. Jenderal Sudirman No. 12, Sampit, Kotawaringin Timur</span>
+              </span>
+            </div>
           </div>
-        </div>
-      </footer>
-
-      {/* Floating Chat Shortcut (Desktop only, hidden when already on /chat) & Back-To-Top Button */}
-      {currentPath !== "/chat" && (
-        <button
-          type="button"
-          className="ml-chat-fab"
-          onClick={() => navigate(isAuthenticated ? "/chat" : "/login")}
-          title="Konsultasi Obat"
-        >
-          <MessageSquare size={16} color="#24aeb1" />
-          <span>Chat Apotek</span>
-        </button>
+        </footer>
       )}
 
-      <button
-        type="button"
-        className="ml-backtop-fab"
-        onClick={scrollToTop}
-        aria-label="Kembali ke atas"
-        title="Kembali ke atas"
-      >
-        <ChevronUp size={20} />
-      </button>
+      {/* Back-To-Top Button (tampil hanya saat pengguna scroll ke bawah) */}
+      {showBackTop && (
+        <button
+          type="button"
+          className="ml-backtop-fab"
+          onClick={scrollToTop}
+          aria-label="Kembali ke atas"
+          title="Kembali ke atas"
+        >
+          <ChevronUp size={20} />
+        </button>
+      )}
     </div>
   );
 };

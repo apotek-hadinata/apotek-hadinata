@@ -1,30 +1,85 @@
 "use strict";
 const { body } = require("express-validator");
 const validateResult = require("../validationReporter");
+const {
+  isValidPersonName,
+  isValidPhone,
+  isValidEmail,
+  isValidAuthIdentifier,
+} = require("../../utils/inputValidators");
 
 exports.validateRegister = [
-  body("name").trim().notEmpty().withMessage("Nama lengkap tidak boleh kosong"),
-  body("email").isEmail().withMessage("Format email tidak valid").normalizeEmail(),
-  body("phone").trim().isMobilePhone("id-ID").withMessage("Nomor HP Indonesia tidak valid"),
-  body("password").isLength({ min: 6 }).withMessage("Password minimal harus 6 karakter"),
+  body("name")
+    .trim()
+    .notEmpty()
+    .withMessage("Nama lengkap tidak boleh kosong")
+    .custom((val) => {
+      if (!isValidPersonName(val)) {
+        throw new Error("Nama lengkap hanya boleh berisi huruf (tanpa angka), 2–80 karakter");
+      }
+      return true;
+    }),
+  body("email")
+    .trim()
+    .custom((val) => {
+      if (!isValidEmail(val)) {
+        throw new Error("Format email tidak valid (maks. 100 karakter)");
+      }
+      return true;
+    })
+    .normalizeEmail(),
+  body("phone")
+    .trim()
+    .custom((val) => {
+      if (!isValidPhone(val)) {
+        throw new Error("Nomor WhatsApp harus nomor Indonesia valid (10–13 digit, contoh: 0812xxxxxxxx)");
+      }
+      return true;
+    }),
+  body("password")
+    .isLength({ min: 6, max: 64 })
+    .withMessage("Kata sandi harus 6–64 karakter"),
   validateResult,
 ];
 
 exports.validateLogin = [
-  body("email").trim().notEmpty().withMessage("Email atau nomor WhatsApp wajib diisi"),
-  body("password").notEmpty().withMessage("Password tidak boleh kosong"),
+  body("email")
+    .trim()
+    .notEmpty()
+    .withMessage("Email atau nomor WhatsApp wajib diisi")
+    .custom((val) => {
+      if (!isValidAuthIdentifier(val)) {
+        throw new Error("Masukkan alamat email atau nomor WhatsApp Indonesia yang valid");
+      }
+      return true;
+    }),
+  body("password")
+    .isLength({ min: 1, max: 64 })
+    .withMessage("Kata sandi wajib diisi (maks. 64 karakter)"),
   validateResult,
 ];
 
 exports.validateForgotPassword = [
-  body("email").trim().notEmpty().withMessage("Email atau nomor WhatsApp terdaftar wajib diisi"),
+  body("email")
+    .trim()
+    .notEmpty()
+    .withMessage("Email atau nomor WhatsApp terdaftar wajib diisi")
+    .custom((val) => {
+      if (!isValidAuthIdentifier(val)) {
+        throw new Error("Masukkan alamat email atau nomor WhatsApp Indonesia yang valid");
+      }
+      return true;
+    }),
   validateResult,
 ];
 
 exports.validateResetPassword = [
-  body("token").trim().notEmpty().withMessage("Token reset kata sandi wajib diisi"),
+  body("token")
+    .trim()
+    .matches(/^\d{6}$/)
+    .withMessage("Kode pemulihan harus 6 digit angka"),
   body("new_password")
-    .isLength({ min: 6 })
-    .withMessage("Kata sandi baru minimal harus 6 karakter"),
+    .isLength({ min: 6, max: 64 })
+    .withMessage("Kata sandi baru harus 6–64 karakter"),
   validateResult,
 ];

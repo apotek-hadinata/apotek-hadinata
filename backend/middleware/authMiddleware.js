@@ -12,7 +12,7 @@ exports.authenticateToken = async (req, res, next) => {
     if (!token) {
       return res.status(401).json({
         status: "error",
-        message: "Akses ditolak! Token otentikasi tidak ditemukan.",
+        message: "Silakan masuk terlebih dahulu.",
       });
     }
 
@@ -21,7 +21,7 @@ exports.authenticateToken = async (req, res, next) => {
       if (err) {
         return res.status(403).json({
           status: "error",
-          message: "Token tidak valid atau sudah kedaluwarsa. Silakan login kembali.",
+          message: "Sesi login telah berakhir. Silakan masuk kembali.",
         });
       }
 
@@ -30,7 +30,7 @@ exports.authenticateToken = async (req, res, next) => {
       if (!userCheck) {
         return res.status(404).json({
           status: "error",
-          message: "Pengguna yang terkait dengan token ini tidak ditemukan.",
+          message: "Akun tidak ditemukan. Silakan masuk kembali.",
         });
       }
       if (userCheck.is_active === false) {
@@ -59,7 +59,7 @@ exports.isAdmin = (req, res, next) => {
   if (req.user.role !== "admin") {
     return res.status(403).json({
       status: "error",
-      message: "Akses ditolak! Fitur ini hanya dapat diakses oleh Admin Apotek.",
+      message: "Fitur ini hanya untuk Admin Apotek.",
     });
   }
   next();
@@ -70,7 +70,7 @@ exports.isCourier = (req, res, next) => {
   if (req.user.role !== "kurir" && req.user.role !== "admin") {
     return res.status(403).json({
       status: "error",
-      message: "Akses ditolak! Fitur ini hanya untuk Kurir atau Admin Apotek.",
+      message: "Fitur ini hanya untuk Kurir atau Admin Apotek.",
     });
   }
   next();

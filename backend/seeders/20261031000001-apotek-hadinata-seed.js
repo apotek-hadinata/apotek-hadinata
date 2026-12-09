@@ -79,68 +79,72 @@ module.exports = {
       if (u.email === "budi@gmail.com") budiUser = userRecord;
     }
 
-    // 2. SEED KATEGORI FARMASI RESMI
+    // 2. SEED KATEGORI PRODUK APOTEK (BUKAN PER PENYAKIT)
     const categoryDefinitions = [
       {
-        name: "Demam & Pereda Nyeri",
-        desc: "Analgesik dan antipiretik untuk menurunkan demam, sakit kepala, nyeri gigi, serta nyeri otot ringan.",
+        name: "Obat",
+        desc: "Obat resmi BPOM tanpa resep dokter untuk demam, flu, batuk, maag, diare, hingga tetes mata.",
       },
       {
-        name: "Batuk, Flu & Alergi",
-        desc: "Sediaan tablet dan sirup untuk meredakan gejala influenza, hidung tersumbat, batuk berdahak/kering, dan alergi.",
+        name: "Vitamin & Suplemen",
+        desc: "Multivitamin harian, vitamin C, D3, dan suplemen untuk memelihara daya tahan tubuh.",
       },
       {
-        name: "Vitamin & Suplemen Imun",
-        desc: "Multivitamin harian, vitamin C, D3, dan imunomodulator untuk memelihara daya tahan tubuh.",
+        name: "Susu & Nutrisi",
+        desc: "Susu steril, susu nutrisi dewasa, serta minuman pendukung pemulihan dan kesehatan keluarga.",
       },
       {
-        name: "Saluran Pencernaan & Maag",
-        desc: "Antasida lambung, pereda kembung, larutan elektrolit rehidrasi, dan obat diare non-resep.",
+        name: "Ibu & Bayi",
+        desc: "Sediaan aman untuk anak, balita, dan kebutuhan perawatan ibu serta keluarga.",
       },
       {
-        name: "Antiseptik, Kulit & P3K",
-        desc: "Cairan antiseptik luka, krim kulit topikal, plester medis, dan perlengkapan pertolongan pertama.",
+        name: "P3K & Kulit",
+        desc: "Cairan antiseptik luka, gel perawatan kulit topikal, dan perlengkapan pertolongan pertama.",
       },
       {
-        name: "Obat Mata & THT",
-        desc: "Tetes mata steril pelembap iritasi ringan serta perawatan telinga, hidung, dan tenggorokan.",
+        name: "Alat Kesehatan",
+        desc: "Termometer digital, plester medis, dan perangkat pemantauan kesehatan harian di rumah.",
       },
     ];
 
     const categoryMap = {};
     for (const cat of categoryDefinitions) {
-      const [record] = await Category.findOrCreate({
-        where: { name: cat.name },
-        defaults: cat,
-      });
+      let record = await Category.findOne({ where: { name: cat.name } });
+      if (!record && cat.name === "Obat") {
+        record = await Category.findOne({ where: { name: "Obat Bebas" } });
+        if (record) await record.update({ name: cat.name, desc: cat.desc });
+      }
+      if (!record) {
+        record = await Category.create(cat);
+      }
       categoryMap[cat.name] = record.id;
     }
 
-    // 3. SEED 16 PRODUK OBAT OTC REALISTIS + MULTI-BATCH FEFO
+    // 3. SEED 20 PRODUK APOTEK REALISTIS (OBAT, VITAMIN, SUSU, IBU & BAYI, P3K, ALKES) + MULTI-BATCH FEFO
     const medicineDefinitions = [
       {
-        category: "Demam & Pereda Nyeri",
-        name: "Sanmol Paracetamol 500 mg (Strip 4 Tablet)",
+        category: "Obat",
+        name: "Sanmol Paracetamol 500 mg",
         SKU_code: "OBT-DEM-001",
         price: 4500,
-        desc: "Mengandung Paracetamol 500 mg untuk menurunkan demam serta meredakan sakit kepala dan sakit gigi. Dosis dewasa: 1 tablet 3-4 kali sehari sesudah makan.",
+        desc: "Kemasan strip isi 4 tablet. Mengandung Paracetamol 500 mg untuk menurunkan demam serta meredakan sakit kepala dan sakit gigi. Dosis dewasa: 1 tablet 3-4 kali sehari sesudah makan.",
         batches: [
           { batch_number: "BCH-SNM-26A", expiry_date: addDaysISO(55), stock: 18 },
           { batch_number: "BCH-SNM-27B", expiry_date: addDaysISO(410), stock: 60 },
         ],
       },
       {
-        category: "Demam & Pereda Nyeri",
-        name: "Panadol Extra Kaplet (Strip 10 Kaplet)",
+        category: "Obat",
+        name: "Panadol Extra Kaplet",
         SKU_code: "OBT-DEM-002",
         price: 15500,
-        desc: "Kombinasi Paracetamol 500 mg dan Caffeine 65 mg untuk meredakan sakit kepala membandel dan nyeri gigi. Dosis dewasa: 1 kaplet 3-4 kali sehari.",
+        desc: "Kemasan strip isi 10 kaplet. Kombinasi Paracetamol 500 mg dan Caffeine 65 mg untuk meredakan sakit kepala membandel dan nyeri gigi. Dosis dewasa: 1 kaplet 3-4 kali sehari.",
         batches: [
           { batch_number: "BCH-PND-27A", expiry_date: addDaysISO(320), stock: 45 },
         ],
       },
       {
-        category: "Demam & Pereda Nyeri",
+        category: "Ibu & Bayi",
         name: "Tempra Paracetamol Sirup Anak Rasa Anggur 60 ml",
         SKU_code: "OBT-DEM-003",
         price: 52000,
@@ -151,7 +155,7 @@ module.exports = {
         ],
       },
       {
-        category: "Demam & Pereda Nyeri",
+        category: "Ibu & Bayi",
         name: "Proris Ibuprofen Suspensi Sirup 60 ml",
         SKU_code: "OBT-DEM-004",
         price: 34500,
@@ -161,7 +165,7 @@ module.exports = {
         ],
       },
       {
-        category: "Batuk, Flu & Alergi",
+        category: "Obat",
         name: "OBH Combi Batuk Berdahak Menthol Sirup 100 ml",
         SKU_code: "OBT-FLU-001",
         price: 19500,
@@ -172,7 +176,7 @@ module.exports = {
         ],
       },
       {
-        category: "Batuk, Flu & Alergi",
+        category: "Obat",
         name: "Siladex Antitussive Batuk Kering Sirup 60 ml",
         SKU_code: "OBT-FLU-002",
         price: 18000,
@@ -182,59 +186,59 @@ module.exports = {
         ],
       },
       {
-        category: "Batuk, Flu & Alergi",
-        name: "Decolgen Flu & Batuk (Strip 4 Tablet)",
+        category: "Obat",
+        name: "Decolgen Flu & Batuk",
         SKU_code: "OBT-FLU-003",
         price: 3800,
-        desc: "Meredakan gejala flu seperti sakit kepala, demam, bersin-bersin, dan hidung tersumbat. Dewasa: 1 tablet 3 kali sehari sesudah makan.",
+        desc: "Kemasan strip isi 4 tablet. Meredakan gejala flu seperti sakit kepala, demam, bersin-bersin, dan hidung tersumbat. Dewasa: 1 tablet 3 kali sehari sesudah makan.",
         batches: [
           { batch_number: "BCH-DCL-26K", expiry_date: addDaysISO(18), stock: 12 },
           { batch_number: "BCH-DCL-27M", expiry_date: addDaysISO(390), stock: 70 },
         ],
       },
       {
-        category: "Vitamin & Suplemen Imun",
-        name: "Imboost Force Suplemen Daya Tahan Tubuh (Strip 10 Kaplet)",
+        category: "Vitamin & Suplemen",
+        name: "Imboost Force Suplemen Daya Tahan Tubuh",
         SKU_code: "SUP-VIT-001",
         price: 84000,
-        desc: "Suplemen kesehatan dengan Echinacea purpurea 250 mg, Black Elderberry 400 mg, dan Zn Picolinate 10 mg untuk membantu memelihara daya tahan tubuh.",
+        desc: "Kemasan strip isi 10 kaplet. Suplemen kesehatan dengan Echinacea purpurea 250 mg, Black Elderberry 400 mg, dan Zn Picolinate 10 mg untuk membantu memelihara daya tahan tubuh.",
         batches: [
           { batch_number: "BCH-IMB-27A", expiry_date: addDaysISO(480), stock: 40 },
         ],
       },
       {
-        category: "Vitamin & Suplemen Imun",
-        name: "Enervon-C Multivitamin C 500 mg & B-Kompleks (Strip 4 Tablet)",
+        category: "Vitamin & Suplemen",
+        name: "Enervon-C Multivitamin C 500 mg & B-Kompleks",
         SKU_code: "SUP-VIT-002",
         price: 6500,
-        desc: "Kombinasi Vitamin C 500 mg dan Vitamin B Kompleks untuk menjaga stamina harian dan membantu pemulihan tubuh setelah sakit. 1 tablet sehari.",
+        desc: "Kemasan strip isi 4 tablet. Kombinasi Vitamin C 500 mg dan Vitamin B Kompleks untuk menjaga stamina harian dan membantu pemulihan tubuh setelah sakit. 1 tablet sehari.",
         batches: [
           { batch_number: "BCH-ENV-26C", expiry_date: addDaysISO(74), stock: 25 },
           { batch_number: "BCH-ENV-27F", expiry_date: addDaysISO(520), stock: 80 },
         ],
       },
       {
-        category: "Vitamin & Suplemen Imun",
-        name: "Prove D3-1000 IU Vitamin D3 (Strip 10 Tablet)",
+        category: "Vitamin & Suplemen",
+        name: "Prove D3-1000 IU Vitamin D3",
         SKU_code: "SUP-VIT-003",
         price: 36000,
-        desc: "Memenuhi kebutuhan Vitamin D dengan cepat pada kondisi tertentu seperti lanjut usia, risiko tinggi, atau pemeliharaan imunitas harian. 1 kali sehari 1 tablet.",
+        desc: "Kemasan strip isi 10 tablet. Memenuhi kebutuhan Vitamin D dengan cepat pada kondisi tertentu seperti lanjut usia, risiko tinggi, atau pemeliharaan imunitas harian. 1 kali sehari 1 tablet.",
         batches: [
           { batch_number: "BCH-PRV-27B", expiry_date: addDaysISO(440), stock: 38 },
         ],
       },
       {
-        category: "Saluran Pencernaan & Maag",
-        name: "Promag Tablet Kunyah Antasida Maag (Strip 12 Tablet)",
+        category: "Obat",
+        name: "Promag Tablet Kunyah Antasida Maag",
         SKU_code: "OBT-GI-001",
         price: 9800,
-        desc: "Mengandung Hydrotalcite, Magnesium Hydroxide, dan Simethicone untuk meredakan mual, nyeri lambung, nyeri ulu hati, dan perut kembung. Dikunyah 1 jam sebelum makan.",
+        desc: "Kemasan strip isi 12 tablet kunyah. Mengandung Hydrotalcite, Magnesium Hydroxide, dan Simethicone untuk meredakan mual, nyeri lambung, nyeri ulu hati, dan perut kembung. Dikunyah 1 jam sebelum makan.",
         batches: [
           { batch_number: "BCH-PRM-27A", expiry_date: addDaysISO(460), stock: 65 },
         ],
       },
       {
-        category: "Saluran Pencernaan & Maag",
+        category: "Obat",
         name: "Mylanta Cair Suspensi Maag & Kembung Botol 150 ml",
         SKU_code: "OBT-GI-002",
         price: 49500,
@@ -244,17 +248,17 @@ module.exports = {
         ],
       },
       {
-        category: "Saluran Pencernaan & Maag",
-        name: "New Diatabs Attapulgite 600 mg Obat Diare (Strip 4 Tablet)",
+        category: "Obat",
+        name: "New Diatabs Attapulgite 600 mg Obat Diare",
         SKU_code: "OBT-GI-003",
         price: 3500,
-        desc: "Activated Attapulgite 600 mg untuk pengobatan simtomatik pada diare non-spesifik dengan menyerap racun dan bakteri di saluran pencernaan.",
+        desc: "Kemasan strip isi 4 tablet. Activated Attapulgite 600 mg untuk pengobatan simtomatik pada diare non-spesifik dengan menyerap racun dan bakteri di saluran pencernaan.",
         batches: [
           { batch_number: "BCH-DTB-27A", expiry_date: addDaysISO(500), stock: 54 },
         ],
       },
       {
-        category: "Antiseptik, Kulit & P3K",
+        category: "P3K & Kulit",
         name: "Betadine Antiseptic Solution Povidone-Iodine 10% Botol 30 ml",
         SKU_code: "P3K-ANT-001",
         price: 29000,
@@ -264,7 +268,7 @@ module.exports = {
         ],
       },
       {
-        category: "Antiseptik, Kulit & P3K",
+        category: "P3K & Kulit",
         name: "Bioplacenton Gel Perawatan Luka Bakar Ringan Tube 15 g",
         SKU_code: "P3K-ANT-002",
         price: 31500,
@@ -275,13 +279,53 @@ module.exports = {
         ],
       },
       {
-        category: "Obat Mata & THT",
+        category: "Obat",
         name: "Insto Regular Tetes Mata Iritasi Ringan Botol 7.5 ml",
         SKU_code: "OBT-THT-001",
         price: 16500,
         desc: "Tetes mata steril untuk mengatasi mata merah dan rasa perih akibat iritasi ringan karena debu, asap, angin, atau layar gawai. Teteskan 2-3 tetes pada mata.",
         batches: [
           { batch_number: "BCH-INS-27A", expiry_date: addDaysISO(335), stock: 42 },
+        ],
+      },
+      {
+        category: "Susu & Nutrisi",
+        name: "Bear Brand Susu Steril Kaleng 189 ml",
+        SKU_code: "NUT-SUS-001",
+        price: 11000,
+        desc: "Susu sapi murni steril siap minum tanpa bahan pengawet untuk membantu menjaga kondisi tubuh dan pemulihan stamina harian.",
+        batches: [
+          { batch_number: "BCH-BBR-27A", expiry_date: addDaysISO(340), stock: 48 },
+        ],
+      },
+      {
+        category: "Susu & Nutrisi",
+        name: "Entrasol Gold Susu Nutrisi Dewasa Vanila Box 175 g",
+        SKU_code: "NUT-SUS-002",
+        price: 56000,
+        desc: "Susu nutrisi tinggi kalsium, vitamin D, dan ekstrak buah zaitun untuk menjaga kesehatan tulang, jantung, serta daya tahan tubuh dewasa.",
+        batches: [
+          { batch_number: "BCH-ENT-27A", expiry_date: addDaysISO(420), stock: 20 },
+        ],
+      },
+      {
+        category: "Alat Kesehatan",
+        name: "Hansaplast Plester Luka Kain Elastis",
+        SKU_code: "ALK-MED-001",
+        price: 9500,
+        desc: "Kemasan pack isi 10 lembar. Plester kain elastis tahan air dan bernapas untuk melindungi luka gores serta luka ringan dari kotoran dan bakteri.",
+        batches: [
+          { batch_number: "BCH-HNS-28A", expiry_date: addDaysISO(680), stock: 55 },
+        ],
+      },
+      {
+        category: "Alat Kesehatan",
+        name: "Termometer Digital Medis Layar LCD",
+        SKU_code: "ALK-MED-002",
+        price: 38000,
+        desc: "Kemasan 1 unit. Termometer digital akurat untuk pengukuran suhu tubuh cepat dengan layar LCD jernih dan alarm penanda selesai pengukuran.",
+        batches: [
+          { batch_number: "BCH-TRM-28A", expiry_date: addDaysISO(900), stock: 18 },
         ],
       },
     ];
@@ -299,9 +343,20 @@ module.exports = {
           price: item.price,
           SKU_code: item.SKU_code,
           status: "in stock",
+          is_non_prescription: true,
           is_active: true,
         },
       });
+      const syncUpdates = {};
+      if (medRecord.category_id !== categoryId) syncUpdates.category_id = categoryId;
+      if (medRecord.name !== item.name) syncUpdates.name = item.name;
+      if (medRecord.desc !== item.desc) syncUpdates.desc = item.desc;
+      if (Number(medRecord.price) !== Number(item.price)) syncUpdates.price = item.price;
+      if (medRecord.is_non_prescription !== true) syncUpdates.is_non_prescription = true;
+      if (medRecord.is_active !== true) syncUpdates.is_active = true;
+      if (Object.keys(syncUpdates).length > 0) {
+        await medRecord.update(syncUpdates);
+      }
 
       for (const b of item.batches) {
         const [batchRecord, createdBatch] = await MedicineBatch.findOrCreate({

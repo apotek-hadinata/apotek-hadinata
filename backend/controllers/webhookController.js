@@ -78,15 +78,15 @@ exports.handleMidtransNotification = async (req, res, next) => {
           await Notification.bulkCreate([
             {
               user_id: order.user_id,
-              title: `Pembayaran Pesanan #${order.id} Lunas`,
-              message: `Pembayaran pesanan #${order.id} telah otomatis terverifikasi LUNAS dan tinggal menunggu ACC dari Admin Apotek.`,
+              title: "Pembayaran Pesanan Lunas",
+              message: "Pembayaran pesanan Anda telah otomatis terverifikasi lunas dan segera dikonfirmasi oleh apotek.",
               type: "order_status",
               order_id: order.id,
             },
             ...admins.map((a) => ({
               user_id: a.id,
-              title: `Pembayaran Lunas #${order.id} Siap ACC`,
-              message: `Pesanan #${order.id} telah lunas otomatis via Midtrans dan menunggu ACC Admin untuk masuk antrean pengantaran Shift.`,
+              title: `Pembayaran Lunas · Pesanan ${order.id}`,
+              message: `Pembayaran Pesanan ${order.id} telah lunas otomatis dan siap disiapkan.`,
               type: "order_status",
               order_id: order.id,
             })),
