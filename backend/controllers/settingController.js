@@ -123,7 +123,7 @@ const DEFAULT_SETTINGS = [
   },
   {
     setting_key: "store_address",
-    setting_value: "Apotek Hadinata, Jl. Ahmad Yani No. 42, Mentawa Baru Hilir, Sampit",
+    setting_value: "Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
     description: "Alamat gerai fisik farmasi pusat",
   },
 ];

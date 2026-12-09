@@ -32,7 +32,7 @@ module.exports = {
         phone: "081278785387",
         password: hashedPassword,
         role: "admin",
-        address: "Gerai Utama Apotek Hadinata, Jl. Jenderal Sudirman No. 12, Sampit, Kotawaringin Timur",
+        address: "Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
       },
       {
         name: "Budi Santoso",
@@ -51,7 +51,7 @@ module.exports = {
         courier_status: "available",
         license_plate: "KH 4218 FA",
         is_active: true,
-        address: "Pool Logistik Internal Apotek Hadinata, Jl. Jenderal Sudirman, Sampit",
+        address: "Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
       },
     ];
 
@@ -481,7 +481,7 @@ module.exports = {
       },
       {
         setting_key: "store_address",
-        setting_value: "Gerai Utama Apotek Hadinata, Jl. Jenderal Sudirman No. 12, Sampit, Kotawaringin Timur",
+        setting_value: "Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
         description: "Alamat gerai fisik farmasi pusat",
       },
     ];
@@ -500,7 +500,10 @@ module.exports = {
           (s.setting_key === "apotek_latitude" && Number(val) < -5) ||
           (s.setting_key === "apotek_longitude" && Number(val) < 112) ||
           (s.setting_key === "operational_hours" && !val.includes("16.30")) ||
-          (s.setting_key === "store_address" && val.toLowerCase().includes("yogyakarta"));
+          (s.setting_key === "store_address" &&
+            (val.toLowerCase().includes("yogyakarta") ||
+              val.toLowerCase().includes("sudirman") ||
+              val.toLowerCase().includes("ahmad yani")));
         if (needsSampitFix) {
           await settingRec.update({ setting_value: s.setting_value, description: s.description });
         }

@@ -1084,7 +1084,7 @@ export const DashboardUser = ({
                       </span>
                       <div>
                         <strong>Alamat Gerai</strong>
-                        <span>Jl. Jenderal Sudirman No. 12, Sampit</span>
+                        <span>Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321</span>
                       </div>
                     </div>
 
