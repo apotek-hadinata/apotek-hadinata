@@ -553,12 +553,20 @@ export const AdminChatConsole = () => {
   useEffect(() => {
     const roomChanged = prevRoomIdRef.current !== selectedRoomId;
     const hasNewMessages = messages.length > prevMsgCountRef.current;
-    if ((roomChanged || hasNewMessages) && threadRef.current) {
+    if ((roomChanged || hasNewMessages || mobileShowThread) && threadRef.current) {
       threadRef.current.scrollTop = threadRef.current.scrollHeight;
     }
     prevRoomIdRef.current = selectedRoomId || null;
     prevMsgCountRef.current = messages.length;
-  }, [messages.length, selectedRoomId]);
+  }, [messages.length, selectedRoomId, mobileShowThread]);
+
+  // Auto-expand textarea balasan admin agar teks balasan cepat tidak terpotong di mobile
+  useEffect(() => {
+    const el = replyInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 104)}px`;
+  }, [replyText]);
 
   const roomCounts = {
     needs_reply: rooms.filter(isRoomNeedsReply).length,
@@ -666,8 +674,7 @@ export const AdminChatConsole = () => {
     "Pelanggan terdaftar";
 
   return (
-    <div className="animate-fade-in">
-      <div className={`admin-chat-shell ${mobileShowThread && visibleSelectedRoom ? "is-mobile-thread" : ""}`}>
+    <div className={`admin-chat-shell animate-fade-in ${mobileShowThread && visibleSelectedRoom ? "is-mobile-thread" : ""}`}>
         {/* LEFT PANEL: ROOMS LIST */}
         <aside className="admin-chat-sidebar" aria-label="Daftar percakapan pelanggan">
           <div className="admin-chat-sidebar-head">
@@ -954,6 +961,5 @@ export const AdminChatConsole = () => {
           )}
         </section>
       </div>
-    </div>
   );
 };
