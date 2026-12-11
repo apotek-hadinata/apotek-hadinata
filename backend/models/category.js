@@ -27,7 +27,7 @@ module.exports = (sequelize, DataTypes) => {
     {
       sequelize,
       modelName: "Category",
-      timestamps: false,
+      timestamps: true,
     }
   );
 
