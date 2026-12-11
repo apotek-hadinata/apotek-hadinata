@@ -638,7 +638,7 @@ textarea {
   margin-bottom: 14px;
 }
 
-/* Compact Marketplace Promo + Quick Service Strip (Replaces AI Hero) */
+/* Compact Marketplace Promo + Quick Service Strip */
 .k24-top-strip {
   display: grid;
   grid-template-columns: 1.35fr 1fr;
@@ -5786,7 +5786,7 @@ textarea {
 }
 
 /* =========================================================
-   USER CONSULTATION CHAT (/chat) â€” Unslopped Clinical Calm
+   USER CONSULTATION CHAT (/chat) — CLINICAL CALM
    ========================================================= */
 
 .uc-page {
@@ -6476,7 +6476,7 @@ textarea {
 }
 
 /* =========================================================
-   USER ORDERS & TRACKING (/orders) â€” Unslopped Clarity
+   USER ORDERS & TRACKING (/orders) — ORDER CLARITY
    ========================================================= */
 
 .uo-page {
@@ -7445,7 +7445,7 @@ textarea {
 }
 
 /* =========================================================
-   9. ADMIN PORTAL UNSLOP â€” CALM CLINICAL BACK-OFFICE
+   9. ADMIN PORTAL — CALM CLINICAL BACK-OFFICE
    ========================================================= */
 
 .admin-shell {

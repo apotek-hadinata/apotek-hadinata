@@ -16,7 +16,7 @@ Aplikasi web **Apotek Hadinata Sampit** berbasis **3 Peran (`Pelanggan`, `Admin`
 │   ├── migrations/           # Migrasi schema MySQL resmi Sequelize
 │   ├── models/               # 20 Model Sequelize (transformasi 15 entitas inti ERD + tabel audit/log)
 │   ├── routes/               # Routing terpusat (/api/*)
-│   ├── seeders/              # Seeder idempoten (3 akun demo, 16 SKU non-resep, multi-kloter FEFO, pengaturan Sampit)
+│   ├── seeders/              # Seeder idempoten (3 akun awal, 20 SKU non-resep, multi-kloter FEFO, pengaturan Sampit)
 │   ├── tests/                # Unit test aturan bisnis (non-DB) & Integration test E2E
 │   ├── uploads/              # Penyimpanan foto obat (medicines/) & bukti antar kurir (deliveries/)
 │   ├── utils/                # FEFO restock, expiryHelper (30 hari), otpStore, whatsappService, deliveryWaveService
@@ -28,9 +28,8 @@ Aplikasi web **Apotek Hadinata Sampit** berbasis **3 Peran (`Pelanggan`, `Admin`
 │   ├── src/pages/            # Storefront, Katalog, Keranjang+GPS, Pusat Notifikasi, Portal Admin Left Sidebar, & Portal Kurir
 │   ├── src/services/         # Klien HTTP API (/src/services/api.js)
 │   └── src/utils/            # Utilitas cetak nota & pelaporan
+├── deploy/                   # Konfigurasi Nginx & panduan deployment VPS Ubuntu
 ├── PRD_APOTEK_HADINATA.md    # Product Requirement Document tersinkron
-├── LAPORAN_CAPSTONE_BAB_1_4_FULL.md             # Ekspor teks penuh Laporan Capstone Bab I–IV (dari .docx terbaru)
-├── RINGKASAN_LENGKAP_PROYEK_APOTEK_HADINATA.md  # Ringkasan lengkap siap diskusi AI (sistem, arsitektur, DB, API, sidang)
 └── README.md                 # Panduan proyek
 ```
 
