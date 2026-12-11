@@ -1,6 +1,8 @@
 // Unified API Client Service for Apotek Hadinata
 
-export const API_BASE_URL = "http://localhost:3000/api";
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api"
+).replace(/\/+$/, "");
 
 export const getToken = () => localStorage.getItem("apotek_token");
 export const setToken = (token) => localStorage.setItem("apotek_token", token);

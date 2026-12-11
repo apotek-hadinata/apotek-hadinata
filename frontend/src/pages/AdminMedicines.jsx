@@ -343,8 +343,13 @@ export const AdminMedicines = ({ section = "medicines" }) => {
 
   const formatStockLogNote = (log) => {
     const raw = String(log.notes || "").trim();
+    const codeMatch = raw.match(/\b(HDN-\d{6}-\d+)\b/i);
     const orderMatch = raw.match(/(?:Pesanan|Order|Nota)[^#0-9]*#?(\d+)/i);
-    const notaLabel = orderMatch ? `Pesanan ${orderMatch[1]}` : "";
+    const notaLabel = codeMatch
+      ? codeMatch[1].toUpperCase()
+      : orderMatch
+      ? `Pesanan ${orderMatch[1]}`
+      : "";
 
     if (log.activity_type === "reservation" || /penahanan stok/i.test(raw)) {
       return notaLabel ? `Dipesan pelanggan (${notaLabel})` : "Dipesan pelanggan";
@@ -433,7 +438,7 @@ export const AdminMedicines = ({ section = "medicines" }) => {
       return;
     }
     const imgVal = String(medForm.image || "").trim();
-    if (imgVal && !imgVal.startsWith("/uploads/") && !/^https?:\/\//i.test(imgVal)) {
+    if (imgVal && !imgVal.startsWith("/uploads/") && !imgVal.startsWith("/products/") && !/^https?:\/\//i.test(imgVal)) {
       showToast("URL foto produk harus diawali http://, https://, atau hasil unggah file.", "error");
       return;
     }

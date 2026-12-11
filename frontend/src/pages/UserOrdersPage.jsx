@@ -3,6 +3,7 @@ import { api } from "../services/api";
 import { useDialog } from "../context/DialogContext";
 import { printOrderReceipt } from "../utils/printReceipt";
 import { getPaymentMethodInfo } from "../utils/paymentLabel";
+import { formatOrderCode } from "../utils/orderCode";
 import { SimulatedMidtransModal } from "../components/SimulatedMidtransModal";
 import { SelectDropdown } from "../components/SelectDropdown";
 import {
@@ -21,6 +22,8 @@ import {
   MapPin,
   XCircle,
   ShoppingBag,
+  Copy,
+  Check,
 } from "lucide-react";
 
 const isClosedOrder = (status) => ["expired", "cancelled", "rejected"].includes(status);
@@ -113,7 +116,20 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
   const [loading, setLoading] = useState(true);
   const [cancellingId, setCancellingId] = useState(null);
   const [simOrder, setSimOrder] = useState(null);
+  const [copiedCode, setCopiedCode] = useState("");
   const [verifyFeedback, setVerifyFeedback] = useState({ type: "", text: "" });
+
+  const handleCopyOrderCode = async (e, code) => {
+    if (e) e.stopPropagation();
+    if (!code || code === "-") return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(code);
+      setTimeout(() => setCopiedCode((prev) => (prev === code ? "" : prev)), 1800);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
 
   const fetchOrders = async (silent = false) => {
     try {
@@ -405,15 +421,43 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                 <article className={`uo-card ${vm.closed ? "is-closed" : ""}`}>
                   <div className="uo-card-head">
                     <div className="uo-card-meta">
-                      <span className="uo-date" style={{ fontWeight: 600, color: "#0f172a" }}>
+                      <span
+                        className="uo-order-code"
+                        style={{
+                          fontWeight: 700,
+                          color: "#0f172a",
+                          fontVariantNumeric: "tabular-nums",
+                          letterSpacing: "0.01em",
+                        }}
+                      >
+                        {formatOrderCode(selectedOrder)}
+                      </span>
+                      <span className="uo-meta-sep" aria-hidden="true">•</span>
+                      <span className="uo-date">
                         {formatOrderDate(selectedOrder.createdAt)}
                       </span>
                       <span className="uo-meta-sep" aria-hidden="true">•</span>
                       <span className="uo-pay-method">{vm.payInfo.label}</span>
                     </div>
-                    <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#64748b" }}>
-                      Detail Pesanan
-                    </span>
+                    <button
+                      type="button"
+                      className="uo-secondary-btn is-sm"
+                      onClick={(e) => handleCopyOrderCode(e, formatOrderCode(selectedOrder))}
+                      title="Salin kode pesanan untuk ditanyakan ke admin"
+                      style={{ padding: "4px 10px", fontSize: "0.76rem", gap: "5px" }}
+                    >
+                      {copiedCode === formatOrderCode(selectedOrder) ? (
+                        <>
+                          <Check size={13} strokeWidth={2} />
+                          <span>Tersalin</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={13} strokeWidth={1.75} />
+                          <span>Salin Kode</span>
+                        </>
+                      )}
+                    </button>
                   </div>
 
                   {/* Stepper Garis-Garis Pelacakan (Hanya di Detail Pesanan) */}
@@ -672,7 +716,19 @@ export const UserOrdersPage = ({ onBackToCatalog }) => {
                     >
                       <div className="uo-card-head">
                         <div className="uo-card-meta">
-                          <span className="uo-date" style={{ fontWeight: 600, color: "#0f172a" }}>
+                          <span
+                            className="uo-order-code"
+                            style={{
+                              fontWeight: 700,
+                              color: "#0f172a",
+                              fontVariantNumeric: "tabular-nums",
+                              letterSpacing: "0.01em",
+                            }}
+                          >
+                            {formatOrderCode(order)}
+                          </span>
+                          <span className="uo-meta-sep" aria-hidden="true">•</span>
+                          <span className="uo-date">
                             {formatOrderDate(order.createdAt)}
                           </span>
                           <span className="uo-meta-sep" aria-hidden="true">•</span>

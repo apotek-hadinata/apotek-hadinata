@@ -25,6 +25,8 @@ import {
   ChevronRight,
   LayoutGrid,
   List,
+  SlidersHorizontal,
+  Check,
   Pill,
   FlaskConical,
   Droplets,
@@ -168,6 +170,7 @@ export const DashboardUser = ({
   const [sortBy, setSortBy] = useState("sold_desc");
   const [viewMode, setViewMode] = useState("grid");
   const [stockOnly, setStockOnly] = useState(false);
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [activeModalMed, setActiveModalMed] = useState(null);
@@ -280,6 +283,22 @@ export const DashboardUser = ({
   }, [categories, selectedCategory]);
 
   const hasActiveFilters = Boolean(selectedCategory || searchQuery.trim() || stockOnly);
+  const drawerFilterCount = (selectedCategory ? 1 : 0) + (stockOnly ? 1 : 0);
+
+  // Tutup panel filter dengan tombol Escape & kunci scroll latar saat terbuka
+  useEffect(() => {
+    if (!filterDrawerOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setFilterDrawerOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [filterDrawerOpen]);
 
   const resetAllFilters = () => {
     setStockOnly(false);
@@ -519,291 +538,244 @@ export const DashboardUser = ({
             </div>
 
             <div className="ml-shop-layout">
-              {/* LEFT SIDEBAR: 1 PANEL FILTER TERPADU (KATEGORI + KETERSEDIAAN + KEMASAN + HARGA) */}
-              <aside className="ml-shop-sidebar">
-                <div className="ml-sidebar-card">
-                  <div className="ml-sidebar-head-row">
-                    <h2 className="ml-sidebar-title" style={{ margin: 0 }}>
-                      Filter
-                    </h2>
-                    {hasActiveFilters && (
+              <div>
+                {/* COMPACT UNIFIED FILTER & SEARCH BAR (DESKTOP + MOBILE) */}
+                <div className="ml-shop-filter-bar">
+                  <div className="ml-shop-top-row">
+                    <form
+                      className="ml-catalog-search"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        loadCatalog();
+                      }}
+                    >
+                      <Search size={17} color="#64748b" style={{ flexShrink: 0 }} />
+                      <input
+                        type="text"
+                        className="ml-catalog-search-input"
+                        aria-label="Cari produk di katalog"
+                        placeholder="Cari produk..."
+                        value={searchQuery}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          if (onSearchChange) onSearchChange(nextVal);
+                          if (nextVal.trim() === "") loadCatalog("", selectedCategory);
+                        }}
+                      />
+                      {searchQuery.trim() && (
+                        <button
+                          type="button"
+                          className="ml-catalog-search-clear"
+                          aria-label="Hapus pencarian"
+                          onClick={() => {
+                            if (onSearchChange) onSearchChange("");
+                            loadCatalog("", selectedCategory);
+                          }}
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                      <button type="submit" className="ml-catalog-search-btn">
+                        <Search size={14} />
+                        <span>Cari</span>
+                      </button>
+                    </form>
+
+                    <div className="ml-shop-top-controls">
                       <button
                         type="button"
+                        className={`ml-filter-trigger-btn ${drawerFilterCount > 0 ? "is-active" : ""}`}
+                        onClick={() => setFilterDrawerOpen(true)}
+                        aria-haspopup="dialog"
+                        aria-expanded={filterDrawerOpen}
+                      >
+                        <SlidersHorizontal size={15} />
+                        <span>Filter</span>
+                        {drawerFilterCount > 0 && (
+                          <span className="ml-filter-badge">{drawerFilterCount}</span>
+                        )}
+                      </button>
+
+                      <SelectDropdown
+                        className="form-select ml-shop-sort-select"
+                        value={sortBy}
+                        onChange={(e) => setSortBy(e.target.value)}
+                        aria-label="Urutkan Produk"
+                      >
+                        <option value="sold_desc">Urutkan: Terlaris</option>
+                        <option value="price_asc">Harga Terendah</option>
+                        <option value="price_desc">Harga Tertinggi</option>
+                        <option value="name_asc">Nama A – Z</option>
+                        <option value="stock">Stok Terbanyak</option>
+                      </SelectDropdown>
+
+                      <div className="ml-view-toggle">
+                        <button
+                          type="button"
+                          className={`ml-view-btn ${viewMode === "grid" ? "active" : ""}`}
+                          onClick={() => setViewMode("grid")}
+                          aria-label="Tampilan Grid"
+                          title="Tampilan Grid"
+                        >
+                          <LayoutGrid size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          className={`ml-view-btn ${viewMode === "list" ? "active" : ""}`}
+                          onClick={() => setViewMode("list")}
+                          aria-label="Tampilan List"
+                          title="Tampilan List"
+                        >
+                          <List size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Baris Info Ringkas (Jumlah Produk + Filter Aktif) */}
+                <div className="ml-shop-meta-row">
+                  <div className="ml-shop-meta-count">
+                    Menampilkan{" "}
+                    <strong style={{ color: "#1d2a38" }}>{displayedMedicines.length}</strong> produk
+                    {activeCategoryName ? (
+                      <>
+                        {" "}di <strong style={{ color: "#0f766e" }}>{activeCategoryName}</strong>
+                      </>
+                    ) : null}
+                    {searchQuery.trim() ? (
+                      <>
+                        {" "}untuk &ldquo;<strong>{searchQuery.trim()}</strong>&rdquo;
+                      </>
+                    ) : null}
+                  </div>
+
+                  {hasActiveFilters && (
+                    <div className="ml-shop-active-tags">
+                      {activeCategoryName && (
+                        <button
+                          type="button"
+                          className="ml-shop-active-tag"
+                          onClick={() => onSelectCategory && onSelectCategory("")}
+                        >
+                          {activeCategoryName} <X size={12} />
+                        </button>
+                      )}
+                      {stockOnly && (
+                        <button
+                          type="button"
+                          className="ml-shop-active-tag"
+                          onClick={() => setStockOnly(false)}
+                        >
+                          Stok tersedia <X size={12} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ml-shop-reset-link"
                         onClick={resetAllFilters}
-                        style={{
-                          background: "none",
-                          border: "none",
-                          color: "#0f766e",
-                          fontSize: "12.5px",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          padding: 0,
-                          flexShrink: 0,
-                        }}
                       >
                         Reset
                       </button>
-                    )}
-                  </div>
-
-                  {/* Filter Kategori */}
-                  <div style={{ marginBottom: "18px", paddingBottom: "16px", borderBottom: "1px solid #f1f5f9" }}>
-                    <span style={{ fontSize: "12.5px", fontWeight: 700, color: "#1d2a38", display: "block", marginBottom: "8px" }}>
-                      Kategori
-                    </span>
-                    <div className="ml-sidebar-cat-list">
-                      <button
-                        type="button"
-                        className={`ml-sidebar-cat-btn ${selectedCategory === "" ? "active" : ""}`}
-                        onClick={() => onSelectCategory && onSelectCategory("")}
-                      >
-                        <ChevronRight size={14} color={selectedCategory === "" ? "#24aeb1" : "#7d879c"} />
-                        <span>Semua Produk</span>
-                      </button>
-
-                      {categories.map((cat) => {
-                        const active = String(selectedCategory) === String(cat.id);
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            className={`ml-sidebar-cat-btn ${active ? "active" : ""}`}
-                            onClick={() => onSelectCategory && onSelectCategory(String(cat.id))}
-                          >
-                            <ChevronRight size={14} color={active ? "#24aeb1" : "#7d879c"} />
-                            <span>{cat.name}</span>
-                          </button>
-                        );
-                      })}
                     </div>
-                  </div>
-
-                  {/* Filter Stok Tersedia (1 baris ringkas) */}
-                  <label
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      fontSize: "13px",
-                      fontWeight: 500,
-                      color: "#334155",
-                      cursor: "pointer",
-                      userSelect: "none",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={stockOnly}
-                      onChange={(e) => setStockOnly(e.target.checked)}
-                      style={{ accentColor: "#0f766e", width: "15px", height: "15px", cursor: "pointer" }}
-                    />
-                    <span>Hanya stok tersedia</span>
-                  </label>
-                </div>
-              </aside>
-
-              {/* RIGHT MAIN CONTENT: SEARCH BAR UTAMA + TOOLBAR + 3-COLUMN WHITE CARDS */}
-              <div>
-                <form
-                  className="ml-catalog-search"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    loadCatalog();
-                  }}
-                >
-                  <Search size={18} color="#64748b" style={{ flexShrink: 0 }} />
-                  <input
-                    type="text"
-                    className="ml-catalog-search-input"
-                    aria-label="Cari produk di katalog"
-                    placeholder="Cari produk..."
-                    value={searchQuery}
-                    onChange={(e) => {
-                      const nextVal = e.target.value;
-                      if (onSearchChange) onSearchChange(nextVal);
-                      if (nextVal.trim() === "") loadCatalog("", selectedCategory);
-                    }}
-                  />
-                  {searchQuery.trim() && (
-                    <button
-                      type="button"
-                      className="ml-catalog-search-clear"
-                      aria-label="Hapus pencarian"
-                      onClick={() => {
-                        if (onSearchChange) onSearchChange("");
-                        loadCatalog("", selectedCategory);
-                      }}
-                    >
-                      <X size={14} />
-                    </button>
                   )}
-                  <button type="submit" className="ml-catalog-search-btn">
-                    <Search size={14} />
-                    <span>Cari</span>
-                  </button>
-                </form>
-
-                <div className="ml-shop-toolbar">
-                  <div className="ml-shop-toolbar-meta">
-                    <div style={{ fontSize: "13.5px", color: "#7d879c" }}>
-                      Menampilkan{" "}
-                      <strong style={{ color: "#1d2a38" }}>{displayedMedicines.length}</strong> produk
-                      {activeCategoryName ? (
-                        <>
-                          {" "}di <strong style={{ color: "#0f766e" }}>{activeCategoryName}</strong>
-                        </>
-                      ) : null}
-                    </div>
-
-                    <div className="ml-view-toggle ml-view-toggle-mobile">
-                      <button
-                        type="button"
-                        className={`ml-view-btn ${viewMode === "grid" ? "active" : ""}`}
-                        onClick={() => setViewMode("grid")}
-                        aria-label="Tampilan Grid"
-                        title="Tampilan Grid"
-                      >
-                        <LayoutGrid size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        className={`ml-view-btn ${viewMode === "list" ? "active" : ""}`}
-                        onClick={() => setViewMode("list")}
-                        aria-label="Tampilan List"
-                        title="Tampilan List"
-                      >
-                        <List size={15} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="ml-shop-toolbar-controls">
-                    <div className="ml-view-toggle ml-view-toggle-desktop">
-                      <button
-                        type="button"
-                        className={`ml-view-btn ${viewMode === "grid" ? "active" : ""}`}
-                        onClick={() => setViewMode("grid")}
-                        aria-label="Tampilan Grid"
-                        title="Tampilan Grid"
-                      >
-                        <LayoutGrid size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        className={`ml-view-btn ${viewMode === "list" ? "active" : ""}`}
-                        onClick={() => setViewMode("list")}
-                        aria-label="Tampilan List"
-                        title="Tampilan List"
-                      >
-                        <List size={16} />
-                      </button>
-                    </div>
-
-                    <SelectDropdown
-                      className="form-select ml-mobile-cat-select"
-                      value={selectedCategory}
-                      onChange={(e) => onSelectCategory && onSelectCategory(e.target.value)}
-                      aria-label="Pilih Kategori Produk"
-                    >
-                      <option value="">Semua Kategori</option>
-                      {categories.map((cat) => (
-                        <option key={cat.id} value={String(cat.id)}>
-                          {cat.name}
-                        </option>
-                      ))}
-                    </SelectDropdown>
-
-                    <SelectDropdown
-                      className="form-select ml-shop-sort-select"
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value)}
-                      aria-label="Urutkan Produk"
-                    >
-                      <option value="sold_desc">Urutkan: Terlaris</option>
-                      <option value="price_asc">Harga Terendah</option>
-                      <option value="price_desc">Harga Tertinggi</option>
-                      <option value="name_asc">Nama A – Z</option>
-                      <option value="stock">Stok Terbanyak</option>
-                    </SelectDropdown>
-                  </div>
                 </div>
 
-                {hasActiveFilters && (
+                {/* SLIDE-OVER FILTER DRAWER (DESKTOP) / BOTTOM SHEET (MOBILE) */}
+                {filterDrawerOpen && (
                   <div
-                    style={{
-                      display: "flex",
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                      gap: "8px",
-                      marginBottom: "16px",
-                    }}
+                    className="ml-filter-drawer-backdrop"
+                    onClick={() => setFilterDrawerOpen(false)}
                   >
-                    {activeCategoryName && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectCategory && onSelectCategory("")}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          padding: "4px 10px",
-                          borderRadius: "999px",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          border: "1px solid #99f6e4",
-                          background: "#f0fdfa",
-                          color: "#0f766e",
-                          cursor: "pointer",
-                        }}
-                      >
-                        Kategori: {activeCategoryName} <X size={12} />
-                      </button>
-                    )}
-                    {searchQuery.trim() && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onSearchChange) onSearchChange("");
-                          loadCatalog("", selectedCategory);
-                        }}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          padding: "4px 10px",
-                          borderRadius: "999px",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          border: "1px solid #99f6e4",
-                          background: "#f0fdfa",
-                          color: "#0f766e",
-                          cursor: "pointer",
-                        }}
-                      >
-                        Cari: &ldquo;{searchQuery.trim()}&rdquo; <X size={12} />
-                      </button>
-                    )}
-                    {stockOnly && (
-                      <button
-                        type="button"
-                        onClick={() => setStockOnly(false)}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          padding: "4px 10px",
-                          borderRadius: "999px",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          border: "1px solid #99f6e4",
-                          background: "#f0fdfa",
-                          color: "#0f766e",
-                          cursor: "pointer",
-                        }}
-                      >
-                        Stok Tersedia <X size={12} />
-                      </button>
-                    )}
+                    <div
+                      className="ml-filter-drawer"
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Filter Produk"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="ml-filter-drawer-handle" aria-hidden="true" />
+                      <div className="ml-filter-drawer-head">
+                        <h3>Filter Produk</h3>
+                        <button
+                          type="button"
+                          className="ml-filter-drawer-close"
+                          onClick={() => setFilterDrawerOpen(false)}
+                          aria-label="Tutup filter"
+                        >
+                          <X size={18} />
+                        </button>
+                      </div>
+
+                      <div className="ml-filter-drawer-body">
+                        <div className="ml-filter-section">
+                          <div className="ml-filter-section-label">Kategori</div>
+                          <div className="ml-filter-cat-list">
+                            <button
+                              type="button"
+                              className={`ml-filter-cat-item ${selectedCategory === "" ? "is-active" : ""}`}
+                              onClick={() => onSelectCategory && onSelectCategory("")}
+                            >
+                              <span>Semua Produk</span>
+                              {selectedCategory === "" && <Check size={15} />}
+                            </button>
+                            {categories.map((cat) => {
+                              const active = String(selectedCategory) === String(cat.id);
+                              return (
+                                <button
+                                  key={cat.id}
+                                  type="button"
+                                  className={`ml-filter-cat-item ${active ? "is-active" : ""}`}
+                                  onClick={() => onSelectCategory && onSelectCategory(String(cat.id))}
+                                >
+                                  <span>{cat.name}</span>
+                                  {active && <Check size={15} />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="ml-filter-section">
+                          <div className="ml-filter-section-label">Ketersediaan</div>
+                          <label className="ml-filter-switch-row">
+                            <span className="ml-filter-switch-text">
+                              <strong>Hanya stok tersedia</strong>
+                              <small>Sembunyikan produk yang sedang habis</small>
+                            </span>
+                            <span className={`ml-switch ${stockOnly ? "is-on" : ""}`}>
+                              <input
+                                type="checkbox"
+                                checked={stockOnly}
+                                onChange={(e) => setStockOnly(e.target.checked)}
+                              />
+                              <span className="ml-switch-thumb" />
+                            </span>
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="ml-filter-drawer-foot">
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={drawerFilterCount === 0}
+                          onClick={() => {
+                            setStockOnly(false);
+                            if (onSelectCategory) onSelectCategory("");
+                          }}
+                        >
+                          Reset
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => setFilterDrawerOpen(false)}
+                        >
+                          Lihat {displayedMedicines.length} Produk
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
 

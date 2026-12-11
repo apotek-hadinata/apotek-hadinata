@@ -127,6 +127,7 @@ module.exports = {
         name: "Sanmol Paracetamol 500 mg",
         SKU_code: "OBT-DEM-001",
         price: 4500,
+        image: "/products/sanmol-paracetamol.jpg",
         desc: "Kemasan strip isi 4 tablet. Mengandung Paracetamol 500 mg untuk menurunkan demam serta meredakan sakit kepala dan sakit gigi. Dosis dewasa: 1 tablet 3-4 kali sehari sesudah makan.",
         batches: [
           { batch_number: "BCH-SNM-26A", expiry_date: addDaysISO(55), stock: 18 },
@@ -169,6 +170,7 @@ module.exports = {
         name: "OBH Combi Batuk Berdahak Menthol Sirup 100 ml",
         SKU_code: "OBT-FLU-001",
         price: 19500,
+        image: "/products/obh-combi-menthol.jpg",
         desc: "Obat batuk hitam ekspektoran untuk mengencerkan dahak dan melegakan tenggorokan disertai gejala flu. Dewasa: 3 kali sehari 3 sendok takar (15 ml).",
         batches: [
           { batch_number: "BCH-OBH-26B", expiry_date: addDaysISO(68), stock: 15 },
@@ -211,6 +213,7 @@ module.exports = {
         name: "Enervon-C Multivitamin C 500 mg & B-Kompleks",
         SKU_code: "SUP-VIT-002",
         price: 6500,
+        image: "/products/enervon-c.jpg",
         desc: "Kemasan strip isi 4 tablet. Kombinasi Vitamin C 500 mg dan Vitamin B Kompleks untuk menjaga stamina harian dan membantu pemulihan tubuh setelah sakit. 1 tablet sehari.",
         batches: [
           { batch_number: "BCH-ENV-26C", expiry_date: addDaysISO(74), stock: 25 },
@@ -262,6 +265,7 @@ module.exports = {
         name: "Betadine Antiseptic Solution Povidone-Iodine 10% Botol 30 ml",
         SKU_code: "P3K-ANT-001",
         price: 29000,
+        image: "/products/betadine-antiseptic.jpg",
         desc: "Cairan antiseptik luka dengan Povidone-Iodine 10% untuk membunuh kuman penyebab infeksi pada luka lecet, luka iris, dan luka bakar ringan.",
         batches: [
           { batch_number: "BCH-BTD-27E", expiry_date: addDaysISO(540), stock: 30 },
@@ -293,6 +297,7 @@ module.exports = {
         name: "Bear Brand Susu Steril Kaleng 189 ml",
         SKU_code: "NUT-SUS-001",
         price: 11000,
+        image: "/products/bear-brand-steril.jpg",
         desc: "Susu sapi murni steril siap minum tanpa bahan pengawet untuk membantu menjaga kondisi tubuh dan pemulihan stamina harian.",
         batches: [
           { batch_number: "BCH-BBR-27A", expiry_date: addDaysISO(340), stock: 48 },
@@ -323,6 +328,7 @@ module.exports = {
         name: "Termometer Digital Medis Layar LCD",
         SKU_code: "ALK-MED-002",
         price: 38000,
+        image: "/products/termometer-digital.jpg",
         desc: "Kemasan 1 unit. Termometer digital akurat untuk pengukuran suhu tubuh cepat dengan layar LCD jernih dan alarm penanda selesai pengukuran.",
         batches: [
           { batch_number: "BCH-TRM-28A", expiry_date: addDaysISO(900), stock: 18 },
@@ -342,6 +348,7 @@ module.exports = {
           desc: item.desc,
           price: item.price,
           SKU_code: item.SKU_code,
+          image: item.image || null,
           status: "in stock",
           is_non_prescription: true,
           is_active: true,
@@ -352,6 +359,7 @@ module.exports = {
       if (medRecord.name !== item.name) syncUpdates.name = item.name;
       if (medRecord.desc !== item.desc) syncUpdates.desc = item.desc;
       if (Number(medRecord.price) !== Number(item.price)) syncUpdates.price = item.price;
+      if (item.image && !medRecord.image) syncUpdates.image = item.image;
       if (medRecord.is_non_prescription !== true) syncUpdates.is_non_prescription = true;
       if (medRecord.is_active !== true) syncUpdates.is_active = true;
       if (Object.keys(syncUpdates).length > 0) {

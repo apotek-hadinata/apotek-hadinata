@@ -122,7 +122,7 @@ router.post(
 router.put("/shipping/courier-status", authenticateToken, isCourier, shippingController.updateCourierStatus);
 router.get("/shipping/jobs", authenticateToken, isCourier, shippingController.getAvailableJobs);
 router.get("/shipping/my-shipments", authenticateToken, isCourier, shippingController.getMyShipments);
-router.get("/shipping/delivery-batches", authenticateToken, shippingController.getDeliveryBatches);
+router.get("/shipping/delivery-batches", authenticateToken, isCourier, shippingController.getDeliveryBatches);
 router.put("/shipping/waves/:batchId/claim", authenticateToken, isCourier, shippingController.claimDeliveryWave);
 router.put("/shipping/:id/pickup", authenticateToken, isCourier, shippingController.pickupOrder);
 router.put("/shipping/:id/status", authenticateToken, isCourier, shippingController.updateShippingStatus);

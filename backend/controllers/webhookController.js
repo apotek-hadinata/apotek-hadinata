@@ -3,6 +3,7 @@
 const crypto = require("crypto");
 const { Order, Payment, User, Notification, OrderStatusHistory } = require("../models");
 const { restockOrderFefo, finalizeReservedOrderStock } = require("../utils/fefoRestock");
+const { getOrderCode } = require("../utils/orderCode");
 
 exports.handleMidtransNotification = async (req, res, next) => {
   try {
@@ -74,19 +75,20 @@ exports.handleMidtransNotification = async (req, res, next) => {
             notes: "Pembayaran Non-Tunai Midtrans otomatis terverifikasi LUNAS via webhook; menunggu ACC Admin",
           }).catch(() => {});
 
+          const orderCode = getOrderCode(order);
           const admins = await User.findAll({ where: { role: "admin" }, attributes: ["id"] });
           await Notification.bulkCreate([
             {
               user_id: order.user_id,
-              title: "Pembayaran Pesanan Lunas",
-              message: "Pembayaran pesanan Anda telah otomatis terverifikasi lunas dan segera dikonfirmasi oleh apotek.",
+              title: `Pembayaran Lunas · ${orderCode}`,
+              message: `Pembayaran pesanan ${orderCode} telah otomatis terverifikasi lunas dan segera dikonfirmasi oleh apotek.`,
               type: "order_status",
               order_id: order.id,
             },
             ...admins.map((a) => ({
               user_id: a.id,
-              title: `Pembayaran Lunas · Pesanan ${order.id}`,
-              message: `Pembayaran Pesanan ${order.id} telah lunas otomatis dan siap disiapkan.`,
+              title: `Pembayaran Lunas · ${orderCode}`,
+              message: `Pembayaran pesanan ${orderCode} telah lunas otomatis dan siap disiapkan.`,
               type: "order_status",
               order_id: order.id,
             })),

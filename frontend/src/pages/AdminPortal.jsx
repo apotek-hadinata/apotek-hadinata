@@ -261,7 +261,6 @@ export const AdminPortal = () => {
               <div className="admin-brand-title">
                 Apotek <span>Hadinata</span>
               </div>
-              <div className="admin-brand-sub">Panel Admin</div>
             </div>
           </div>
 

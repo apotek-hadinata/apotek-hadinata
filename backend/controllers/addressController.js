@@ -2,6 +2,26 @@
 
 const { CustomerAddress, sequelize } = require("../models");
 const { isValidPersonName, isValidPhone } = require("../utils/inputValidators");
+const { calculateShippingEstimate } = require("../utils/shippingCalculator");
+
+const validateAddressRange = async ({ latitude, longitude, transaction }) => {
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return { ok: true };
+  const estimate = await calculateShippingEstimate({
+    latitude: lat,
+    longitude: lng,
+    subtotal: 0,
+    transaction,
+  });
+  if (estimate.is_within_range === false) {
+    return {
+      ok: false,
+      message: `Lokasi alamat berada di luar jangkauan pengantaran maksimal ${estimate.max_distance_km} km dari apotek (${estimate.distance_km} km).`,
+    };
+  }
+  return { ok: true };
+};
 
 // 1. Ambil Semua Alamat Tersimpan Milik Pengguna
 exports.getMyAddresses = async (req, res, next) => {
@@ -80,6 +100,25 @@ exports.createAddress = async (req, res, next) => {
       );
     }
 
+    const finalLat =
+      latitude !== undefined && latitude !== null && Number.isFinite(Number(latitude))
+        ? Number(latitude)
+        : -2.5332;
+    const finalLng =
+      longitude !== undefined && longitude !== null && Number.isFinite(Number(longitude))
+        ? Number(longitude)
+        : 112.9561;
+
+    const rangeCheck = await validateAddressRange({
+      latitude: finalLat,
+      longitude: finalLng,
+      transaction: t,
+    });
+    if (!rangeCheck.ok) {
+      await t.rollback();
+      return res.status(400).json({ message: rangeCheck.message });
+    }
+
     const newAddress = await CustomerAddress.create(
       {
         user_id: userId,
@@ -87,8 +126,8 @@ exports.createAddress = async (req, res, next) => {
         recipient_name: String(recipient_name).trim(),
         recipient_phone: String(recipient_phone).trim(),
         address: String(address).trim(),
-        latitude: Number(latitude) || -2.5332,
-        longitude: Number(longitude) || 112.9561,
+        latitude: finalLat,
+        longitude: finalLng,
         is_default: makeDefault,
       },
       { transaction: t }
@@ -146,6 +185,20 @@ exports.updateAddress = async (req, res, next) => {
       });
     }
 
+    const nextLat = latitude !== undefined ? Number(latitude) : existing.latitude;
+    const nextLng = longitude !== undefined ? Number(longitude) : existing.longitude;
+    if (latitude !== undefined || longitude !== undefined) {
+      const rangeCheck = await validateAddressRange({
+        latitude: nextLat,
+        longitude: nextLng,
+        transaction: t,
+      });
+      if (!rangeCheck.ok) {
+        await t.rollback();
+        return res.status(400).json({ message: rangeCheck.message });
+      }
+    }
+
     if (is_default) {
       await CustomerAddress.update(
         { is_default: false },
@@ -159,8 +212,8 @@ exports.updateAddress = async (req, res, next) => {
         recipient_name: recipient_name !== undefined ? String(recipient_name).trim() : existing.recipient_name,
         recipient_phone: recipient_phone !== undefined ? String(recipient_phone).trim() : existing.recipient_phone,
         address: address !== undefined ? String(address).trim() : existing.address,
-        latitude: latitude !== undefined ? Number(latitude) : existing.latitude,
-        longitude: longitude !== undefined ? Number(longitude) : existing.longitude,
+        latitude: nextLat,
+        longitude: nextLng,
         is_default: is_default !== undefined ? Boolean(is_default) : existing.is_default,
       },
       { transaction: t }
@@ -194,6 +247,16 @@ exports.setDefaultAddress = async (req, res, next) => {
     if (!target) {
       await t.rollback();
       return res.status(404).json({ message: "Data alamat tidak ditemukan." });
+    }
+
+    const rangeCheck = await validateAddressRange({
+      latitude: target.latitude,
+      longitude: target.longitude,
+      transaction: t,
+    });
+    if (!rangeCheck.ok) {
+      await t.rollback();
+      return res.status(400).json({ message: rangeCheck.message });
     }
 
     await CustomerAddress.update(

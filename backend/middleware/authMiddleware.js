@@ -40,11 +40,11 @@ exports.authenticateToken = async (req, res, next) => {
         });
       }
 
-      // Tempelkan data token ke request agar bisa dibaca oleh controller selanjutnya
+      // Gunakan role & email aktual dari DB agar perubahan hak akses oleh Admin langsung berlaku
       req.user = {
-        id: decoded.id,
-        email: decoded.email,
-        role: decoded.role,
+        id: userCheck.id,
+        email: userCheck.email,
+        role: userCheck.role,
       };
 
       next();

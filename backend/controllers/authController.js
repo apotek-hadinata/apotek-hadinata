@@ -108,11 +108,14 @@ exports.register = async (req, res, next) => {
       });
     }
 
-    if (otp_code !== undefined) {
-      const otpCheck = verifyRegisterOtp(phone, otp_code);
-      if (!otpCheck.ok) {
-        return res.status(400).json({ message: otpCheck.message });
-      }
+    if (!otp_code || !String(otp_code).trim()) {
+      return res.status(400).json({
+        message: "Kode OTP WhatsApp wajib diisi. Minta kode OTP terlebih dahulu sebelum mendaftar.",
+      });
+    }
+    const otpCheck = verifyRegisterOtp(phone, otp_code);
+    if (!otpCheck.ok) {
+      return res.status(400).json({ message: otpCheck.message });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);

@@ -63,7 +63,6 @@ export const CourierPortal = () => {
               <div className="portal-brand-title">
                 Apotek <span>Hadinata</span>
               </div>
-              <div className="portal-brand-sub">Portal Kurir</div>
             </div>
           </div>
 

@@ -57,6 +57,7 @@ const formatNotifText = (text, role) => {
     .replace(/\bStok obat\b/gi, "Stok")
     .replace(/\bobat\b/gi, (m, offset, str) => (/Stok .* pada/i.test(str) ? "produk" : m))
     .replace(/\bED:/gi, "Kedaluwarsa:")
+    .replace(/\bUrutan\s*#(\d+)\b/gi, "Urutan $1")
     .replace(/\bPesanan\s*#(\d+)/gi, "Pesanan $1")
     .replace(/\s+#(\d+)\b/g, " Pesanan $1");
 

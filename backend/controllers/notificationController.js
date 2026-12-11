@@ -1,5 +1,61 @@
 "use strict";
-const { Notification, sequelize } = require("../models");
+const { Notification, Order, sequelize } = require("../models");
+const { getOrderCode } = require("../utils/orderCode");
+
+const replaceLegacyOrderRef = (text, orderId, orderCode) => {
+  if (!text || !orderId || !orderCode) return text;
+  const raw = String(text);
+  if (raw.includes(orderCode)) return raw;
+
+  const escapedId = String(orderId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return raw
+    .replace(
+      new RegExp(`Pesanan\\s+Online\\s+Baru\\s*#?${escapedId}\\b`, "gi"),
+      `Pesanan Baru · ${orderCode}`
+    )
+    .replace(
+      new RegExp(`Pembayaran\\s+Lunas\\s*#?${escapedId}\\s*Siap\\s+ACC`, "gi"),
+      `Pembayaran Lunas · ${orderCode}`
+    )
+    .replace(
+      new RegExp(`·\\s*Pesanan\\s*#?${escapedId}\\b`, "gi"),
+      `· ${orderCode}`
+    )
+    .replace(
+      new RegExp(`(?<!Urutan\\s)\\b(Pesanan)\\s*#?${escapedId}\\b`, "gi"),
+      `$1 ${orderCode}`
+    )
+    .replace(new RegExp(`(?<!Urutan\\s)#${escapedId}\\b`, "g"), orderCode);
+};
+
+const serializeNotification = (notifInstance) => {
+  const plain = notifInstance.toJSON ? notifInstance.toJSON() : { ...notifInstance };
+  const orderCode = plain.Order ? getOrderCode(plain.Order) : null;
+  let title = plain.title;
+  let message = plain.message;
+
+  if (orderCode && plain.order_id) {
+    title = replaceLegacyOrderRef(title, plain.order_id, orderCode);
+    message = replaceLegacyOrderRef(message, plain.order_id, orderCode);
+    if (
+      (plain.type === "order_status" || plain.type === "new_order") &&
+      title &&
+      !String(title).includes(orderCode)
+    ) {
+      title = `${title} · ${orderCode}`;
+    }
+  }
+
+  delete plain.Order;
+  return {
+    ...plain,
+    order_code: orderCode,
+    title,
+    message,
+  };
+};
+
+exports.serializeNotification = serializeNotification;
 
 // 1. Ambil Semua Notifikasi Milik User yang Sedang Login (Read)
 exports.getMyNotifications = async (req, res, next) => {
@@ -10,12 +66,13 @@ exports.getMyNotifications = async (req, res, next) => {
     // Diurutkan dari yang paling baru masuk (terbaru ke terlama)
     const notifications = await Notification.findAll({
       where: { user_id: userId },
+      include: [{ model: Order, attributes: ["id", "order_code", "createdAt"] }],
       order: [["createdAt", "DESC"]],
     });
 
     return res.status(200).json({
       status: "success",
-      data: notifications,
+      data: notifications.map(serializeNotification),
     });
   } catch (error) {
     next(error);

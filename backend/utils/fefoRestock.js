@@ -1,6 +1,7 @@
 "use strict";
 
 const { Order, OrderItem, OrderItemBatch, MedicineBatch, StockLog } = require("../models");
+const { getOrderCode } = require("./orderCode");
 
 /**
  * Kembalikan stok obat yang telah terpotong/ditahan pada pesanan kembali ke kloter batch asal (FEFO).
@@ -28,6 +29,7 @@ const restockOrderFefo = async ({
     return [];
   }
 
+  const orderCode = getOrderCode(order);
   const restockLogs = [];
 
   for (const item of order.items) {
@@ -53,7 +55,7 @@ const restockOrderFefo = async ({
             quantity: alloc.quantity,
             stock_before: prevStock,
             stock_after: nextStock,
-            notes: `${notePrefix} Pesanan #${order.id} ke kloter ${batch.batch_number}`,
+            notes: `${notePrefix} Pesanan ${orderCode} ke kloter ${batch.batch_number}`,
           });
         }
       }
@@ -84,7 +86,7 @@ const restockOrderFefo = async ({
           quantity: item.quantity,
           stock_before: prevStock,
           stock_after: nextStock,
-          notes: `${notePrefix} Pesanan #${order.id} ke kloter ${fallbackBatches[0].batch_number}`,
+          notes: `${notePrefix} Pesanan ${orderCode} ke kloter ${fallbackBatches[0].batch_number}`,
         });
       }
     }

@@ -5,6 +5,7 @@ import { printOrderReceipt } from "../utils/printReceipt";
 import { downloadExcelCsv } from "../utils/exportCsv";
 import { SelectDropdown } from "../components/SelectDropdown";
 import { getPaymentMethodInfo } from "../utils/paymentLabel";
+import { formatOrderCode, matchesOrderSearch } from "../utils/orderCode";
 import { AdminDateFilterBar } from "../components/AdminDateFilterBar";
 import { Pagination } from "../components/Pagination";
 import { paginateList } from "../utils/paginate";
@@ -79,28 +80,36 @@ export const AdminOrders = () => {
     return () => clearInterval(interval);
   }, []);
 
+  const getOrderLabel = (orderId) => {
+    const found =
+      (selectedOrder && selectedOrder.id === orderId ? selectedOrder : null) ||
+      orders.find((o) => o.id === orderId);
+    return formatOrderCode(found || orderId);
+  };
+
   const handleUpdateStatus = async (orderId, newStatus, paymentStatus) => {
+    const orderCode = getOrderLabel(orderId);
     const confirmMeta = {
       processing: {
-        title: `Terima & Siapkan Pesanan ${orderId}?`,
+        title: `Terima & Siapkan ${orderCode}?`,
         message: "Pesanan masuk tahap disiapkan. Klik 'Siap Diantar' setelah paket selesai dikemas.",
         confirmText: "Ya, Terima & Siapkan",
         variant: "primary",
       },
       ready_to_ship: {
-        title: `Tandai Pesanan ${orderId} Siap Diantar?`,
+        title: `Tandai ${orderCode} Siap Diantar?`,
         message: "Pastikan pesanan sudah dikemas. Kurir akan menerima notifikasi pengambilan.",
         confirmText: "Ya, Siap Diantar",
         variant: "primary",
       },
       completed: {
-        title: `Selesaikan Pesanan ${orderId}?`,
+        title: `Selesaikan ${orderCode}?`,
         message: "Tandai pesanan ini sebagai Selesai & Lunas.",
         confirmText: "Ya, Tandai Selesai",
         variant: "primary",
       },
       cancelled: {
-        title: `Batalkan Pesanan ${orderId}?`,
+        title: `Batalkan ${orderCode}?`,
         message: "Stok produk yang dipesan akan dikembalikan otomatis.",
         confirmText: "Ya, Batalkan",
         variant: "danger",
@@ -117,12 +126,12 @@ export const AdminOrders = () => {
       await api.updateOrderStatus(orderId, newStatus, paymentStatus);
 
       const successLabels = {
-        processing: `Pesanan ${orderId} diterima. Siapkan paket lalu klik "Siap Diantar".`,
-        ready_to_ship: `Pesanan ${orderId} siap diantar oleh kurir.`,
-        completed: `Pesanan ${orderId} selesai.`,
-        cancelled: `Pesanan ${orderId} dibatalkan dan stok dikembalikan.`,
+        processing: `${orderCode} diterima. Siapkan paket lalu klik "Siap Diantar".`,
+        ready_to_ship: `${orderCode} siap diantar oleh kurir.`,
+        completed: `${orderCode} selesai.`,
+        cancelled: `${orderCode} dibatalkan dan stok dikembalikan.`,
       };
-      notify("success", successLabels[newStatus] || `Status pesanan ${orderId} diperbarui.`);
+      notify("success", successLabels[newStatus] || `Status pesanan ${orderCode} diperbarui.`);
 
       await loadOrders();
 
@@ -138,9 +147,10 @@ export const AdminOrders = () => {
   };
 
   const handleConfirmFailedReturn = async (orderId) => {
+    const orderCode = getOrderLabel(orderId);
     const ok = await confirm({
-      title: `Konfirmasi Pengembalian Paket ${orderId}?`,
-      message: `Pastikan paket gagal antar ${orderId} sudah kembali ke apotek sebelum memulihkan stok.`,
+      title: `Konfirmasi Pengembalian Paket ${orderCode}?`,
+      message: `Pastikan paket gagal antar ${orderCode} sudah kembali ke apotek sebelum memulihkan stok.`,
       confirmText: "Ya, Konfirmasi Kembali",
       variant: "warning",
     });
@@ -148,7 +158,7 @@ export const AdminOrders = () => {
     try {
       setActionId(orderId);
       const res = await api.confirmFailedPackageReturn(orderId);
-      notify("success", res?.message || `Paket gagal ${orderId} dikonfirmasi kembali & stok dipulihkan.`);
+      notify("success", res?.message || `Paket gagal ${orderCode} dikonfirmasi kembali & stok dipulihkan.`);
       await loadOrders();
       if (selectedOrder && selectedOrder.id === orderId) {
         const detail = await api.getOrderById(orderId);
@@ -238,12 +248,19 @@ export const AdminOrders = () => {
     }
   };
 
-  // Daily-filtered orders (KPIs and status tab counts sync to selected day/period)
+  // Reset halaman ke 1 saat filter/pencarian berubah agar hasil tidak tersesat di halaman kosong
+  useEffect(() => {
+    setOrderPage(1);
+  }, [datePreset, customDate, statusFilter, paymentFilter, searchQuery]);
+
+  // Saat admin mengetik pencarian, cari lintas semua tanggal agar pesanan kemarin/minggu lalu langsung ketemu
+  const hasSearch = Boolean(searchQuery.trim());
   const ordersByDate = orders.filter((ord) =>
     matchesDateFilter(ord.createdAt, datePreset, customDate)
   );
+  const searchSourceOrders = hasSearch ? orders : ordersByDate;
 
-  const filteredOrders = ordersByDate.filter((ord) => {
+  const filteredOrders = searchSourceOrders.filter((ord) => {
     if (statusFilter !== "all") {
       if (statusFilter === "pending" && !["pending", "pending_payment", "paid"].includes(ord.order_status)) {
         return false;
@@ -269,12 +286,8 @@ export const AdminOrders = () => {
       if (paymentFilter === "TRANSFER" && !label.startsWith("Transfer")) return false;
     }
 
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const customerName = (ord.recipient_name || ord.customer?.name || ord.User?.name || "").toLowerCase();
-      const addr = (ord.shipping_address || ord.Shipping?.shipping_address || "").toLowerCase();
-      const idMatch = String(ord.id).includes(q);
-      return idMatch || customerName.includes(q) || addr.includes(q);
+    if (hasSearch) {
+      return matchesOrderSearch(ord, searchQuery);
     }
 
     return true;
@@ -282,12 +295,16 @@ export const AdminOrders = () => {
 
   const paginatedOrders = paginateList(filteredOrders, orderPage, 15);
 
+  const statusCountBase = hasSearch
+    ? orders.filter((ord) => matchesOrderSearch(ord, searchQuery))
+    : ordersByDate;
+
   // Counts for status filter pills
-  const waitingAccCount = ordersByDate.filter((o) => ["pending", "pending_payment", "paid"].includes(o.order_status)).length;
-  const prepOrReadyCount = ordersByDate.filter((o) => ["processing", "ready_to_ship"].includes(o.order_status)).length;
-  const shippingCount = ordersByDate.filter((o) => o.order_status === "shipping").length;
-  const completedOrders = ordersByDate.filter((o) => o.order_status === "completed");
-  const cancelledCount = ordersByDate.filter((o) => ["cancelled", "rejected", "expired"].includes(o.order_status)).length;
+  const waitingAccCount = statusCountBase.filter((o) => ["pending", "pending_payment", "paid"].includes(o.order_status)).length;
+  const prepOrReadyCount = statusCountBase.filter((o) => ["processing", "ready_to_ship"].includes(o.order_status)).length;
+  const shippingCount = statusCountBase.filter((o) => o.order_status === "shipping").length;
+  const completedOrders = statusCountBase.filter((o) => o.order_status === "completed");
+  const cancelledCount = statusCountBase.filter((o) => ["cancelled", "rejected", "expired"].includes(o.order_status)).length;
 
   const handleExportOrdersCsv = () => {
     if (filteredOrders.length === 0) {
@@ -316,7 +333,7 @@ export const AdminOrders = () => {
       "Total (Rp)",
     ];
     const rows = filteredOrders.map((o) => [
-      `Pesanan ${o.id}`,
+      formatOrderCode(o),
       o.createdAt
         ? new Date(o.createdAt).toLocaleString("id-ID", {
             day: "2-digit",
@@ -420,7 +437,7 @@ export const AdminOrders = () => {
         >
           <div className="admin-filter-pills has-mobile-select">
             {[
-              { key: "all", label: "Semua", count: ordersByDate.length },
+              { key: "all", label: "Semua", count: statusCountBase.length },
               { key: "pending", label: "Perlu Diproses", count: waitingAccCount },
               { key: "processing", label: "Diproses", count: prepOrReadyCount },
               { key: "shipping", label: "Diantar", count: shippingCount },
@@ -447,7 +464,7 @@ export const AdminOrders = () => {
                 onChange={(e) => setStatusFilter(e.target.value)}
                 aria-label="Filter status pesanan"
               >
-                <option value="all">Semua Status ({ordersByDate.length})</option>
+                <option value="all">Semua Status ({statusCountBase.length})</option>
                 <option value="pending">Perlu Diproses ({waitingAccCount})</option>
                 <option value="processing">Diproses ({prepOrReadyCount})</option>
                 <option value="shipping">Diantar ({shippingCount})</option>
@@ -471,7 +488,7 @@ export const AdminOrders = () => {
               <input
                 type="text"
                 className="form-input admin-orders-search"
-                placeholder="Cari pesanan, nama, alamat..."
+                placeholder="Cari kode HDN, nama, no. HP, alamat..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -488,6 +505,33 @@ export const AdminOrders = () => {
           </div>
         </div>
       </div>
+
+      {hasSearch && datePreset !== "all" && (
+        <div
+          style={{
+            fontSize: "0.78rem",
+            color: "#475569",
+            marginBottom: "10px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            flexWrap: "wrap",
+          }}
+        >
+          <span>
+            Mencari <strong>&ldquo;{searchQuery.trim()}&rdquo;</strong> lintas semua tanggal ({filteredOrders.length} hasil ditemukan).
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ padding: "2px 8px", fontSize: "0.74rem" }}
+            onClick={() => setSearchQuery("")}
+          >
+            Reset cari
+          </button>
+        </div>
+      )}
 
       {notification.message && (
         <div
@@ -540,8 +584,8 @@ export const AdminOrders = () => {
                 return (
                   <tr key={ord.id}>
                     <td>
-                      <div style={{ fontWeight: 800, color: "var(--color-text-main)" }}>
-                        Pesanan {ord.id}
+                      <div style={{ fontWeight: 800, color: "var(--color-text-main)", fontVariantNumeric: "tabular-nums" }}>
+                        {formatOrderCode(ord)}
                       </div>
                       <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginTop: "2px" }}>
                         {new Date(ord.createdAt).toLocaleString("id-ID", {
@@ -735,7 +779,7 @@ export const AdminOrders = () => {
                 <article key={ord.id} className="amo-card">
                   <div className="amo-head">
                     <div className="amo-head-id">
-                      <strong>Pesanan {ord.id}</strong>
+                      <strong style={{ fontVariantNumeric: "tabular-nums" }}>{formatOrderCode(ord)}</strong>
                       <span className="amo-time">{orderDateStr}</span>
                     </div>
                     <div className="amo-head-badge">{renderStatusBadge(ord.order_status, ord)}</div>
@@ -892,7 +936,9 @@ export const AdminOrders = () => {
           <div className="modal-container" style={{ maxWidth: "660px" }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <h3 style={{ fontSize: "1.1rem" }}>Pesanan {selectedOrder.id}</h3>
+                <h3 style={{ fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}>
+                  {formatOrderCode(selectedOrder)}
+                </h3>
                 <span style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
                   {new Date(selectedOrder.createdAt).toLocaleString("id-ID", {
                     day: "2-digit",

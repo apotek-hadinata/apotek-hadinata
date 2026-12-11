@@ -381,7 +381,7 @@ export const RegisterPage = () => {
                 }}
               >
                 <div style={{ fontWeight: 700, color: "#166534", marginBottom: "2px" }}>
-                  Kode OTP (Demo):
+                  Kode OTP:
                 </div>
                 <code style={{ fontSize: "0.95rem", fontWeight: 800, color: "#15803d" }}>
                   {demoOtp}

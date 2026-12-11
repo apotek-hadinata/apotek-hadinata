@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
 import { getPaymentMethodInfo } from "../utils/paymentLabel";
+import { formatOrderCode } from "../utils/orderCode";
 import { Pagination } from "../components/Pagination";
 import { paginateList } from "../utils/paginate";
 import { sanitizePersonName } from "../utils/inputSanitizers";
@@ -26,14 +27,14 @@ const checkIsCod = (order) => {
   return getPaymentMethodInfo(payment).isCod;
 };
 
-const formatWhatsAppUrl = (phone, recipientName, orderId) => {
+const formatWhatsAppUrl = (phone, recipientName, orderCode) => {
   if (!phone || phone === "-") return null;
   let digits = String(phone).replace(/[^0-9]/g, "");
   if (digits.startsWith("0")) {
     digits = `62${digits.slice(1)}`;
   }
   const text = encodeURIComponent(
-    `Halo ${recipientName || "Kak"}, saya kurir Apotek Hadinata sedang mengantarkan paket Pesanan ${orderId}.`
+    `Halo ${recipientName || "Kak"}, saya kurir Apotek Hadinata sedang mengantarkan paket pesanan ${orderCode}.`
   );
   return `https://wa.me/${digits}?text=${text}`;
 };
@@ -357,11 +358,12 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
       if (res?.courier_status) {
         setCourierStatus(res.courier_status);
       }
+      const shipOrderCode = formatOrderCode(ship.Order || ship.order_id, ship.createdAt);
       setMessage(
         res?.message ||
           (status === "delivered"
-            ? `Pengantaran ${ship.order_id} selesai & nota digital dikirim via WhatsApp.`
-            : `Pengantaran ${ship.order_id} dicatat gagal. Kembalikan paket ke Admin di apotek.`)
+            ? `Pengantaran ${shipOrderCode} selesai & nota digital dikirim via WhatsApp.`
+            : `Pengantaran ${shipOrderCode} dicatat gagal. Kembalikan paket ke Admin di apotek.`)
       );
       await loadData();
       setActiveTab("history");
@@ -724,11 +726,12 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
               <div className="cr-card-grid">
                 {availableJobs.map((job) => {
                   const ord = job.Order || {};
+                  const orderCode = formatOrderCode(ord.id ? ord : job.order_id, ord.createdAt || job.createdAt);
                   const recipientName = ord.recipient_name || ord.customer?.name || ord.User?.name || "Pelanggan";
                   const recipientPhone = ord.recipient_phone || ord.customer?.phone || ord.User?.phone || "-";
                   const isCod = checkIsCod(ord);
                   const items = ord.items || ord.OrderItems || [];
-                  const waUrl = formatWhatsAppUrl(recipientPhone, recipientName, job.order_id);
+                  const waUrl = formatWhatsAppUrl(recipientPhone, recipientName, orderCode);
                   const batch = job.deliveryBatch || job.DeliveryBatch || null;
                   const isReadyToShip = ord.order_status === "ready_to_ship";
                   const todayLocal = (() => {
@@ -757,14 +760,14 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                           {isReadyToShip && !isFutureSchedule && (
                             <input
                               type="checkbox"
-                              aria-label={`Pilih Pesanan ${job.order_id}`}
+                              aria-label={`Pilih ${orderCode}`}
                               checked={isSelected}
                               onChange={() => toggleSelectJob(job.id)}
                               style={{ marginTop: "3px", cursor: "pointer" }}
                             />
                           )}
                           <div>
-                            <div className="cr-card-id">Pesanan {job.order_id}</div>
+                            <div className="cr-card-id">{orderCode}</div>
                             <div className="cr-card-sub">
                               Urutan {job.route_order || 1}
                               {batch ? ` · Shift ${batch.batch_number}` : ""}
@@ -858,10 +861,11 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                 .sort((a, b) => (a.route_order || 999) - (b.route_order || 999) || (a.distance || 999) - (b.distance || 999) || a.id - b.id)
                 .map((ship, idx) => {
                 const ord = ship.Order || {};
+                const orderCode = formatOrderCode(ord.id ? ord : ship.order_id, ord.createdAt || ship.createdAt);
                 const recipientName = ord.recipient_name || ord.customer?.name || ord.User?.name || "Pelanggan";
                 const recipientPhone = ord.recipient_phone || ord.customer?.phone || ord.User?.phone || "-";
                 const isCod = checkIsCod(ord);
-                const waUrl = formatWhatsAppUrl(recipientPhone, recipientName, ship.order_id);
+                const waUrl = formatWhatsAppUrl(recipientPhone, recipientName, orderCode);
                 const mapsUrl = buildGoogleMapsUrl(ship);
                 const batch = ship.deliveryBatch || ship.DeliveryBatch || null;
                 const items = ord.items || ord.OrderItems || [];
@@ -876,7 +880,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                           {idx + 1}
                         </span>
                         <div>
-                          <div className="cr-card-id">Pesanan {ship.order_id}</div>
+                          <div className="cr-card-id">{orderCode}</div>
                           <div className="cr-card-sub">
                             Urutan {idx + 1}
                             {ship.distance ? ` · ${ship.distance} km` : ""}
@@ -991,6 +995,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                 {paginatedHistory.items.map((ship) => {
                   const isDelivered = ship.shipping_status === "delivered";
                   const ord = ship.Order || {};
+                  const orderCode = formatOrderCode(ord.id ? ord : ship.order_id, ord.createdAt || ship.createdAt);
                   const isCod = checkIsCod(ord);
                   const recipientName = ord.recipient_name || ord.customer?.name || ord.User?.name || "Pelanggan";
                   const orderBadge = getOrderStatusBadge(ord.order_status, ship.shipping_status);
@@ -1003,7 +1008,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                     <article key={ship.id} className="cr-history-card">
                       <div className="cr-card-top">
                         <div>
-                          <div className="cr-card-id">Pesanan {ship.order_id}</div>
+                          <div className="cr-card-id">{orderCode}</div>
                           <div className="cr-card-sub">
                             {formatDateShort(ship.delivered_at || ship.updatedAt)}
                           </div>
@@ -1122,8 +1127,8 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
             <div className="modal-header">
               <h3>
                 {proofModal.status === "delivered"
-                  ? `Bukti Serah Terima Pesanan ${proofModal.ship.order_id}`
-                  : `Laporan Gagal Antar Pesanan ${proofModal.ship.order_id}`}
+                  ? `Bukti Serah Terima ${formatOrderCode(proofModal.ship.Order || proofModal.ship.order_id, proofModal.ship.createdAt)}`
+                  : `Laporan Gagal Antar ${formatOrderCode(proofModal.ship.Order || proofModal.ship.order_id, proofModal.ship.createdAt)}`}
               </h3>
               <button
                 type="button"

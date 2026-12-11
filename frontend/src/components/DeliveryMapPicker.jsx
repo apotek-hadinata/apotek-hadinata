@@ -28,6 +28,7 @@ export const DeliveryMapPicker = ({
   const mapRef = useRef(null);
   const destMarkerRef = useRef(null);
   const onSelectRef = useRef(onSelectLocation);
+  const pinRequestIdRef = useRef(0);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -40,6 +41,7 @@ export const DeliveryMapPicker = ({
   }, [onSelectLocation]);
 
   const handlePinPicked = async (lat, lng) => {
+    const reqId = ++pinRequestIdRef.current;
     const cleanLat = Number(Number(lat).toFixed(6));
     const cleanLng = Number(Number(lng).toFixed(6));
     if (onSelectRef.current) {
@@ -54,6 +56,7 @@ export const DeliveryMapPicker = ({
     try {
       setResolvingPin(true);
       const res = await api.reverseGeocode(cleanLat, cleanLng);
+      if (reqId !== pinRequestIdRef.current) return;
       const resolvedAddr = res?.data?.address || null;
       if (resolvedAddr && onSelectRef.current) {
         onSelectRef.current({
@@ -67,7 +70,9 @@ export const DeliveryMapPicker = ({
     } catch {
       // biarkan koordinat tetap aktif meski reverse geocode gagal
     } finally {
-      setResolvingPin(false);
+      if (reqId === pinRequestIdRef.current) {
+        setResolvingPin(false);
+      }
     }
   };
 
@@ -223,6 +228,8 @@ export const DeliveryMapPicker = ({
               type="button"
               className="dmp-result-item"
               onClick={() => {
+                pinRequestIdRef.current += 1;
+                setResolvingPin(false);
                 setSearchResults([]);
                 setSearchQuery(item.short_name);
                 if (onSelectLocation) {

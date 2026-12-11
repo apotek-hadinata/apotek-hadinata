@@ -35,7 +35,7 @@ const FAQ_ITEMS = [
     category: "delivery",
     question: "Wilayah mana saja yang terjangkau layanan antar kurir?",
     answer:
-      "Kurir Apotek Hadinata melayani wilayah Sampit dan sekitarnya hingga jarak 25 km dari gerai Jl. Jenderal Sudirman No. 12.",
+      "Kurir Apotek Hadinata melayani wilayah Sampit dan sekitarnya hingga jarak 25 km dari gerai Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kotawaringin Timur.",
   },
   {
     id: "jadwal-ongkir",

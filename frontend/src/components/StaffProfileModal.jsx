@@ -14,7 +14,6 @@ import {
   Eye,
   EyeOff,
   Truck,
-  BadgeCheck,
 } from "lucide-react";
 
 const getInitials = (name) => {
@@ -119,12 +118,6 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
               <div className="prof-identity-text">
                 <div className="prof-identity-name">{user?.name || "Akun Petugas"}</div>
                 <div className="prof-identity-email">{user?.email || "-"}</div>
-                {roleLabel && (
-                  <div className="prof-identity-phone is-role">
-                    <BadgeCheck size={12} strokeWidth={1.8} style={{ color: "#0f766e" }} />
-                    <span>{roleLabel}</span>
-                  </div>
-                )}
               </div>
               <button
                 type="button"
@@ -260,13 +253,6 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                       <div className="prof-verified-value">{user?.name || "-"}</div>
                     </div>
                   )}
-                  <div className="prof-verified-card">
-                    <div className="prof-verified-label">
-                      <BadgeCheck size={13} strokeWidth={1.7} />
-                      <span>Peran Akun</span>
-                    </div>
-                    <div className="prof-verified-value">{roleLabel || "-"}</div>
-                  </div>
                   {user?.license_plate && (
                     <div className="prof-verified-card">
                       <div className="prof-verified-label">
@@ -279,7 +265,7 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                   {user?.address && (
                     <div
                       className="prof-verified-card"
-                      style={{ gridColumn: user?.license_plate ? "auto" : "1 / -1" }}
+                      style={{ gridColumn: "1 / -1" }}
                     >
                       <div className="prof-verified-label">
                         <span>Alamat</span>

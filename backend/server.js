@@ -19,6 +19,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 
 // Header keamanan HTTP dasar
 app.use((req, res, next) => {
@@ -106,6 +107,13 @@ app.use((err, req, res, next) => {
 
 const startServer = async () => {
   try {
+    if (
+      process.env.NODE_ENV === "production" &&
+      (!process.env.JWT_SECRET ||
+        process.env.JWT_SECRET === "apotek_hadinata_capstone_secret_key_2026")
+    ) {
+      throw new Error("JWT_SECRET wajib diisi dengan kunci rahasia acak yang kuat di mode production.");
+    }
     await sequelize.authenticate();
     console.log("Database MySQL berhasil terhubung dengan aman.");
 

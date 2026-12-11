@@ -1,4 +1,5 @@
 // Clean Pharmacy Invoice & POS Thermal Receipt Print Utility — Apotek Hadinata
+import { formatOrderCode } from "./orderCode";
 
 const escapeHtml = (str = "") =>
   String(str)
@@ -23,6 +24,7 @@ export function printOrderReceipt(
   }
 
   const items = order.items || order.OrderItems || [];
+  const orderCode = formatOrderCode(order);
   const createdStr = order.createdAt
     ? new Date(order.createdAt).toLocaleString("id-ID", {
         day: "2-digit",
@@ -75,7 +77,7 @@ export function printOrderReceipt(
     <html lang="id">
     <head>
       <meta charset="UTF-8" />
-      <title>Nota ${order.id} — Apotek Hadinata</title>
+      <title>Nota ${escapeHtml(orderCode)} — Apotek Hadinata</title>
       <style>
         body { font-family: 'Segoe UI', Arial, sans-serif; color: #111915; margin: 0; padding: 28px; font-size: 13px; }
         .sheet { max-width: 640px; margin: 0 auto; border: 1px solid #cfd6cd; padding: 24px; border-radius: 6px; }
@@ -110,7 +112,7 @@ export function printOrderReceipt(
             <div class="muted">Telp/WA: (+62) 812-7878-5387</div>
           </div>
           <div style="text-align: right;">
-            <div style="font-size: 15px; font-weight: 800;">NOTA ${order.id}</div>
+            <div style="font-size: 15px; font-weight: 800;">NOTA ${escapeHtml(orderCode)}</div>
             <div class="muted">${escapeHtml(createdStr)}</div>
             <div style="margin-top: 5px;">
               <span class="badge">${order.payment_status === "paid" ? "LUNAS" : "BELUM LUNAS"}</span>

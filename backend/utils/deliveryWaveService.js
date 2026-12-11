@@ -13,6 +13,7 @@ const {
   sequelize,
 } = require("../models");
 const { restockOrderFefo } = require("./fefoRestock");
+const { getOrderCode } = require("./orderCode");
 
 const parseTimeMinutes = (hhmm, fallback) => {
   if (!hhmm || typeof hhmm !== "string" || !hhmm.includes(":")) return fallback;
@@ -384,11 +385,12 @@ const releaseExpiredMidtransOrders = async () => {
         { transaction: t }
       ).catch(() => {});
 
+      const expiredOrderCode = getOrderCode(freshOrder);
       await Notification.create(
         {
           user_id: freshOrder.user_id,
-          title: "Pesanan Kedaluwarsa",
-          message: "Batas waktu pembayaran 30 menit untuk pesanan Anda telah berakhir. Pesanan dibatalkan otomatis.",
+          title: `Pesanan Kedaluwarsa · ${expiredOrderCode}`,
+          message: `Batas waktu pembayaran 30 menit untuk pesanan ${expiredOrderCode} telah berakhir. Pesanan dibatalkan otomatis.`,
           type: "order_status",
           order_id: freshOrder.id,
         },

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
@@ -85,6 +85,7 @@ export const Navbar = ({
   const [storeOrigin, setStoreOrigin] = useState({ lat: -2.5332, lng: 112.9561 });
   const [detectingGps, setDetectingGps] = useState(false);
   const [addrEstimate, setAddrEstimate] = useState(null);
+  const manualAddrEditRef = useRef(false);
   const [newAddressForm, setNewAddressForm] = useState({
     label: "Rumah",
     recipient_name: "",
@@ -112,6 +113,15 @@ export const Navbar = ({
 
   const handleSelectAddressPin = async (loc) => {
     if (!loc) return;
+    if (!loc.addressOnly) {
+      manualAddrEditRef.current = false;
+    }
+    if (loc.addressOnly) {
+      if (loc.address && !manualAddrEditRef.current) {
+        setNewAddressForm((prev) => ({ ...prev, address: loc.address }));
+      }
+      return;
+    }
     setNewAddressForm((prev) => ({
       ...prev,
       latitude: loc.latitude,
@@ -293,6 +303,13 @@ export const Navbar = ({
 
   const handleSaveAddress = async (e) => {
     e.preventDefault();
+    if (addrEstimate?.is_within_range === false) {
+      setProfileFeedback({
+        type: "error",
+        text: `Lokasi berada di luar jangkauan pengantaran (${addrEstimate.distance_km} km). Pilih titik di dalam radius apotek.`,
+      });
+      return;
+    }
     try {
       setProfileSaving(true);
       setProfileFeedback({ type: "", text: "" });
@@ -868,23 +885,21 @@ export const Navbar = ({
                           />
                         </div>
 
-                        {addrEstimate && (
+                        {addrEstimate?.is_within_range === false && (
                           <div
-                            className={`alert ${addrEstimate.is_within_range === false ? "alert-danger" : "alert-success"}`}
+                            className="alert alert-danger"
                             style={{ marginBottom: "12px", padding: "8px 12px", fontSize: "0.78rem" }}
                           >
                             <MapPin size={14} />
                             <span>
-                              {addrEstimate.is_within_range === false
-                                ? `Lokasi berada di luar jangkauan pengantaran apotek (${addrEstimate.distance_km} km).`
-                                : `Titik lokasi tersimpan • Estimasi ongkir Rp ${Number(addrEstimate.shipping_cost || 0).toLocaleString("id-ID")}`}
+                              Lokasi di luar jangkauan pengantaran ({addrEstimate.distance_km} km).
                             </span>
                           </div>
                         )}
 
                         <div className="prof-field-grid">
                           <div className="prof-field" style={{ marginBottom: 0 }}>
-                            <label className="prof-label">Label Alamat</label>
+                            <label className="prof-label">Simpan Sebagai</label>
                             <input
                               type="text"
                               required
@@ -946,7 +961,10 @@ export const Navbar = ({
                             className="prof-textarea"
                             placeholder="Nama jalan, nomor rumah, patokan"
                             value={newAddressForm.address}
-                            onChange={(e) => setNewAddressForm({ ...newAddressForm, address: e.target.value })}
+                            onChange={(e) => {
+                              manualAddrEditRef.current = true;
+                              setNewAddressForm({ ...newAddressForm, address: e.target.value });
+                            }}
                           />
                         </div>
 
@@ -961,7 +979,11 @@ export const Navbar = ({
                             />
                             <span>Jadikan alamat utama</span>
                           </label>
-                          <button type="submit" className="prof-btn-primary is-sm" disabled={profileSaving}>
+                          <button
+                            type="submit"
+                            className="prof-btn-primary is-sm"
+                            disabled={profileSaving || addrEstimate?.is_within_range === false}
+                          >
                             {profileSaving ? "Menyimpan..." : "Simpan Alamat"}
                           </button>
                         </div>

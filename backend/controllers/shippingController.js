@@ -20,6 +20,7 @@ const {
   formatDateLocal,
 } = require("../utils/deliveryWaveService");
 const { sendWhatsAppMessage, formatReceiptWhatsAppMessage } = require("../utils/whatsappService");
+const { getOrderCode } = require("../utils/orderCode");
 const {
   calculateShippingEstimate,
   searchAddressSampit,
@@ -29,6 +30,7 @@ const {
 const serializeShipment = (shipInstance) => {
   const plain = shipInstance.toJSON ? shipInstance.toJSON() : shipInstance;
   if (plain.Order) {
+    plain.Order.order_code = plain.Order.order_code || getOrderCode(plain.Order);
     plain.Order.User = plain.Order.customer || plain.Order.User || null;
     plain.Order.OrderItems = plain.Order.items || plain.Order.OrderItems || [];
   }
@@ -414,10 +416,11 @@ exports.claimDeliveryWave = async (req, res, next) => {
 
     for (const s of actuallyClaimed) {
       if (s.Order?.user_id) {
+        const orderCode = getOrderCode(s.Order);
         await createSafeNotification({
           user_id: s.Order.user_id,
-          title: "Pesanan Sedang Diantar",
-          message: `Kurir ${courier?.name || "Apotek Hadinata"} sedang mengantar pesanan Anda.`,
+          title: `Pesanan Sedang Diantar · ${orderCode}`,
+          message: `Kurir ${courier?.name || "Apotek Hadinata"} sedang mengantar pesanan ${orderCode}.`,
           type: "order_status",
           order_id: s.order_id,
         });
@@ -459,13 +462,14 @@ exports.pickupOrder = async (req, res, next) => {
     }
 
     if (shipping.Order?.order_status !== "ready_to_ship") {
+      const orderCode = getOrderCode(shipping.Order || shipping.order_id);
       await t.rollback();
       return res.status(400).json({
         code: "ORDER_NOT_READY_TO_SHIP",
         message:
           shipping.Order?.order_status === "processing"
-            ? `Pesanan #${shipping.order_id} masih sedang disiapkan/dikemas oleh Admin Apotek. Tunggu hingga Admin menandai 'Siap Diantar'.`
-            : `Pesanan #${shipping.order_id} belum berstatus siap diantar oleh Admin.`,
+            ? `Pesanan ${orderCode} masih sedang disiapkan/dikemas oleh Admin Apotek. Tunggu hingga Admin menandai 'Siap Diantar'.`
+            : `Pesanan ${orderCode} belum berstatus siap diantar oleh Admin.`,
       });
     }
 
@@ -570,10 +574,11 @@ exports.pickupOrder = async (req, res, next) => {
     await t.commit();
 
     if (shipping.Order?.user_id) {
+      const orderCode = getOrderCode(shipping.Order);
       await createSafeNotification({
         user_id: shipping.Order.user_id,
-        title: "Pesanan Sedang Diantar",
-        message: `Kurir ${courier?.name || "Apotek Hadinata"} sedang mengantarkan pesanan ke alamat Anda.`,
+        title: `Pesanan Sedang Diantar · ${orderCode}`,
+        message: `Kurir ${courier?.name || "Apotek Hadinata"} sedang mengantarkan pesanan ${orderCode} ke alamat Anda.`,
         type: "order_status",
         order_id: shipping.order_id,
       });
@@ -724,17 +729,19 @@ exports.updateShippingStatus = async (req, res, next) => {
       }
     }
 
+    const orderCode = getOrderCode(shipping.Order || shipping.order_id);
+
     if (shipping.Order?.user_id) {
       await createSafeNotification({
         user_id: shipping.Order.user_id,
         title:
           shipping_status === "delivered"
-            ? "Pesanan Telah Tiba"
-            : "Pengantaran Pesanan Gagal",
+            ? `Pesanan Tiba · ${orderCode}`
+            : `Pengantaran Gagal · ${orderCode}`,
         message:
           shipping_status === "delivered"
-            ? `Pesanan Anda telah diterima${recipient_received_by ? ` oleh ${recipient_received_by}` : ""}. Terima kasih telah berbelanja di Apotek Hadinata.`
-            : `Kurir melaporkan kendala pengantaran pada pesanan Anda${failure_reason ? ` (${failure_reason})` : ""}. Paket sedang dikembalikan ke apotek.`,
+            ? `Pesanan ${orderCode} telah diterima${recipient_received_by ? ` oleh ${recipient_received_by}` : ""}. Terima kasih telah berbelanja di Apotek Hadinata.`
+            : `Kurir melaporkan kendala pengantaran pada pesanan ${orderCode}${failure_reason ? ` (${failure_reason})` : ""}. Paket sedang dikembalikan ke apotek.`,
         type: "order_status",
         order_id: shipping.order_id,
       });
@@ -745,8 +752,8 @@ exports.updateShippingStatus = async (req, res, next) => {
       for (const adm of admins) {
         await createSafeNotification({
           user_id: adm.id,
-          title: `Pengantaran Gagal · Pesanan ${shipping.order_id}`,
-          message: `Kurir ${courierUser?.name || "Apotek"} melaporkan kendala pengantaran${failure_reason ? ` (${failure_reason})` : ""}. Konfirmasi pengembalian paket di menu Pesanan untuk memulihkan stok.`,
+          title: `Pengantaran Gagal · ${orderCode}`,
+          message: `Kurir ${courierUser?.name || "Apotek"} melaporkan kendala pengantaran pada pesanan ${orderCode}${failure_reason ? ` (${failure_reason})` : ""}. Konfirmasi pengembalian paket di menu Pesanan untuk memulihkan stok.`,
           type: "order_status",
           order_id: shipping.order_id,
         });
@@ -784,7 +791,7 @@ exports.getDeliveryBatches = async (req, res, next) => {
           include: [
             {
               model: Order,
-              attributes: ["id", "recipient_name", "total_payment", "order_status", "payment_status"],
+              attributes: ["id", "order_code", "createdAt", "recipient_name", "total_payment", "order_status", "payment_status"],
             },
           ],
         },

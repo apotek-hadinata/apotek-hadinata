@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
@@ -164,6 +164,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
   const [addressConfirmed, setAddressConfirmed] = useState(false);
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [showSavedMap, setShowSavedMap] = useState(false);
+  const manualAddressEditRef = useRef(false);
 
   // Checkout flow state: 'cart' | 'checkout' | 'success'
   const [step, setStep] = useState("cart");
@@ -236,7 +237,10 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
   };
 
   const handleMapLocationSelected = ({ latitude, longitude, address, fromSearch, fromMapClick, addressOnly }) => {
-    if (address) {
+    if (!addressOnly) {
+      manualAddressEditRef.current = false;
+    }
+    if (address && (!addressOnly || !manualAddressEditRef.current)) {
       setFormData((prev) => ({
         ...prev,
         shipping_address: address,
@@ -1355,7 +1359,10 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                         rows={2}
                         placeholder="Nama jalan, no. rumah, patokan"
                         value={formData.shipping_address}
-                        onChange={(e) => setFormData({ ...formData, shipping_address: e.target.value })}
+                        onChange={(e) => {
+                          manualAddressEditRef.current = true;
+                          setFormData({ ...formData, shipping_address: e.target.value });
+                        }}
                       />
                     </div>
                   </div>

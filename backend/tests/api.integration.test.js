@@ -20,6 +20,8 @@ const {
   ChatRoom,
   ChatMessage,
   Notification,
+  SystemSetting,
+  CustomerAddress,
 } = require("../models");
 
 const toIsoDate = (offsetDays) => {
@@ -43,6 +45,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
   let batchFarId;
 
   const createdOrderIds = [];
+  const savedOrderHourSettings = [];
   const uniqueSuffix = Date.now();
   const tempUserEmail = `qa.capstone.${uniqueSuffix}@apotekhadinata.test`;
 
@@ -62,6 +65,19 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
   before(async () => {
     await sequelize.authenticate();
     await User.update({ courier_status: "available" }, { where: { role: "kurir" } });
+    // Buka jendela layanan sementara selama test berjalan agar test lulus di jam berapa pun (dikembalikan di after)
+    for (const [key, tempVal] of [
+      ["shift_1_start", "00:00"],
+      ["order_cutoff_time", "23:59"],
+    ]) {
+      const existing = await SystemSetting.findOne({ where: { setting_key: key } });
+      savedOrderHourSettings.push({ key, existed: Boolean(existing), value: existing?.setting_value });
+      if (existing) {
+        await existing.update({ setting_value: tempVal });
+      } else {
+        await SystemSetting.create({ setting_key: key, setting_value: tempVal });
+      }
+    }
     await new Promise((resolve) => {
       server = app.listen(0, "127.0.0.1", () => {
         const { port } = server.address();
@@ -101,11 +117,19 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
         }
         await ChatRoom.destroy({ where: { user_id: tempUserId } });
         await CartItem.destroy({ where: { user_id: tempUserId } });
+        await CustomerAddress.destroy({ where: { user_id: tempUserId } });
         await Notification.destroy({ where: { user_id: tempUserId } });
         await User.destroy({ where: { id: tempUserId } });
       }
       await User.update({ courier_status: "available" }, { where: { role: "kurir" } });
     } finally {
+      for (const s of savedOrderHourSettings) {
+        if (s.existed) {
+          await SystemSetting.update({ setting_value: s.value }, { where: { setting_key: s.key } }).catch(() => {});
+        } else {
+          await SystemSetting.destroy({ where: { setting_key: s.key } }).catch(() => {});
+        }
+      }
       if (server) {
         await new Promise((resolve) => server.close(resolve));
       }
@@ -131,7 +155,26 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     assert.equal(courierLogin.data.user.role, "kurir");
     courierToken = courierLogin.data.token;
 
-    // 2. Registrasi akun pelanggan uji coba sementara
+    // 2. Registrasi akun pelanggan wajib melewati OTP WhatsApp
+    const regWithoutOtp = await apiCall("/auth/register", {
+      method: "POST",
+      body: {
+        name: "Pelanggan Uji Capstone",
+        email: tempUserEmail,
+        phone: "081234567891",
+        password: "passwordAwal123",
+        address: "Jl. Ahmad Yani No. 42, Sampit",
+      },
+    });
+    assert.equal(regWithoutOtp.status, 400, "Registrasi tanpa otp_code wajib ditolak");
+
+    const otpReq = await apiCall("/auth/register/request-otp", {
+      method: "POST",
+      body: { email: tempUserEmail, phone: "081234567891" },
+    });
+    assert.equal(otpReq.status, 200);
+    assert.ok(otpReq.data.demo_otp, "demo_otp tersedia pada mode non-production");
+
     const regRes = await apiCall("/auth/register", {
       method: "POST",
       body: {
@@ -140,6 +183,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
         phone: "081234567891",
         password: "passwordAwal123",
         address: "Jl. Ahmad Yani No. 42, Sampit",
+        otp_code: otpReq.data.demo_otp,
       },
     });
     assert.equal(regRes.status, 201);
@@ -192,16 +236,62 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     assert.equal(newLogin.status, 200);
     tempUserToken = newLogin.data.token;
 
-    // 6. Proteksi RBAC: pelanggan dilarang mengakses endpoint khusus Admin; Admin dilarang update profil mandiri
+    // 6. Proteksi RBAC: pelanggan dilarang mengakses endpoint khusus Admin/Kurir; Kurir dilarang update profil mandiri
     const forbiddenRes = await apiCall("/orders", { token: tempUserToken });
     assert.equal(forbiddenRes.status, 403);
 
-    const adminSelfProfileBlocked = await apiCall("/auth/profile", {
-      method: "PUT",
-      token: adminToken,
-      body: { name: "Ubah Admin" },
+    const forbiddenBatchesRes = await apiCall("/shipping/delivery-batches", { token: tempUserToken });
+    assert.equal(forbiddenBatchesRes.status, 403, "Pelanggan tidak boleh mengintip daftar gelombang pengantaran");
+
+    const courierChatBlocked = await apiCall("/chats/message", {
+      method: "POST",
+      token: courierToken,
+      body: { room_id: 1, message: "Coba menyusup chat" },
     });
-    assert.equal(adminSelfProfileBlocked.status, 403);
+    assert.equal(courierChatBlocked.status, 403, "Kurir tidak boleh mengirim pesan ke live chat konsultasi");
+
+    // 7. Validasi radius pengantaran (> 25 km) pada Buku Alamat (POST & PUT /addresses)
+    const outOfRangeAddr = await apiCall("/addresses", {
+      method: "POST",
+      token: tempUserToken,
+      body: {
+        label: "Luar Kota",
+        recipient_name: "Pelanggan Uji",
+        recipient_phone: "081299887766",
+        address: "Palangka Raya, Kalimantan Tengah",
+        latitude: -2.2161,
+        longitude: 113.9139,
+      },
+    });
+    assert.equal(outOfRangeAddr.status, 400, "POST /addresses di luar jangkauan > 25 km wajib ditolak");
+
+    const validAddr = await apiCall("/addresses", {
+      method: "POST",
+      token: tempUserToken,
+      body: {
+        label: "Rumah",
+        recipient_name: "Pelanggan Uji",
+        recipient_phone: "081299887766",
+        address: "Jl. Ahmad Yani Sampit",
+        latitude: -2.5332,
+        longitude: 112.9561,
+      },
+    });
+    assert.equal(validAddr.status, 201);
+
+    const outOfRangeUpdate = await apiCall(`/addresses/${validAddr.data.data.id}`, {
+      method: "PUT",
+      token: tempUserToken,
+      body: { latitude: -2.2161, longitude: 113.9139 },
+    });
+    assert.equal(outOfRangeUpdate.status, 400, "PUT /addresses/:id di luar jangkauan > 25 km wajib ditolak");
+
+    const courierSelfProfileBlocked = await apiCall("/auth/profile", {
+      method: "PUT",
+      token: courierToken,
+      body: { name: "Ubah Kurir" },
+    });
+    assert.equal(courierSelfProfileBlocked.status, 403);
   });
 
   it("Modul 2: Katalog Obat & Multi-Kloter Batch FEFO (Kedaluwarsa vs Dekat vs Jauh)", async () => {
@@ -295,6 +385,26 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
   });
 
   it("Modul 4: Checkout Online memotong lintas-kloter sesuai urutan FEFO, mencatat Audit Log & Verifikasi Midtrans Lokal", async () => {
+    // Cek duplikat medicine_id digabung sehingga tidak bisa menembus batas 10 unit kategori Obat
+    const dupCapRes = await apiCall("/checkout/online", {
+      method: "POST",
+      token: tempUserToken,
+      body: {
+        items: [
+          { medicine_id: testMedicineId, quantity: 6 },
+          { medicine_id: testMedicineId, quantity: 6 },
+        ],
+        recipient_name: "Pelanggan Uji Duplikat",
+        recipient_phone: "081299887766",
+        shipping_address: "Jl. Jenderal Sudirman No. 20, Sampit",
+        latitude: -2.5332,
+        longitude: 112.9561,
+        payment_method: "QRIS",
+      },
+    });
+    assert.equal(dupCapRes.status, 400, "Duplikat medicine_id melebihi 10 unit wajib ditolak");
+
+    // Checkout Online: walaupun client mengirim shipping_cost: 0, server wajib menghitung ongkir otoritatif
     const checkoutRes = await apiCall("/checkout/online", {
       method: "POST",
       token: tempUserToken,
@@ -303,7 +413,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
         recipient_name: "Pelanggan Uji Terverifikasi",
         recipient_phone: "081299887766",
         shipping_address: "Jl. Jenderal Sudirman No. 20, Sampit",
-        shipping_cost: 10000,
+        shipping_cost: 0,
         latitude: -2.5332,
         longitude: 112.9561,
         distance: 1.4,
@@ -311,8 +421,17 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
       },
     });
     assert.equal(checkoutRes.status, 201);
+    assert.ok(checkoutRes.data.shipping_cost > 0, "Server tidak boleh mempercayai shipping_cost=0 dari client");
     const onlineOrderId = checkoutRes.data.order_id;
+    const onlineOrderCode = checkoutRes.data.order_code;
+    assert.match(onlineOrderCode, /^HDN-\d{6}-\d{4,}$/, "Checkout wajib menghasilkan order_code berformat HDN-YYMMDD-0001");
     createdOrderIds.push(onlineOrderId);
+
+    // Item yang sudah dibeli wajib terhapus otomatis dari keranjang dalam transaksi checkout
+    const remainingCart = await CartItem.count({
+      where: { user_id: tempUserId, medicine_id: testMedicineId },
+    });
+    assert.equal(remainingCart, 0, "Keranjang untuk item yang sudah di-checkout wajib otomatis kosong di backend");
 
     // Verifikasi hasil reservasi FEFO di database untuk pembayaran Midtrans:
     // - Batch Expired tetap 40 (tidak tersentuh)
@@ -326,11 +445,18 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     assert.equal(bNearDb.reserved_stock, 3);
     assert.equal(bFarDb.reserved_stock, 2);
 
-    // Verifikasi OrderItemBatches mencatat alokasi ke 2 kloter tersebut
+    // Verifikasi OrderItemBatches mencatat alokasi ke 2 kloter tersebut & order_code konsisten
     const orderDetail = await apiCall(`/orders/${onlineOrderId}`, { token: tempUserToken });
     assert.equal(orderDetail.status, 200);
+    assert.equal(orderDetail.data.data.order_code, onlineOrderCode);
     const allocated = orderDetail.data.data.OrderItems[0].OrderItemBatches;
     assert.equal(allocated.length, 2);
+
+    // Verifikasi notifikasi pesanan memuat order_code
+    const notifRes = await apiCall("/notifications", { token: tempUserToken });
+    assert.equal(notifRes.status, 200);
+    const orderNotif = (notifRes.data.data || []).find((n) => n.order_id === onlineOrderId);
+    assert.ok(orderNotif && orderNotif.title.includes(onlineOrderCode), "Notifikasi pesanan harus memuat order_code");
 
     // Verifikasi pembayaran lokal tanpa ngrok (simulate_sandbox: true) -> status menjadi 'paid' & masuk antrean ACC Admin
     const verifyPay = await apiCall(`/orders/${onlineOrderId}/verify-payment`, {
@@ -390,11 +516,15 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     });
     assert.equal(pickupRes.status, 200);
 
-    // 3. Kurir menyelesaikan pengantaran ('delivered') -> status order menjadi 'completed'
+    // 3. Kurir menyelesaikan pengantaran ('delivered') dengan foto bukti -> status order menjadi 'completed'
     const deliverRes = await apiCall(`/shipping/${targetJob.id}/status`, {
       method: "PUT",
       token: courierToken,
-      body: { shipping_status: "delivered" },
+      body: {
+        shipping_status: "delivered",
+        recipient_received_by: "Pelanggan Uji E2E",
+        proof_photo: "/uploads/deliveries/test-proof.jpg",
+      },
     });
     assert.equal(deliverRes.status, 200);
     // Setelah paket terakhir selesai, kurir tetap 'on_delivery' (kembali ke apotek) sampai menekan 'Standby di Apotek'
@@ -402,6 +532,24 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
 
     const completedOrd = await Order.findByPk(firstOrderId);
     assert.equal(completedOrd.order_status, "completed");
+
+    // State machine: pesanan yang sudah 'completed' dilarang diubah balik ke 'processing'
+    const invalidReopen = await apiCall(`/orders/${firstOrderId}/status`, {
+      method: "PUT",
+      token: adminToken,
+      body: { order_status: "processing" },
+    });
+    assert.equal(invalidReopen.status, 400, "Pesanan selesai tidak boleh dibuka kembali menjadi processing");
+
+    // Proteksi IDOR: pelanggan lain tidak boleh membaca GET /orders/:id milik pelanggan uji
+    const budiLogin = await apiCall("/auth/login", {
+      method: "POST",
+      body: { email: "budi@gmail.com", password: "password123" },
+    });
+    if (budiLogin.status === 200 && budiLogin.data?.token) {
+      const idorRes = await apiCall(`/orders/${firstOrderId}`, { token: budiLogin.data.token });
+      assert.equal(idorRes.status, 403, "Pelanggan lain wajib ditolak saat mengakses detail pesanan orang lain");
+    }
 
     // Kurir memastikan/memperbarui status kesiapan kembali ke Apotek ('available')
     const toggleRes = await apiCall("/shipping/courier-status", {

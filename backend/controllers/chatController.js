@@ -83,6 +83,12 @@ exports.sendMessage = async (req, res, next) => {
   try {
     const senderId = req.user.id;
     const senderRole = req.user.role;
+    if (senderRole !== "user" && senderRole !== "admin") {
+      await t.rollback();
+      return res.status(403).json({
+        message: "Fitur konsultasi live chat hanya tersedia untuk Pelanggan dan Admin Apotek.",
+      });
+    }
     const { message, chat_room_id, room_id } = req.body;
 
     if (!message || !String(message).trim()) {
@@ -181,6 +187,11 @@ exports.getChatHistory = async (req, res, next) => {
   try {
     const userId = req.user.id;
     const senderRole = req.user.role;
+    if (senderRole !== "user" && senderRole !== "admin") {
+      return res.status(403).json({
+        message: "Fitur konsultasi live chat hanya tersedia untuk Pelanggan dan Admin Apotek.",
+      });
+    }
     let targetRoomId = req.params.roomId;
 
     if (senderRole === "user") {

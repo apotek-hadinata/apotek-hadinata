@@ -3,6 +3,7 @@ const {
   Order,
   OrderItem,
   OrderItemBatch,
+  CartItem,
   StockLog,
   Medicine,
   MedicineBatch,
@@ -30,15 +31,23 @@ const {
 } = require("../utils/deliveryWaveService");
 const { isBatchSafeForOnlineSale } = require("../utils/expiryHelper");
 const { calculateShippingEstimate } = require("../utils/shippingCalculator");
+const { buildOrderCode, getOrderCode } = require("../utils/orderCode");
 
-const serializeOrder = (orderInstance) => {
-  const plain = orderInstance.toJSON ? orderInstance.toJSON() : orderInstance;
+const serializeOrder = (orderInstance, { isCustomerView = false } = {}) => {
+  const plain = orderInstance.toJSON ? orderInstance.toJSON() : { ...orderInstance };
+  if (isCustomerView && plain.Shipping?.admin) {
+    const { phone: _hiddenCourierPhone, ...safeCourier } = plain.Shipping.admin;
+    plain.Shipping = { ...plain.Shipping, admin: safeCourier };
+  }
   return {
     ...plain,
+    order_code: plain.order_code || getOrderCode(plain),
     User: plain.customer || plain.User || null,
     OrderItems: plain.items || plain.OrderItems || [],
   };
 };
+
+exports.serializeOrder = serializeOrder;
 
 const isBatchValidForDispense = (batch) => {
   return isBatchSafeForOnlineSale(batch);
@@ -111,19 +120,20 @@ const markMidtransOrderPaid = async ({
     notes: historyNote,
   }).catch(() => {});
 
+  const orderCode = getOrderCode(order);
   const admins = await User.findAll({ where: { role: "admin" }, attributes: ["id"] });
   await createSafeNotifications([
     {
       user_id: order.user_id,
-      title: "Pembayaran Pesanan Lunas",
-      message: "Pembayaran pesanan Anda telah otomatis terverifikasi lunas dan segera dikonfirmasi oleh apotek.",
+      title: `Pembayaran Lunas · ${orderCode}`,
+      message: `Pembayaran pesanan ${orderCode} telah otomatis terverifikasi lunas dan segera dikonfirmasi oleh apotek.`,
       type: "order_status",
       order_id: order.id,
     },
     ...admins.map((a) => ({
       user_id: a.id,
-      title: `Pembayaran Lunas · Pesanan ${order.id}`,
-      message: `Pembayaran Pesanan ${order.id} telah lunas otomatis dan siap disiapkan.`,
+      title: `Pembayaran Lunas · ${orderCode}`,
+      message: `Pembayaran pesanan ${orderCode} telah lunas otomatis dan siap disiapkan.`,
       type: "order_status",
       order_id: order.id,
     })),
@@ -304,8 +314,20 @@ exports.createOnlineOrder = async (req, res, next) => {
     const orderItemsData = [];
     const batchUpdates = [];
 
-    // Urutkan medicine_id agar penguncian baris (LOCK.UPDATE) konsisten dan bebas deadlock
-    const orderedItems = [...items].sort((a, b) => Number(a.medicine_id) - Number(b.medicine_id));
+    // Gabungkan duplikat medicine_id & urutkan agar batas 10 unit, pemotongan FEFO, dan LOCK.UPDATE konsisten
+    const mergedItemsMap = new Map();
+    for (const rawItem of items) {
+      const medId = Number(rawItem?.medicine_id);
+      const qty = parseInt(rawItem?.quantity, 10);
+      if (!Number.isInteger(medId) || medId <= 0 || !Number.isInteger(qty) || qty < 1) {
+        await t.rollback();
+        return res.status(400).json({ message: "Item pesanan atau kuantitas tidak valid." });
+      }
+      mergedItemsMap.set(medId, (mergedItemsMap.get(medId) || 0) + qty);
+    }
+    const orderedItems = [...mergedItemsMap.entries()]
+      .map(([medicine_id, quantity]) => ({ medicine_id, quantity }))
+      .sort((a, b) => a.medicine_id - b.medicine_id);
 
     for (const item of orderedItems) {
       const medicine = await Medicine.findByPk(item.medicine_id, {
@@ -429,13 +451,8 @@ exports.createOnlineOrder = async (req, res, next) => {
       });
     }
 
-    const authoritativeShippingCost = hasDestinationCoords
-      ? shippingEstimate.shipping_cost
-      : totalItemsPrice >= shippingEstimate.free_shipping_min_order
-      ? 0
-      : shipping_cost !== undefined && shipping_cost !== null
-      ? Number(shipping_cost)
-      : shippingEstimate.shipping_cost;
+    // Selalu gunakan ongkir otoritatif hasil kalkulasi server (abaikan shipping_cost dari client)
+    const authoritativeShippingCost = shippingEstimate.shipping_cost;
 
     const totalPayment = totalItemsPrice + authoritativeShippingCost;
     const codMaxAmount = waveCfg.codMaxAmount || 200000;
@@ -461,6 +478,9 @@ exports.createOnlineOrder = async (req, res, next) => {
       },
       { transaction: t }
     );
+
+    const orderCode = buildOrderCode(newOrder.id, newOrder.createdAt);
+    await newOrder.update({ order_code: orderCode }, { transaction: t });
 
     const createdItems = [];
     for (const item of orderItemsData) {
@@ -618,6 +638,15 @@ exports.createOnlineOrder = async (req, res, next) => {
       { transaction: t }
     ).catch(() => {});
 
+    // Hapus item yang berhasil di-checkout dari keranjang pelanggan secara atomik dalam transaksi yang sama
+    await CartItem.destroy({
+      where: {
+        user_id: userId,
+        medicine_id: orderedItems.map((it) => it.medicine_id),
+      },
+      transaction: t,
+    });
+
     await t.commit();
 
     await recordFefoStockLogsSafe({
@@ -625,25 +654,25 @@ exports.createOnlineOrder = async (req, res, next) => {
       actorId: null,
       activityType: isCod ? "stock_out" : "reservation",
       notePrefix: isCod
-        ? `Pemotongan FEFO Pesanan COD #${newOrder.id}`
-        : `Penahanan stok FEFO (30 menit) Pesanan Midtrans #${newOrder.id}`,
+        ? `Pemotongan FEFO Pesanan COD ${orderCode}`
+        : `Penahanan stok FEFO (30 menit) Pesanan Midtrans ${orderCode}`,
     });
 
     const admins = await User.findAll({ where: { role: "admin" }, attributes: ["id"] });
     const notifPayloads = [
       {
         user_id: userId,
-        title: "Pesanan Berhasil Dibuat",
+        title: `Pesanan Dibuat · ${orderCode}`,
         message: isCod
-          ? `Pesanan COD sebesar Rp ${totalPayment.toLocaleString("id-ID")} menunggu konfirmasi dari apotek.`
-          : `Selesaikan pembayaran ${chosenMethod === "QRIS" ? "QRIS" : bankMeta?.label || "Transfer Bank"} sebesar Rp ${totalPayment.toLocaleString("id-ID")} dalam ${waveCfg.midtransDeadlineMinutes} menit sebelum stok dilepas.`,
+          ? `Pesanan COD ${orderCode} sebesar Rp ${totalPayment.toLocaleString("id-ID")} menunggu konfirmasi dari apotek.`
+          : `Selesaikan pembayaran ${chosenMethod === "QRIS" ? "QRIS" : bankMeta?.label || "Transfer Bank"} untuk ${orderCode} sebesar Rp ${totalPayment.toLocaleString("id-ID")} dalam ${waveCfg.midtransDeadlineMinutes} menit sebelum stok dilepas.`,
         type: "order_status",
         order_id: newOrder.id,
       },
       ...admins.map((adm) => ({
         user_id: adm.id,
-        title: `Pesanan Baru · Pesanan ${newOrder.id}`,
-        message: `${recipient_name || buyer?.name || "Pelanggan"} membuat pesanan baru (${isCod ? "COD" : chosenMethod === "QRIS" ? "QRIS" : bankMeta?.label || "Transfer Bank"}) senilai Rp ${totalPayment.toLocaleString("id-ID")}.`,
+        title: `Pesanan Baru · ${orderCode}`,
+        message: `${recipient_name || buyer?.name || "Pelanggan"} membuat pesanan ${orderCode} (${isCod ? "COD" : chosenMethod === "QRIS" ? "QRIS" : bankMeta?.label || "Transfer Bank"}) senilai Rp ${totalPayment.toLocaleString("id-ID")}.`,
         type: "new_order",
         order_id: newOrder.id,
       })),
@@ -656,6 +685,7 @@ exports.createOnlineOrder = async (req, res, next) => {
       status: "success",
       message: "Order online berhasil dibuat",
       order_id: newOrder.id,
+      order_code: orderCode,
       payment_method: chosenMethod,
       payment_deadline: paymentDeadline,
       preferred_shift: parsedShift,
@@ -907,7 +937,7 @@ exports.getMyOrders = async (req, res, next) => {
       status: "success",
       courier_standby: courierSummary ? courierSummary.has_available : true,
       courier_summary: courierSummary,
-      data: orders.map(serializeOrder),
+      data: orders.map((ord) => serializeOrder(ord, { isCustomerView: true })),
     });
   } catch (error) {
     next(error);
@@ -927,9 +957,20 @@ exports.getOrderById = async (req, res, next) => {
       return res.status(404).json({ message: "Data pesanan tidak ditemukan" });
     }
 
+    if (req.user?.role === "user" && order.user_id !== req.user.id) {
+      return res.status(403).json({ message: "Anda tidak memiliki akses ke pesanan ini" });
+    }
+    if (
+      req.user?.role === "kurir" &&
+      order.Shipping?.admin_id !== req.user.id &&
+      !["processing", "ready_to_ship"].includes(order.order_status)
+    ) {
+      return res.status(403).json({ message: "Anda tidak memiliki akses ke pesanan ini" });
+    }
+
     return res.status(200).json({
       status: "success",
-      data: serializeOrder(order),
+      data: serializeOrder(order, { isCustomerView: req.user?.role === "user" }),
     });
   } catch (error) {
     next(error);
@@ -968,6 +1009,28 @@ exports.updateOrderStatus = async (req, res, next) => {
     }
 
     const oldStatus = order.order_status;
+
+    const ALLOWED_ADMIN_STATUS_TRANSITIONS = {
+      pending: ["pending", "processing", "cancelled", "rejected"],
+      pending_payment: ["pending_payment", "processing", "cancelled", "rejected"],
+      paid: ["paid", "processing", "cancelled", "rejected"],
+      processing: ["processing", "ready_to_ship", "cancelled"],
+      ready_to_ship: ["ready_to_ship", "cancelled"],
+      shipping: ["shipping"],
+      completed: [],
+      cancelled: [],
+      rejected: [],
+      expired: [],
+    };
+    const allowedNextStatuses = ALLOWED_ADMIN_STATUS_TRANSITIONS[oldStatus] || [];
+    if (!allowedNextStatuses.includes(order_status)) {
+      await t.rollback();
+      return res.status(400).json({
+        status: "error",
+        code: "INVALID_STATUS_TRANSITION",
+        message: `Status pesanan '${oldStatus}' tidak dapat diubah menjadi '${order_status}'.`,
+      });
+    }
 
     if (
       (order_status === "processing" || order_status === "ready_to_ship") &&
@@ -1062,10 +1125,12 @@ exports.updateOrderStatus = async (req, res, next) => {
 
     await t.commit();
 
+    const orderCode = getOrderCode(order);
+
     await recordActivityLog({
       admin_id: req.user.id,
       action: "UPDATE_ORDER_STATUS",
-      description: `Admin memperbarui status Pesanan #${order.id} dari '${oldStatus}' menjadi '${order_status}'`,
+      description: `Admin memperbarui status Pesanan ${orderCode} dari '${oldStatus}' menjadi '${order_status}'`,
       entity_type: "Order",
       entity_id: order.id,
       req,
@@ -1090,8 +1155,8 @@ exports.updateOrderStatus = async (req, res, next) => {
     const notifs = [
       {
         user_id: order.user_id,
-        title: "Update Pesanan",
-        message: `Pesanan Anda ${statusLabels[order_status] || `berubah status menjadi ${order_status}`}.`,
+        title: `Update Pesanan · ${orderCode}`,
+        message: `Pesanan ${orderCode} ${statusLabels[order_status] || `berubah status menjadi ${order_status}`}.`,
         type: "order_status",
         order_id: order.id,
       },
@@ -1102,8 +1167,8 @@ exports.updateOrderStatus = async (req, res, next) => {
       couriers.forEach((c) => {
         notifs.push({
           user_id: c.id,
-          title: `Pesanan #${order.id} Siap Diantar`,
-          message: `Admin selesai menyiapkan obat untuk Pesanan #${order.id}${shiftInfo}. Silakan ambil paket di apotek.`,
+          title: `Siap Diantar · ${orderCode}`,
+          message: `Admin selesai menyiapkan obat untuk pesanan ${orderCode}${shiftInfo}. Silakan ambil paket di apotek.`,
           type: "order_status",
           order_id: order.id,
         });
@@ -1189,12 +1254,13 @@ exports.cancelMyOrder = async (req, res, next) => {
       notePrefix: "Pembatalan mandiri oleh Pelanggan sebelum lunas",
     });
 
+    const orderCode = getOrderCode(order);
     const admins = await User.findAll({ where: { role: "admin" }, attributes: ["id"] });
     await createSafeNotifications(
       admins.map((adm) => ({
         user_id: adm.id,
-        title: `Pesanan #${order.id} Dibatalkan Pelanggan`,
-        message: `Pelanggan membatalkan pesanan #${order.id} sebelum pembayaran/ACC. Stok dikembalikan ke kloter FEFO.`,
+        title: `Dibatalkan Pelanggan · ${orderCode}`,
+        message: `Pelanggan membatalkan pesanan ${orderCode} sebelum pembayaran/ACC. Stok dikembalikan ke kloter FEFO.`,
         type: "order_status",
         order_id: order.id,
       }))
@@ -1205,6 +1271,7 @@ exports.cancelMyOrder = async (req, res, next) => {
       message: "Pesanan berhasil dibatalkan dan alokasi stok telah dikembalikan ke apotek.",
       data: {
         id: order.id,
+        order_code: orderCode,
         order_status: "cancelled",
       },
     });
@@ -1274,10 +1341,11 @@ exports.confirmFailedPackageReturn = async (req, res, next) => {
 
     await t.commit();
 
+    const orderCode = getOrderCode(order);
     await recordActivityLog({
       admin_id: req.user.id,
       action: "CONFIRM_FAILED_RETURN",
-      description: `Admin mengonfirmasi paket gagal kembali untuk Pesanan #${order.id} & memulihkan stok FEFO`,
+      description: `Admin mengonfirmasi paket gagal kembali untuk Pesanan ${orderCode} & memulihkan stok FEFO`,
       entity_type: "Order",
       entity_id: order.id,
       req,
@@ -1285,7 +1353,7 @@ exports.confirmFailedPackageReturn = async (req, res, next) => {
 
     return res.status(200).json({
       status: "success",
-      message: `Paket gagal Pesanan #${order.id} dikonfirmasi kembali ke apotek dan stok FEFO telah dipulihkan.`,
+      message: `Paket gagal pesanan ${orderCode} dikonfirmasi kembali ke apotek dan stok FEFO telah dipulihkan.`,
       data: order.Shipping,
     });
   } catch (error) {

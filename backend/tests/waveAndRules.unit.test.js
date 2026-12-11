@@ -479,4 +479,114 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     assert.equal(isValidLicensePlate("KH 4218 FA"), true);
     assert.equal(isValidLicensePlate("PLAT-ASAL-999999"), false);
   });
+
+  it("Kode pesanan (order_code) terformat HDN-YYMMDD-0001 dan pencarian admin akurat untuk angka satuan & nomor HP", async () => {
+    const { buildOrderCode, getOrderCode } = require("../utils/orderCode");
+    const { formatReceiptWhatsAppMessage } = require("../utils/whatsappService");
+    const { pathToFileURL } = require("url");
+    const path = require("path");
+
+    assert.ok(db.Order.rawAttributes.order_code, "Order.order_code wajib ada di model");
+    assert.equal(buildOrderCode(5, new Date(2026, 11, 10, 9, 30, 0)), "HDN-261210-0005");
+    assert.equal(getOrderCode({ id: 12, order_code: "HDN-261210-0012" }), "HDN-261210-0012");
+    assert.equal(getOrderCode({ id: 7, createdAt: new Date(2026, 11, 10, 14, 0, 0) }), "HDN-261210-0007");
+
+    const waText = formatReceiptWhatsAppMessage(
+      { id: 5, order_code: "HDN-261210-0005", recipient_name: "Budi", total_payment: 45000 },
+      "Rizal"
+    );
+    assert.ok(waText.includes("HDN-261210-0005"), "Nota WA harus memuat kode pesanan");
+
+    const feOrderCodeMod = await import(
+      pathToFileURL(path.resolve(__dirname, "../../frontend/src/utils/orderCode.js")).href
+    );
+    const { formatOrderCode, matchesOrderSearch } = feOrderCodeMod;
+    const ord2 = {
+      id: 2,
+      order_code: "HDN-261210-0002",
+      recipient_name: "Siti Aminah",
+      recipient_phone: "6281278785387",
+      shipping_address: "Jl. MT Haryono Sampit",
+      createdAt: "2026-12-10T02:00:00.000Z",
+    };
+    const ord12 = {
+      id: 12,
+      order_code: "HDN-261210-0012",
+      recipient_name: "Andi",
+      recipient_phone: "085299887766",
+      shipping_address: "Jl. A Yani Sampit",
+      createdAt: "2026-12-10T03:00:00.000Z",
+    };
+
+    assert.equal(formatOrderCode(ord2), "HDN-261210-0002");
+    // Angka satuan "2" hanya cocok dengan id 2, bukan id 12 atau yang nomor HP-nya mengandung angka 2
+    assert.equal(matchesOrderSearch(ord2, "2"), true);
+    assert.equal(matchesOrderSearch(ord12, "2"), false);
+    // Kode pesanan penuh / parsial
+    assert.equal(matchesOrderSearch(ord2, "HDN-261210-0002"), true);
+    assert.equal(matchesOrderSearch(ord12, "0012"), true);
+    // Nomor HP lintas format 08... vs +62 / 62...
+    assert.equal(matchesOrderSearch(ord2, "08127878"), true);
+    assert.equal(matchesOrderSearch(ord2, "+62 812-7878"), true);
+    assert.equal(matchesOrderSearch(ord12, "08127878"), false);
+    // Nama & alamat
+    assert.equal(matchesOrderSearch(ord2, "siti"), true);
+    assert.equal(matchesOrderSearch(ord12, "a yani"), true);
+
+    // Notifikasi lama (Pesanan 12 / Pesanan #12 / tanpa kode) otomatis terbaca dengan HDN-YYMMDD-0012
+    const { serializeNotification } = require("../controllers/notificationController");
+    const legacyAdminNotif = serializeNotification({
+      id: 1,
+      order_id: 12,
+      type: "new_order",
+      title: "Pesanan Baru · Pesanan 12",
+      message: "Budi membuat pesanan #12 senilai Rp 50.000",
+      Order: { id: 12, order_code: "HDN-261210-0012" },
+    });
+    assert.equal(legacyAdminNotif.title, "Pesanan Baru · HDN-261210-0012");
+    assert.equal(legacyAdminNotif.message, "Budi membuat pesanan HDN-261210-0012 senilai Rp 50.000");
+    assert.equal(legacyAdminNotif.order_code, "HDN-261210-0012");
+
+    const legacyUserNotif = serializeNotification({
+      id: 2,
+      order_id: 12,
+      type: "order_status",
+      title: "Update Pesanan",
+      message: "Pesanan Anda telah dikonfirmasi apotek.",
+      Order: { id: 12, order_code: "HDN-261210-0012" },
+    });
+    assert.equal(legacyUserNotif.title, "Update Pesanan · HDN-261210-0012");
+
+    // Pastikan 'Urutan #1' tidak ikut diganti menjadi HDN-code saat order_id === 1
+    const legacyCourierNotif = serializeNotification({
+      id: 3,
+      order_id: 1,
+      type: "order_status",
+      title: "Pesanan #1 Siap Diantar",
+      message: "Admin selesai menyiapkan obat untuk Pesanan #1 (Shift 2: 13:00-16:00, Urutan #1). Silakan ambil paket di apotek.",
+      Order: { id: 1, order_code: "HDN-261204-0001" },
+    });
+    assert.equal(legacyCourierNotif.title, "Pesanan HDN-261204-0001 Siap Diantar");
+    assert.equal(
+      legacyCourierNotif.message,
+      "Admin selesai menyiapkan obat untuk Pesanan HDN-261204-0001 (Shift 2: 13:00-16:00, Urutan #1). Silakan ambil paket di apotek."
+    );
+
+    // Privasi kurir: response pesanan untuk pelanggan tidak boleh memuat phone kurir
+    const { serializeOrder } = require("../controllers/orderController");
+    const sampleOrder = {
+      id: 8,
+      order_code: "HDN-261209-0008",
+      Shipping: {
+        id: 1,
+        admin: { id: 3, name: "Rizky Pratama", phone: "085729443310", license_plate: "KH 4218 FA" },
+      },
+    };
+    const customerView = serializeOrder(sampleOrder, { isCustomerView: true });
+    assert.equal(customerView.Shipping.admin.name, "Rizky Pratama");
+    assert.equal(customerView.Shipping.admin.license_plate, "KH 4218 FA");
+    assert.equal(customerView.Shipping.admin.phone, undefined);
+    const adminView = serializeOrder(sampleOrder);
+    assert.equal(adminView.Shipping.admin.phone, "085729443310");
+  });
 });

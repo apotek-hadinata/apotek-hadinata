@@ -144,33 +144,6 @@ export const LoginPage = ({ portal }) => {
     }
   };
 
-  const handleQuickLogin = async (demoEmail, demoPassword, expectedRole) => {
-    setEmail(demoEmail);
-    setPassword(demoPassword);
-    setFieldErrors({});
-    setError("");
-    setLoading(true);
-    try {
-      const loggedUser = await login(demoEmail, demoPassword);
-      if (expectedRole && loggedUser?.role !== expectedRole) {
-        logout();
-        throw new Error("Akun demo tidak sesuai dengan portal ini.");
-      }
-      if (loggedUser?.role === "admin") navigate("/admin");
-      else if (loggedUser?.role === "kurir") navigate("/kurir");
-      else navigate("/");
-    } catch (err) {
-      const msg = err.message || "";
-      setError(
-        msg.includes("Failed to fetch") || msg.includes("NetworkError")
-          ? "Gagal terhubung ke server backend! Pastikan server backend sudah dinyalakan di port 3000."
-          : msg || "Gagal masuk dengan akun demo."
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const portalTitle = isAdmin
     ? "Masuk Panel Admin"
     : isKurir
@@ -331,27 +304,6 @@ export const LoginPage = ({ portal }) => {
             Lupa kata sandi? Hubungi Admin Apotek untuk reset.
           </div>
         )}
-
-        <div className="auth-demo-wrap">
-          <button
-            type="button"
-            className="auth-demo-trigger"
-            disabled={loading}
-            onClick={() =>
-              isAdmin
-                ? handleQuickLogin("admin@apotekhadinata.com", "password123", "admin")
-                : isKurir
-                ? handleQuickLogin("kurir@apotekhadinata.com", "password123", "kurir")
-                : handleQuickLogin("budi@gmail.com", "password123", "user")
-            }
-          >
-            {isAdmin
-              ? "Masuk cepat dengan akun demo (Admin)"
-              : isKurir
-              ? "Masuk cepat dengan akun demo (Kurir)"
-              : "Masuk cepat dengan akun demo (Budi)"}
-          </button>
-        </div>
       </div>
 
       <PortalFooter variant="auth" />
