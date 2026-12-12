@@ -28,10 +28,7 @@ import {
   SlidersHorizontal,
   Check,
   Pill,
-  FlaskConical,
-  Droplets,
   Milk,
-  Thermometer,
   ShieldPlus,
   Baby,
   BriefcaseMedical,
@@ -88,59 +85,43 @@ const PROMO_POSTERS = [
   },
 ];
 
-// Placeholder produk bersih berbasis ikon Lucide (saat produk belum memiliki foto)
-const MedicinePackVisual = ({ form = "", category = "" }) => {
-  const cat = String(category || "").toLowerCase();
-  const f = String(form || "").toLowerCase();
-
-  let Icon = Pill;
-  let variant = "is-strip";
-  if (f.includes("sirup") || f.includes("cair")) {
-    Icon = FlaskConical;
-    variant = "is-syrup";
-  } else if (f.includes("krim") || f.includes("topikal")) {
-    Icon = Droplets;
-    variant = "is-cream";
-  } else if (f.includes("susu") || f.includes("nutrisi") || cat.includes("susu")) {
-    Icon = Milk;
-    variant = "is-milk";
-  } else if (f.includes("alat") || cat.includes("alat kesehatan")) {
-    Icon = Thermometer;
-    variant = "is-device";
-  } else if (cat.includes("vitamin") || cat.includes("imun") || cat.includes("suplemen")) {
-    Icon = ShieldPlus;
-    variant = "is-vitamin";
+// Mapping ikon & warna kategori agar seragam antara daftar kategori dan placeholder produk
+const getCategoryIconMeta = (name = "") => {
+  const n = String(name || "").toLowerCase();
+  if (n.includes("susu") || n.includes("nutrisi")) {
+    return { Icon: Milk, tone: "is-susu" };
   }
+  if (n.includes("vitamin") || n.includes("suplemen") || n.includes("imun")) {
+    return { Icon: ShieldPlus, tone: "is-vitamin" };
+  }
+  if (n.includes("ibu") || n.includes("bayi") || n.includes("anak")) {
+    return { Icon: Baby, tone: "is-baby" };
+  }
+  if (n.includes("p3k") || n.includes("kulit") || n.includes("antiseptik")) {
+    return { Icon: BriefcaseMedical, tone: "is-p3k" };
+  }
+  if (n.includes("alat") || n.includes("kesehatan") || n.includes("alkes")) {
+    return { Icon: Stethoscope, tone: "is-alkes" };
+  }
+  return { Icon: Pill, tone: "is-obat" };
+};
 
+// Placeholder produk bersih tanpa kotak pembungkus, mengikuti ikon & warna kategori
+const MedicinePackVisual = ({ category = "" }) => {
+  const { Icon, tone } = getCategoryIconMeta(category);
   return (
-    <div className={`ml-pack-art ${variant}`} aria-hidden="true">
-      <span className="ml-pack-icon-badge">
-        <Icon size={28} strokeWidth={1.65} />
-      </span>
+    <div className={`ml-pack-art ${tone}`} aria-hidden="true">
+      <Icon size={36} strokeWidth={1.65} className="ml-pack-icon" />
     </div>
   );
 };
 
-// Ikon kategori bersih dengan satu sistem warna apotek (#0f766e)
+// Ikon kategori bersih dengan pewarnaan hidup per kategori
 const CategoryIllustration = ({ name = "" }) => {
-  const n = String(name || "").toLowerCase();
-
-  let Icon = Pill;
-  if (n.includes("susu") || n.includes("nutrisi")) {
-    Icon = Milk;
-  } else if (n.includes("vitamin") || n.includes("suplemen")) {
-    Icon = ShieldPlus;
-  } else if (n.includes("ibu") || n.includes("bayi") || n.includes("anak")) {
-    Icon = Baby;
-  } else if (n.includes("p3k") || n.includes("kulit") || n.includes("antiseptik")) {
-    Icon = BriefcaseMedical;
-  } else if (n.includes("alat") || n.includes("kesehatan") || n.includes("alkes")) {
-    Icon = Stethoscope;
-  }
-
+  const { Icon, tone } = getCategoryIconMeta(name);
   return (
-    <span className="ml-cat-tile" aria-hidden="true">
-      <Icon size={24} strokeWidth={1.75} />
+    <span className={`ml-cat-tile ${tone}`} aria-hidden="true">
+      <Icon size={26} strokeWidth={1.85} />
     </span>
   );
 };
@@ -354,7 +335,7 @@ export const DashboardUser = ({
     const imageEl = med.image ? (
       <img src={med.image} alt={med.name} className="ml-product-photo" />
     ) : (
-      <MedicinePackVisual form={pkg.form} category={med.Category?.name} />
+      <MedicinePackVisual category={med.Category?.name} />
     );
 
     const openDetail = () => {
@@ -963,8 +944,8 @@ export const DashboardUser = ({
                   onClick={() => setShowAllCategoriesModal(true)}
                 >
                   <div className="ml-cat-illus">
-                    <span className="ml-cat-tile" aria-hidden="true">
-                      <LayoutGrid size={22} strokeWidth={1.75} />
+                    <span className="ml-cat-tile is-all" aria-hidden="true">
+                      <LayoutGrid size={24} strokeWidth={1.85} />
                     </span>
                   </div>
                   <span className="ml-cat-card-name">Lihat Semua</span>

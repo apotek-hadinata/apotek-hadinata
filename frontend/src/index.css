@@ -10514,12 +10514,51 @@ textarea {
   background: transparent;
   border: none;
   color: #0f766e;
-  transition: transform 0.16s ease, color 0.16s ease;
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease, filter 0.2s ease;
 }
 
-.ml-cat-card:hover .ml-cat-tile {
-  transform: translateY(-2px);
-  color: #0d9488;
+.ml-cat-tile.is-obat,
+.ml-pack-art.is-obat {
+  color: #0f766e;
+}
+
+.ml-cat-tile.is-vitamin,
+.ml-pack-art.is-vitamin {
+  color: #d97706;
+}
+
+.ml-cat-tile.is-susu,
+.ml-pack-art.is-susu {
+  color: #0284c7;
+}
+
+.ml-cat-tile.is-baby,
+.ml-pack-art.is-baby {
+  color: #db2777;
+}
+
+.ml-cat-tile.is-p3k,
+.ml-pack-art.is-p3k {
+  color: #059669;
+}
+
+.ml-cat-tile.is-alkes,
+.ml-pack-art.is-alkes {
+  color: #0891b2;
+}
+
+.ml-cat-tile.is-all {
+  color: #475569;
+}
+
+.ml-cat-card:hover .ml-cat-tile,
+.ml-allcat-tile:hover .ml-cat-tile {
+  transform: translateY(-4px) scale(1.14);
+  filter: drop-shadow(0 6px 10px rgba(15, 23, 42, 0.14));
+}
+
+.ml-cat-card:hover .ml-cat-tile.is-all {
+  color: #0f766e;
 }
 
 .ml-cat-card-name {
@@ -10529,6 +10568,7 @@ textarea {
   line-height: 1.3;
   text-transform: none;
   letter-spacing: 0;
+  transition: color 0.2s ease;
 }
 
 /* Modal Semua Kategori (Grid Kartu Ikon Bersih) */
@@ -10748,44 +10788,14 @@ textarea {
   background: #f8fafc;
 }
 
-.ml-pack-icon-badge {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgba(15, 23, 42, 0.06);
+.ml-pack-icon {
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.2s ease;
 }
 
-.ml-pack-art.is-vitamin .ml-pack-icon-badge {
-  background: #fffbeb;
-  color: #b45309;
-}
-
-.ml-pack-art.is-syrup .ml-pack-icon-badge {
-  background: #f0fdfa;
-  color: #0f766e;
-}
-
-.ml-pack-art.is-cream .ml-pack-icon-badge {
-  background: #f0f9ff;
-  color: #0369a1;
-}
-
-.ml-pack-art.is-milk .ml-pack-icon-badge {
-  background: #f0f9ff;
-  color: #0284c7;
-}
-
-.ml-pack-art.is-device .ml-pack-icon-badge {
-  background: #ecfeff;
-  color: #0e7490;
-}
-
-.ml-pack-art.is-strip .ml-pack-icon-badge {
-  background: #ecfdf5;
-  color: #0f766e;
+.ml-product-card:hover .ml-pack-icon,
+.ml-shop-card:hover .ml-pack-icon {
+  transform: scale(1.12);
+  filter: drop-shadow(0 6px 10px rgba(15, 23, 42, 0.12));
 }
 
 .ml-card-details {
