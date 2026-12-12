@@ -4066,23 +4066,41 @@ textarea {
   justify-content: center;
   gap: 8px;
   height: 42px;
-  padding: 0 22px;
-  border-radius: 10px;
-  border: 1.5px solid #0f766e;
+  padding: 0 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 118, 110, 0.35);
   background: #ffffff;
   color: #0f766e;
   font-size: 0.88rem;
   font-weight: 600;
   letter-spacing: -0.01em;
   cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+  transition:
+    background-color 0.24s ease,
+    color 0.24s ease,
+    border-color 0.24s ease,
+    box-shadow 0.24s ease,
+    transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.ml-btn-outline-modern svg {
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .ml-btn-outline-modern:hover {
   background: #0f766e;
+  border-color: #0f766e;
   color: #ffffff;
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.18);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(15, 118, 110, 0.2);
+}
+
+.ml-btn-outline-modern:hover svg {
+  transform: translateX(4px);
+}
+
+.ml-btn-outline-modern:active {
+  transform: scale(0.97);
 }
 
 /* 9. Health Advice 2-Col Feature Cards */
@@ -10845,17 +10863,23 @@ textarea {
 }
 
 .ml-store-circle-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: #ffffff;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
   color: #0f766e;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
-  border: 1px solid rgba(15, 23, 42, 0.04);
+  box-shadow: none;
+  border: none;
   margin-bottom: 4px;
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease;
+}
+
+.ml-store-highlight-item:hover .ml-store-circle-icon {
+  transform: translateY(-3px) scale(1.12);
+  color: #0d9488;
 }
 
 .ml-store-highlight-label {
@@ -10939,8 +10963,7 @@ textarea {
 }
 
 .ml-store-link-col {
-  border-left: 1px solid #eef2f7;
-  padding-left: 24px;
+  padding-left: 0;
 }
 
 .ml-store-col-heading {
