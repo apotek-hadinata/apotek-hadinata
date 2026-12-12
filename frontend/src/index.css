@@ -2438,9 +2438,9 @@ textarea {
   font-weight: 600;
   padding: 6px 10px 6px 6px;
   margin-left: -6px;
-  border-radius: 8px;
+  border-radius: 0;
   cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+  transition: color 0.18s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .btn-back-link.is-icon-only {
@@ -2449,22 +2449,24 @@ textarea {
   padding: 0;
   margin-left: 0;
   justify-content: center;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  color: #334155;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  color: #475569;
+  box-shadow: none;
 }
 
-.btn-back-link:hover {
-  color: #0f766e;
-  background: rgba(15, 118, 110, 0.06);
-}
-
+.btn-back-link:hover,
 .btn-back-link.is-icon-only:hover {
-  background: #f0fdfa;
-  border-color: #99f6e4;
+  background: transparent;
+  border: none;
   color: #0f766e;
+  transform: translateX(-3px);
+}
+
+.btn-back-link:active,
+.btn-back-link.is-icon-only:active {
+  transform: translateX(-3px) scale(0.92);
 }
 
 .auth-card-container {
@@ -2494,21 +2496,26 @@ textarea {
   width: 32px;
   height: 32px;
   padding: 0;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  background: #f8fafc;
+  border-radius: 0;
+  border: none;
+  background: transparent;
   color: #475569;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition: color 0.18s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .auth-back-icon-btn:hover {
-  background: #f0fdfa;
-  border-color: #ccfbf1;
+  background: transparent;
+  border: none;
   color: #0f766e;
+  transform: translateX(-3px);
+}
+
+.auth-back-icon-btn:active {
+  transform: translateX(-3px) scale(0.92);
 }
 
 .auth-topbar-spacer {
@@ -13891,6 +13898,15 @@ textarea {
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    transition: color 0.18s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .co-mobile-back-btn:hover {
+    transform: translateX(-3px);
+  }
+
+  .co-mobile-back-btn:active {
+    transform: translateX(-3px) scale(0.92);
   }
 
   .co-mobile-topbar-title {
@@ -15209,12 +15225,22 @@ textarea {
     justify-content: center;
     width: 32px;
     height: 32px;
-    border-radius: 8px;
-    border: 1px solid rgba(17, 24, 39, 0.1);
-    background: #ffffff;
+    border-radius: 0;
+    border: none;
+    background: transparent;
     color: #374151;
     flex-shrink: 0;
     cursor: pointer;
+    transition: color 0.18s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .admin-chat-back-btn:hover {
+    color: #0f766e;
+    transform: translateX(-3px);
+  }
+
+  .admin-chat-back-btn:active {
+    transform: translateX(-3px) scale(0.92);
   }
 }
 
@@ -17291,7 +17317,6 @@ textarea {
 .prof-btn-ghost,
 .prof-btn-outline,
 .auth-submit-btn,
-.auth-back-icon-btn,
 .ml-btn-atc,
 .ml-bottom-nav-item,
 .uo-primary-btn,
@@ -17309,7 +17334,6 @@ textarea {
 .prof-btn-ghost:active,
 .prof-btn-outline:active,
 .auth-submit-btn:not(:disabled):active,
-.auth-back-icon-btn:active,
 .ml-btn-atc:not(:disabled):active,
 .ml-bottom-nav-item:active,
 .uo-primary-btn:active,
