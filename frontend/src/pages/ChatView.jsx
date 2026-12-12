@@ -5,7 +5,6 @@ import { api } from "../services/api";
 import {
   MessageSquare,
   Send,
-  Stethoscope,
   Pill,
   X,
   Search,
@@ -229,8 +228,12 @@ export const UserChatPage = ({ initialProduct = null, onClearInitialProduct }) =
         {/* Clean Header */}
         <header className="uc-chat-header">
           <div className="uc-agent-identity">
-            <div className="uc-agent-avatar" aria-hidden="true">
-              <Stethoscope size={19} strokeWidth={1.85} />
+            <div className="uc-agent-avatar">
+              <img
+                src="/medilazar/pharmacist-about.jpg"
+                alt="Apoteker Hadinata"
+                className="uc-agent-avatar-img"
+              />
             </div>
             <div className="uc-agent-meta">
               <h1 className="uc-agent-name">Apoteker Hadinata</h1>
