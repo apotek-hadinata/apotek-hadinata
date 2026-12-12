@@ -2,8 +2,8 @@
 
 const { SystemSetting } = require("../models");
 
-const DEFAULT_APOTEK_LAT = -2.5332;
-const DEFAULT_APOTEK_LNG = 112.9561;
+const DEFAULT_APOTEK_LAT = -2.5566608;
+const DEFAULT_APOTEK_LNG = 112.9564639;
 const URBAN_DETOUR_FACTOR = 1.35;
 const OSRM_TIMEOUT_MS = 4000;
 const ROUTE_CACHE_TTL_MS = 10 * 60 * 1000;

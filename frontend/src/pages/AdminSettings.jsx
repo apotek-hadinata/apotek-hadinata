@@ -761,7 +761,7 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                         max={90}
                         step="any"
                         className="form-input"
-                        value={settings.apotek_latitude ?? "-2.5332"}
+                        value={settings.apotek_latitude ?? "-2.5566608"}
                         onChange={(e) => setSettings({ ...settings, apotek_latitude: e.target.value })}
                       />
                     </div>
@@ -774,7 +774,7 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                         max={180}
                         step="any"
                         className="form-input"
-                        value={settings.apotek_longitude ?? "112.9561"}
+                        value={settings.apotek_longitude ?? "112.9564639"}
                         onChange={(e) => setSettings({ ...settings, apotek_longitude: e.target.value })}
                       />
                     </div>

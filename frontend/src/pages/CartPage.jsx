@@ -102,7 +102,7 @@ const getShiftOptions = (cfg, availability = null) => {
   };
 };
 
-const APOTEK_COORDS = { lat: -2.5332, lng: 112.9561 }; // Sampit, Kalimantan Tengah
+const APOTEK_COORDS = { lat: -2.5566608, lng: 112.9564639 }; // Sampit, Kalimantan Tengah
 
 const getValidStockFromBatches = (batches) => {
   if (!Array.isArray(batches)) return null;

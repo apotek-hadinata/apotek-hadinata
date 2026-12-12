@@ -16,8 +16,8 @@ const createPinIcon = (bgColor, label) =>
   });
 
 export const DeliveryMapPicker = ({
-  originLat = -2.5332,
-  originLng = 112.9561,
+  originLat = -2.5566608,
+  originLng = 112.9564639,
   destLat = null,
   destLng = null,
   onSelectLocation,

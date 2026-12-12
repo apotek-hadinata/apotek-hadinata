@@ -464,12 +464,12 @@ module.exports = {
       },
       {
         setting_key: "apotek_latitude",
-        setting_value: "-2.5332",
+        setting_value: "-2.5566608",
         description: "Titik koordinat Latitude gerai fisik Apotek Hadinata Sampit",
       },
       {
         setting_key: "apotek_longitude",
-        setting_value: "112.9561",
+        setting_value: "112.9564639",
         description: "Titik koordinat Longitude gerai fisik Apotek Hadinata Sampit",
       },
       {

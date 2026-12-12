@@ -997,7 +997,7 @@ export const DashboardUser = ({
                       Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kab. Kotawaringin Timur, Kalimantan Tengah 74321
                     </p>
                     <a
-                      href="https://www.google.com/maps/search/?api=1&query=-2.5364,112.9496"
+                      href="https://maps.app.goo.gl/aqNa24CB3Lg9ogBi9"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="ml-store-inline-link"

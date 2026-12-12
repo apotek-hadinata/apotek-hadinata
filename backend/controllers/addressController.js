@@ -103,11 +103,11 @@ exports.createAddress = async (req, res, next) => {
     const finalLat =
       latitude !== undefined && latitude !== null && Number.isFinite(Number(latitude))
         ? Number(latitude)
-        : -2.5332;
+        : -2.5566608;
     const finalLng =
       longitude !== undefined && longitude !== null && Number.isFinite(Number(longitude))
         ? Number(longitude)
-        : 112.9561;
+        : 112.9564639;
 
     const rangeCheck = await validateAddressRange({
       latitude: finalLat,
