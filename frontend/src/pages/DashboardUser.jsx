@@ -1056,7 +1056,7 @@ export const DashboardUser = ({
                       </span>
                       <div>
                         <strong>Alamat Gerai</strong>
-                        <span>Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321</span>
+                        <span>Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321</span>
                       </div>
                     </div>
 

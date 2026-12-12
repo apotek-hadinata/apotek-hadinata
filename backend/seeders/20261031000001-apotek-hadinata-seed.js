@@ -32,7 +32,7 @@ module.exports = {
         phone: "081278785387",
         password: hashedPassword,
         role: "admin",
-        address: "Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
+        address: "Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
       },
       {
         name: "Budi Santoso",
@@ -51,7 +51,7 @@ module.exports = {
         courier_status: "available",
         license_plate: "KH 4218 FA",
         is_active: true,
-        address: "Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
+        address: "Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
       },
     ];
 
@@ -489,7 +489,7 @@ module.exports = {
       },
       {
         setting_key: "store_address",
-        setting_value: "Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
+        setting_value: "Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
         description: "Alamat gerai fisik farmasi pusat",
       },
     ];
@@ -511,7 +511,8 @@ module.exports = {
           (s.setting_key === "store_address" &&
             (val.toLowerCase().includes("yogyakarta") ||
               val.toLowerCase().includes("sudirman") ||
-              val.toLowerCase().includes("ahmad yani")));
+              val.toLowerCase().includes("ahmad yani") ||
+              val.toLowerCase().includes("gg. kopi 1b")));
         if (needsSampitFix) {
           await settingRec.update({ setting_value: s.setting_value, description: s.description });
         }

@@ -746,7 +746,7 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       className="form-textarea"
                       value={settings.store_address ?? ""}
                       onChange={(e) => setSettings({ ...settings, store_address: e.target.value })}
-                      placeholder="Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321"
+                      placeholder="Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321"
                     />
                   </div>
 

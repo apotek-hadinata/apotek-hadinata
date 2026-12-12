@@ -9,7 +9,7 @@ export const PortalFooter = ({ variant = "portal" }) => {
       <span>© 2026 Apotek Hadinata · BPOM RI</span>
       <span className="portal-footer-addr">
         <MapPin size={12} color="#0f766e" style={{ flexShrink: 0 }} />
-        <span>Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321</span>
+        <span>Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321</span>
       </span>
     </footer>
   );

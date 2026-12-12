@@ -123,7 +123,7 @@ const DEFAULT_SETTINGS = [
   },
   {
     setting_key: "store_address",
-    setting_value: "Gg. Kopi 1B, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
+    setting_value: "Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",
     description: "Alamat gerai fisik farmasi pusat",
   },
 ];
