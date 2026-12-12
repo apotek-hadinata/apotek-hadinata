@@ -121,32 +121,31 @@ const MedicinePackVisual = ({ form = "", category = "" }) => {
   );
 };
 
-// Ikon kategori modern berbasis Lucide dengan tile warna lembut
+// Thumbnail foto produk nyata untuk kategori etalase (gaya K24Klik / Halodoc)
+const CATEGORY_THUMBS = [
+  { match: (n) => n.includes("susu") || n.includes("nutrisi"), src: "/products/bear-brand-steril.jpg" },
+  { match: (n) => n.includes("vitamin") || n.includes("suplemen"), src: "/products/enervon-c.jpg" },
+  { match: (n) => n.includes("p3k") || n.includes("kulit") || n.includes("antiseptik"), src: "/products/betadine-antiseptic.jpg" },
+  { match: (n) => n.includes("alat") || n.includes("kesehatan") || n.includes("alkes"), src: "/products/termometer-digital.jpg" },
+  { match: (n) => n === "obat" || n.includes("obat"), src: "/products/sanmol-paracetamol.jpg" },
+];
+
 const CategoryIllustration = ({ name = "" }) => {
   const n = String(name || "").toLowerCase();
+  const matched = CATEGORY_THUMBS.find((item) => item.match(n));
 
-  let Icon = Pill;
-  let tone = "is-teal";
-  if (n.includes("susu") || n.includes("nutrisi")) {
-    Icon = Milk;
-    tone = "is-sky";
-  } else if (n.includes("vitamin") || n.includes("suplemen")) {
-    Icon = ShieldPlus;
-    tone = "is-amber";
-  } else if (n.includes("ibu") || n.includes("bayi") || n.includes("anak")) {
-    Icon = Baby;
-    tone = "is-rose";
-  } else if (n.includes("p3k") || n.includes("kulit") || n.includes("antiseptik")) {
-    Icon = BriefcaseMedical;
-    tone = "is-emerald";
-  } else if (n.includes("alat") || n.includes("kesehatan") || n.includes("alkes")) {
-    Icon = Stethoscope;
-    tone = "is-cyan";
+  if (matched) {
+    return (
+      <span className="ml-cat-tile is-photo" aria-hidden="true">
+        <img src={matched.src} alt="" className="ml-cat-thumb-img" loading="lazy" />
+      </span>
+    );
   }
 
+  const FallbackIcon = n.includes("ibu") || n.includes("bayi") || n.includes("anak") ? Baby : Pill;
   return (
-    <span className={`ml-cat-tile ${tone}`} aria-hidden="true">
-      <Icon size={22} strokeWidth={1.75} />
+    <span className="ml-cat-tile is-neutral" aria-hidden="true">
+      <FallbackIcon size={22} strokeWidth={1.75} />
     </span>
   );
 };
