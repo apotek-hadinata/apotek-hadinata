@@ -5918,8 +5918,9 @@ textarea {
   width: 40px;
   height: 40px;
   border-radius: 999px;
-  background: #0f766e;
-  color: #ffffff;
+  background: #ecfdf5;
+  color: #0f766e;
+  border: 1px solid #ccfbf1;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -5,7 +5,7 @@ import { api } from "../services/api";
 import {
   MessageSquare,
   Send,
-  ShieldCheck,
+  Stethoscope,
   Pill,
   X,
   Search,
@@ -230,10 +230,10 @@ export const UserChatPage = ({ initialProduct = null, onClearInitialProduct }) =
         <header className="uc-chat-header">
           <div className="uc-agent-identity">
             <div className="uc-agent-avatar" aria-hidden="true">
-              <ShieldCheck size={18} strokeWidth={1.7} />
+              <Stethoscope size={19} strokeWidth={1.85} />
             </div>
             <div className="uc-agent-meta">
-              <h1 className="uc-agent-name">Konsultasi Apotek Hadinata</h1>
+              <h1 className="uc-agent-name">Apoteker Hadinata</h1>
               <div className="uc-agent-status">
                 <span
                   className={`uc-status-dot ${isServiceHours ? "is-online" : "is-away"}`}
@@ -241,8 +241,8 @@ export const UserChatPage = ({ initialProduct = null, onClearInitialProduct }) =
                 />
                 <span>
                   {isServiceHours
-                    ? "Online · 07.00–21.00 WIB"
-                    : "Di luar jam layanan · pesan tetap masuk"}
+                    ? "Aktif · 07.00–21.00 WIB"
+                    : "Sedang offline · Buka kembali pukul 07.00 WIB"}
                 </span>
               </div>
             </div>
