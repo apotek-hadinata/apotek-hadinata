@@ -121,6 +121,30 @@ const MedicinePackVisual = ({ form = "", category = "" }) => {
   );
 };
 
+// Ikon kategori bersih dengan satu sistem warna apotek (#0f766e)
+const CategoryIllustration = ({ name = "" }) => {
+  const n = String(name || "").toLowerCase();
+
+  let Icon = Pill;
+  if (n.includes("susu") || n.includes("nutrisi")) {
+    Icon = Milk;
+  } else if (n.includes("vitamin") || n.includes("suplemen")) {
+    Icon = ShieldPlus;
+  } else if (n.includes("ibu") || n.includes("bayi") || n.includes("anak")) {
+    Icon = Baby;
+  } else if (n.includes("p3k") || n.includes("kulit") || n.includes("antiseptik")) {
+    Icon = BriefcaseMedical;
+  } else if (n.includes("alat") || n.includes("kesehatan") || n.includes("alkes")) {
+    Icon = Stethoscope;
+  }
+
+  return (
+    <span className="ml-cat-tile" aria-hidden="true">
+      <Icon size={24} strokeWidth={1.75} />
+    </span>
+  );
+};
+
 export const DashboardUser = ({
   mode = "home",
   onAddToCart,
@@ -145,6 +169,7 @@ export const DashboardUser = ({
   const [message, setMessage] = useState("");
   const [activeModalMed, setActiveModalMed] = useState(null);
   const [modalQty, setModalQty] = useState(1);
+  const [showAllCategoriesModal, setShowAllCategoriesModal] = useState(false);
   const [promoIndex, setPromoIndex] = useState(0);
   const [promoPaused, setPromoPaused] = useState(false);
   const promoTouchStartX = useRef(null);
@@ -912,7 +937,43 @@ export const DashboardUser = ({
             </div>
           </section>
 
-          {/* 3. PRATINJAU PRODUK PILIHAN (1 BARIS RINGKAS + TOMBOL KE HALAMAN KATALOG) */}
+          {/* 3. CARI BERDASARKAN KATEGORI */}
+          <section className="ml-section-white" style={{ paddingTop: "40px", paddingBottom: "44px" }}>
+            <div className="ml-container">
+              <h2 className="ml-section-heading">Cari Berdasarkan Kategori</h2>
+
+              <div className="ml-cat-cards-grid">
+                {categories.slice(0, 6).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className="ml-cat-card"
+                    onClick={() => goCatalog({ search: "", category: String(cat.id) })}
+                  >
+                    <div className="ml-cat-illus">
+                      <CategoryIllustration name={cat.name} />
+                    </div>
+                    <span className="ml-cat-card-name">{cat.name}</span>
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  className="ml-cat-card"
+                  onClick={() => setShowAllCategoriesModal(true)}
+                >
+                  <div className="ml-cat-illus">
+                    <span className="ml-cat-tile" aria-hidden="true">
+                      <LayoutGrid size={22} strokeWidth={1.75} />
+                    </span>
+                  </div>
+                  <span className="ml-cat-card-name">Lihat Semua</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* 4. PRATINJAU PRODUK PILIHAN (1 BARIS RINGKAS + TOMBOL KE HALAMAN KATALOG) */}
           <section className="ml-section-ice">
             <div className="ml-container">
               <h2 className="ml-section-heading">Produk Pilihan Harian</h2>
@@ -1028,6 +1089,55 @@ export const DashboardUser = ({
             </div>
           </section>
         </>
+      )}
+
+      {/* MODAL SEMUA KATEGORI */}
+      {showAllCategoriesModal && (
+        <div className="modal-overlay" onClick={() => setShowAllCategoriesModal(false)}>
+          <div
+            className="modal-container ml-allcat-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div>
+                <h3 style={{ fontSize: "1.15rem", margin: 0 }}>Semua Kategori</h3>
+                <p style={{ fontSize: "0.82rem", color: "#64748b", margin: "4px 0 0" }}>
+                  Pilih kategori untuk melihat daftar produk
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowAllCategoriesModal(false)}
+                style={{ padding: "6px" }}
+                aria-label="Tutup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <div className="ml-allcat-grid">
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className="ml-allcat-tile"
+                    onClick={() => {
+                      setShowAllCategoriesModal(false);
+                      goCatalog({ search: "", category: String(cat.id) });
+                    }}
+                  >
+                    <div className="ml-allcat-box">
+                      <CategoryIllustration name={cat.name} />
+                    </div>
+                    <span className="ml-allcat-label">{cat.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* CLEAN PRODUCT DETAIL MODAL */}
