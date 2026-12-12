@@ -19,8 +19,6 @@ import {
   Eye,
   MapPin,
   Clock,
-  CreditCard,
-  Truck,
   ChevronLeft,
   ChevronRight,
   LayoutGrid,
@@ -985,85 +983,117 @@ export const DashboardUser = ({
             </div>
           </section>
 
-          {/* 5. PROFIL GERAI APOTEK HADINATA SAMPIT */}
-          <section className="ml-about-section">
-            <div className="ml-container">
-              <div className="ml-about-card">
-                <div className="ml-about-media">
-                  <img
-                    src="/medilazar/pharmacist-about.jpg"
-                    alt="Apotek Hadinata Sampit"
-                    className="ml-about-photo-clean"
-                  />
-                </div>
-
-                <div className="ml-about-body">
-                  <span className="ml-about-eyebrow">Tentang Apotek</span>
-                  <h2 className="ml-about-title">Apotek Hadinata Sampit</h2>
-                  <p className="ml-about-copy">
-                    Obat resmi BPOM RI, vitamin, susu, dan alat kesehatan langsung dari gerai Sampit.
-                  </p>
-
-                  <div className="ml-about-info-grid">
-                    <div className="ml-about-info-item">
-                      <span className="ml-about-info-icon-box">
-                        <Clock size={16} />
-                      </span>
-                      <div>
-                        <strong>Jam Gerai</strong>
-                        <span>Setiap hari, 07.00 – 21.00 WIB</span>
-                      </div>
-                    </div>
-
-                    <div className="ml-about-info-item">
-                      <span className="ml-about-info-icon-box">
-                        <Truck size={16} />
-                      </span>
-                      <div>
-                        <strong>Jam Pengantaran</strong>
-                        <span>07.00–11.00 &amp; 13.00–16.30 WIB</span>
-                      </div>
-                    </div>
-
-                    <div className="ml-about-info-item">
-                      <span className="ml-about-info-icon-box">
-                        <MapPin size={16} />
-                      </span>
-                      <div>
-                        <strong>Alamat Gerai</strong>
-                        <span>Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321</span>
-                      </div>
-                    </div>
-
-                    <div className="ml-about-info-item">
-                      <span className="ml-about-info-icon-box">
-                        <CreditCard size={16} />
-                      </span>
-                      <div>
-                        <strong>Metode Pembayaran</strong>
-                        <span>QRIS, Transfer Bank &amp; COD</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="ml-about-actions">
-                    <button
-                      type="button"
-                      className="ml-about-btn-primary"
-                      onClick={() => handleQuickAction("chat")}
-                    >
-                      <span>Konsultasi Sekarang</span>
-                      <ArrowRight size={15} />
-                    </button>
+          {/* 5. INFO GERAI & NAVIGASI RINGKAS (GAYA MEDILAZAR, DISESUAIKAN DENGAN LAYANAN APOTEK HADINATA) */}
+          <section className="ml-store-info-band">
+            <div className="ml-store-info-top">
+              <div className="ml-container">
+                <div className="ml-store-highlights">
+                  <div className="ml-store-highlight-item">
+                    <span className="ml-store-circle-icon" aria-hidden="true">
+                      <MapPin size={22} strokeWidth={1.75} />
+                    </span>
+                    <strong className="ml-store-highlight-label">ALAMAT GERAI</strong>
+                    <p className="ml-store-highlight-text">
+                      Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kab. Kotawaringin Timur, Kalimantan Tengah 74321
+                    </p>
                     <a
                       href="https://www.google.com/maps/search/?api=1&query=-2.5364,112.9496"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="ml-about-btn-secondary"
+                      className="ml-store-inline-link"
                     >
-                      <MapPin size={15} />
                       <span>Lihat Lokasi</span>
+                      <ArrowRight size={14} />
                     </a>
+                  </div>
+
+                  <div className="ml-store-highlight-item">
+                    <span className="ml-store-circle-icon" aria-hidden="true">
+                      <Clock size={22} strokeWidth={1.75} />
+                    </span>
+                    <strong className="ml-store-highlight-label">JAM OPERASIONAL</strong>
+                    <div className="ml-store-highlight-accent">07.00 – 21.00 WIB</div>
+                    <p className="ml-store-highlight-text">
+                      Buka setiap hari · Pengantaran kurir 07.00–11.00 &amp; 13.00–16.30 WIB
+                    </p>
+                  </div>
+
+                  <div className="ml-store-highlight-item">
+                    <span className="ml-store-circle-icon" aria-hidden="true">
+                      <MessageSquare size={22} strokeWidth={1.75} />
+                    </span>
+                    <strong className="ml-store-highlight-label">KONSULTASI APOTEKER</strong>
+                    <p className="ml-store-highlight-text">
+                      Tanya aturan minum, ketersediaan stok, atau rekomendasi obat langsung ke apoteker.
+                    </p>
+                    <button
+                      type="button"
+                      className="ml-store-inline-link"
+                      onClick={() => handleQuickAction("chat")}
+                    >
+                      <span>Konsultasi Sekarang</span>
+                      <ArrowRight size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="ml-store-links-band">
+              <div className="ml-container">
+                <div className="ml-store-links-grid">
+                  <div className="ml-store-brand-col">
+                    <div className="ml-store-brand-title">Apotek Hadinata</div>
+                    <div className="ml-store-brand-sub">Apotek Online · Sampit</div>
+                    <p className="ml-store-brand-desc">
+                      Obat resmi BPOM RI, vitamin, susu, dan alat kesehatan langsung dari gerai kami di Sampit.
+                    </p>
+                  </div>
+
+                  <div className="ml-store-link-col">
+                    <h3 className="ml-store-col-heading">Layanan</h3>
+                    <ul className="ml-store-col-list">
+                      <li>
+                        <button type="button" onClick={() => onNavigate("home")}>Beranda</button>
+                      </li>
+                      <li>
+                        <button type="button" onClick={() => onNavigate("catalog")}>Katalog Produk</button>
+                      </li>
+                      <li>
+                        <button type="button" onClick={() => handleQuickAction("orders")}>Pesanan Saya</button>
+                      </li>
+                      <li>
+                        <button type="button" onClick={() => handleQuickAction("chat")}>Konsultasi Apoteker</button>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div className="ml-store-link-col">
+                    <h3 className="ml-store-col-heading">Kategori</h3>
+                    <ul className="ml-store-col-list">
+                      {categories.slice(0, 5).map((cat) => (
+                        <li key={cat.id}>
+                          <button
+                            type="button"
+                            onClick={() => goCatalog({ search: "", category: String(cat.id) })}
+                          >
+                            {cat.name}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="ml-store-link-col">
+                    <h3 className="ml-store-col-heading">Pembayaran &amp; Bantuan</h3>
+                    <ul className="ml-store-col-list">
+                      <li><span>QRIS &amp; Transfer Bank</span></li>
+                      <li><span>Bayar di Tempat (COD)</span></li>
+                      <li><span>Kurir Internal Sampit</span></li>
+                      <li>
+                        <button type="button" onClick={() => onNavigate("faq")}>FAQ &amp; Bantuan</button>
+                      </li>
+                    </ul>
                   </div>
                 </div>
               </div>

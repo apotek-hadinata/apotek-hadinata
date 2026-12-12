@@ -10803,6 +10803,200 @@ textarea {
   }
 }
 
+/* ---------------------------------------------------------
+   5B. CLEAN MEDILAZAR-STYLE TWO-TIER STORE INFO & LINKS
+   --------------------------------------------------------- */
+.ml-store-info-band {
+  background: #ffffff;
+  border-top: 1px solid #eef2f7;
+}
+
+.ml-store-info-top {
+  padding: 44px 0 38px;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.ml-store-highlights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+}
+
+.ml-store-highlight-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ml-store-circle-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0f766e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  border: 1px solid rgba(15, 23, 42, 0.04);
+  margin-bottom: 4px;
+}
+
+.ml-store-highlight-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #1e293b;
+}
+
+.ml-store-highlight-accent {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #0f766e;
+  line-height: 1.2;
+}
+
+.ml-store-highlight-text {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: #64748b;
+}
+
+.ml-store-inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  margin-top: 2px;
+  background: transparent;
+  border: none;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #0f766e;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.16s ease, gap 0.16s ease;
+}
+
+.ml-store-inline-link:hover {
+  color: #0d9488;
+  gap: 8px;
+}
+
+.ml-store-links-band {
+  padding: 40px 0 44px;
+  background: #ffffff;
+}
+
+.ml-store-links-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.ml-store-brand-col {
+  padding-right: 16px;
+}
+
+.ml-store-brand-title {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.ml-store-brand-sub {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #64748b;
+  margin-top: 3px;
+}
+
+.ml-store-brand-desc {
+  margin: 14px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.6;
+  color: #64748b;
+  max-width: 280px;
+}
+
+.ml-store-link-col {
+  border-left: 1px solid #eef2f7;
+  padding-left: 24px;
+}
+
+.ml-store-col-heading {
+  margin: 0 0 14px;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.ml-store-col-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ml-store-col-list button,
+.ml-store-col-list span {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: #64748b;
+  text-align: left;
+  line-height: 1.4;
+}
+
+.ml-store-col-list button {
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.ml-store-col-list button:hover {
+  color: #0f766e;
+}
+
+@media (max-width: 900px) {
+  .ml-store-highlights {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .ml-store-links-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 20px;
+  }
+
+  .ml-store-link-col {
+    border-left: none;
+    padding-left: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .ml-store-info-top {
+    padding: 32px 0 28px;
+  }
+
+  .ml-store-links-band {
+    padding: 28px 0 32px;
+  }
+
+  .ml-store-links-grid {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+}
+
 /* =========================================================
    11. BALANCED MEDICINE CARDS & ILLUSTRATED PACK VISUALS
    ========================================================= */
