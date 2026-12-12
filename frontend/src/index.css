@@ -11141,6 +11141,57 @@ textarea {
   min-height: 37px;
 }
 
+.ml-card-bottom-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.ml-card-bottom-row .ml-price-row {
+  margin: 0 !important;
+  min-width: 0;
+  flex: 1;
+}
+
+.ml-atc-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: #ecfdf5;
+  color: #0f766e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.ml-atc-icon-btn:hover:not(:disabled) {
+  background: #0f766e;
+  color: #ffffff;
+  transform: scale(1.08);
+  box-shadow: 0 6px 14px rgba(15, 118, 110, 0.2);
+}
+
+.ml-atc-icon-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.ml-atc-icon-btn:disabled {
+  background: #f1f5f9;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
 .ml-card-details .ml-price-row {
   margin: 2px 0 6px !important;
 }

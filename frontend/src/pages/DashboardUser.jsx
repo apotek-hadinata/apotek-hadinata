@@ -341,24 +341,6 @@ export const DashboardUser = ({
       setModalQty(1);
     };
 
-    const askThisMedicine = () => {
-      const payload = {
-        id: med.id,
-        name: med.name,
-        price: med.price,
-        image: med.image || "",
-        category: med.Category?.name || "Obat & Kesehatan",
-        stock: totalStock,
-        unit: pkg.unit,
-      };
-      setActiveModalMed(null);
-      if (onAskProduct) {
-        onAskProduct(payload);
-      } else {
-        onNavigate(isAuthenticated ? "chat" : "login");
-      }
-    };
-
     const detailsBlock = (
       <div className="ml-card-details">
         <div className="ml-card-meta-row">
@@ -373,38 +355,28 @@ export const DashboardUser = ({
           {med.name}
         </h3>
 
-        <div className="ml-price-row">
-          <span className="ml-price-val">Rp {Number(med.price || 0).toLocaleString("id-ID")}</span>
-          <span className="ml-price-unit">{pkg.unit}</span>
-          {Number(med.sold_count) > 0 && (
-            <span className="ml-price-sold">
-              Terjual {Number(med.sold_count).toLocaleString("id-ID")}
-            </span>
-          )}
-        </div>
-      </div>
-    );
+        <div className="ml-card-bottom-row">
+          <div className="ml-price-row">
+            <span className="ml-price-val">Rp {Number(med.price || 0).toLocaleString("id-ID")}</span>
+            <span className="ml-price-unit">{pkg.unit}</span>
+            {Number(med.sold_count) > 0 && (
+              <span className="ml-price-sold">
+                Terjual {Number(med.sold_count).toLocaleString("id-ID")}
+              </span>
+            )}
+          </div>
 
-    const ctaButton = (
-      <div className="ml-card-cta-row">
-        <button
-          type="button"
-          className="ml-atc-pill"
-          onClick={() => handleAdd(med, 1)}
-          disabled={isOutOfStock}
-        >
-          <ShoppingBag size={15} strokeWidth={1.5} />
-          <span>{isOutOfStock ? "Stok habis" : "Tambah"}</span>
-        </button>
-        <button
-          type="button"
-          className="ml-card-ask-btn"
-          onClick={askThisMedicine}
-          title="Tanya apoteker"
-          aria-label={`Tanya tentang ${med.name}`}
-        >
-          <MessageSquare size={15} strokeWidth={1.6} />
-        </button>
+          <button
+            type="button"
+            className="ml-atc-icon-btn"
+            onClick={() => handleAdd(med, 1)}
+            disabled={isOutOfStock}
+            title={isOutOfStock ? "Stok habis" : "Tambah ke keranjang"}
+            aria-label={isOutOfStock ? `${med.name} stok habis` : `Tambah ${med.name} ke keranjang`}
+          >
+            <ShoppingBag size={16} strokeWidth={1.8} />
+          </button>
+        </div>
       </div>
     );
 
@@ -428,7 +400,6 @@ export const DashboardUser = ({
 
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1 }}>
             {detailsBlock}
-            {ctaButton}
           </div>
         </div>
       );
@@ -453,7 +424,6 @@ export const DashboardUser = ({
           </div>
           {detailsBlock}
         </div>
-        {ctaButton}
       </div>
     );
   };
