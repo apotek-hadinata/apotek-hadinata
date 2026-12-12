@@ -10506,24 +10506,20 @@ textarea {
 }
 
 .ml-cat-tile {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
+  width: auto;
+  height: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #f0fdfa;
-  border: 1px solid #ccfbf1;
+  background: transparent;
+  border: none;
   color: #0f766e;
-  transition: transform 0.16s ease, background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: transform 0.16s ease, color 0.16s ease;
 }
 
 .ml-cat-card:hover .ml-cat-tile {
   transform: translateY(-2px);
-  background: #0f766e;
-  border-color: #0f766e;
-  color: #ffffff;
-  box-shadow: 0 8px 18px rgba(15, 118, 110, 0.18);
+  color: #0d9488;
 }
 
 .ml-cat-card-name {
@@ -10561,30 +10557,27 @@ textarea {
 }
 
 .ml-allcat-box {
-  width: 84px;
-  height: 84px;
-  border-radius: 14px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 2px 10px rgba(15, 38, 42, 0.05);
+  width: auto;
+  height: auto;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  padding: 6px;
+  transition: transform 0.16s ease;
 }
 
 .ml-allcat-box .ml-cat-tile {
-  width: 100%;
-  height: 100%;
+  width: auto;
+  height: auto;
   border: none;
   border-radius: 0;
 }
 
 .ml-allcat-tile:hover .ml-allcat-box {
-  transform: translateY(-3px);
-  border-color: rgba(15, 118, 110, 0.4);
-  box-shadow: 0 10px 22px rgba(15, 38, 42, 0.1);
+  transform: translateY(-2px);
 }
 
 .ml-allcat-label {
@@ -10608,9 +10601,8 @@ textarea {
   }
 
   .ml-allcat-box {
-    width: 60px;
-    height: 60px;
-    border-radius: 12px;
+    width: auto;
+    height: auto;
   }
 
   .ml-allcat-box svg {
@@ -10706,9 +10698,8 @@ textarea {
   }
 
   .ml-cat-tile {
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
+    width: auto;
+    height: auto;
   }
 
   .ml-cat-card-name {
