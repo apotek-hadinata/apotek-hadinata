@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
+import { useDialog } from "../context/DialogContext";
 import { Navbar } from "../components/Navbar";
 import { DashboardUser } from "./DashboardUser";
 import { CartPage } from "./CartPage";
@@ -20,6 +21,7 @@ import {
 export const CustomerStorefront = () => {
   const { isAuthenticated, role } = useAuth();
   const { currentPath, navigate } = useRouter();
+  const { showToast } = useDialog();
 
   const [cartCount, setCartCount] = useState(0);
   const [headerSearch, setHeaderSearch] = useState("");
@@ -41,12 +43,27 @@ export const CustomerStorefront = () => {
   const isCatalog = currentPath === "/catalog";
   const isStaff = isAuthenticated && role !== "user";
   const isCustomerOnlyPath = ["/cart", "/orders", "/chat"].includes(currentPath);
+  const isAuthRequiredPath = isCustomerOnlyPath || currentPath === "/notifications";
 
   useEffect(() => {
+    if (!isAuthenticated && isAuthRequiredPath) {
+      navigate("/login");
+      return;
+    }
     if (isStaff && isCustomerOnlyPath) {
       navigate(role === "admin" ? "/admin" : "/kurir");
     }
-  }, [isStaff, isCustomerOnlyPath, role]);
+  }, [isAuthenticated, isAuthRequiredPath, isStaff, isCustomerOnlyPath, role, navigate]);
+
+  useEffect(() => {
+    const handleExpiredOnPublicPage = (event) => {
+      if (!isAuthRequiredPath) {
+        showToast(event?.detail?.message || "Sesi login telah berakhir. Silakan masuk kembali.", "warning");
+      }
+    };
+    window.addEventListener("apotek:session-expired", handleExpiredOnPublicPage);
+    return () => window.removeEventListener("apotek:session-expired", handleExpiredOnPublicPage);
+  }, [isAuthRequiredPath, showToast]);
 
   const refreshCart = async () => {
     if (isAuthenticated && role === "user") {
@@ -237,7 +254,7 @@ export const CustomerStorefront = () => {
             />
           )}
 
-          {currentPath === "/cart" && !isStaff && (
+          {currentPath === "/cart" && isAuthenticated && !isStaff && (
             <CartPage
               onBackToCatalog={() => navigate("/catalog")}
               onCartUpdated={refreshCart}
@@ -245,11 +262,11 @@ export const CustomerStorefront = () => {
             />
           )}
 
-          {currentPath === "/orders" && !isStaff && (
+          {currentPath === "/orders" && isAuthenticated && !isStaff && (
             <UserOrdersPage onBackToCatalog={() => navigate("/catalog")} />
           )}
 
-          {currentPath === "/chat" && !isStaff && (
+          {currentPath === "/chat" && isAuthenticated && !isStaff && (
             <UserChatPage
               onBackToCatalog={() => navigate("/catalog")}
               initialProduct={chatDraftProduct}
@@ -257,7 +274,7 @@ export const CustomerStorefront = () => {
             />
           )}
 
-          {currentPath === "/notifications" && (
+          {currentPath === "/notifications" && isAuthenticated && (
             <NotificationsPage
               role="user"
               onBack={() => navigate("/")}

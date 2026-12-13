@@ -621,4 +621,32 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
       assert.equal(hasCustomerGuard, true, `Route ${targetPath} wajib memakai middleware isCustomer`);
     }
   });
+
+  it("Middleware authenticateToken mengembalikan 401 dan kode SESSION_MISSING / SESSION_EXPIRED", async () => {
+    const jwt = require("jsonwebtoken");
+    const { authenticateToken } = require("../middleware/authMiddleware");
+
+    const missingRes = mockRes();
+    await authenticateToken({ headers: {} }, missingRes, () => {});
+    assert.equal(missingRes.statusCode, 401);
+    assert.equal(missingRes.body?.code, "SESSION_MISSING");
+
+    const expiredToken = jwt.sign(
+      { id: 1, email: "user@example.com", role: "user" },
+      process.env.JWT_SECRET || "apotek_hadinata_capstone_secret_key_2026",
+      { expiresIn: -10 }
+    );
+    const expiredRes = mockRes();
+    await new Promise((resolve) => {
+      const origJson = expiredRes.json.bind(expiredRes);
+      expiredRes.json = (payload) => {
+        const out = origJson(payload);
+        resolve();
+        return out;
+      };
+      authenticateToken({ headers: { authorization: `Bearer ${expiredToken}` } }, expiredRes, resolve);
+    });
+    assert.equal(expiredRes.statusCode, 401);
+    assert.equal(expiredRes.body?.code, "SESSION_EXPIRED");
+  });
 });

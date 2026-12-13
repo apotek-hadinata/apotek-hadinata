@@ -19,6 +19,15 @@ export const getUser = () => {
 export const setUser = (user) => localStorage.setItem("apotek_user", JSON.stringify(user));
 export const removeUser = () => localStorage.removeItem("apotek_user");
 
+const SESSION_INVALID_CODES = new Set([
+  "SESSION_MISSING",
+  "SESSION_EXPIRED",
+  "SESSION_INVALID",
+  "ACCOUNT_DISABLED",
+]);
+
+let lastSessionExpiredAt = 0;
+
 async function request(endpoint, options = {}) {
   const token = getToken();
   const isFormData = options.body instanceof FormData;
@@ -40,6 +49,27 @@ async function request(endpoint, options = {}) {
 
   if (!response.ok) {
     const errorMsg = data?.message || data?.error || `HTTP Error ${response.status}`;
+    const isAuthCredentialEndpoint =
+      endpoint.startsWith("/auth/login") || endpoint.startsWith("/auth/password");
+    const isSessionInvalid =
+      Boolean(token) &&
+      (SESSION_INVALID_CODES.has(data?.code) ||
+        (response.status === 401 && !isAuthCredentialEndpoint));
+
+    if (isSessionInvalid) {
+      removeToken();
+      removeUser();
+      const now = Date.now();
+      if (typeof window !== "undefined" && now - lastSessionExpiredAt > 1500) {
+        lastSessionExpiredAt = now;
+        window.dispatchEvent(
+          new CustomEvent("apotek:session-expired", {
+            detail: { message: errorMsg },
+          })
+        );
+      }
+    }
+
     throw new Error(errorMsg);
   }
 

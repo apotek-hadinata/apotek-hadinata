@@ -12,6 +12,7 @@ exports.authenticateToken = async (req, res, next) => {
     if (!token) {
       return res.status(401).json({
         status: "error",
+        code: "SESSION_MISSING",
         message: "Silakan masuk terlebih dahulu.",
       });
     }
@@ -19,8 +20,9 @@ exports.authenticateToken = async (req, res, next) => {
     // Verifikasi token menggunakan JWT_SECRET dari .env (dengan fallback aman)
     jwt.verify(token, process.env.JWT_SECRET || "apotek_hadinata_capstone_secret_key_2026", async (err, decoded) => {
       if (err) {
-        return res.status(403).json({
+        return res.status(401).json({
           status: "error",
+          code: "SESSION_EXPIRED",
           message: "Sesi login telah berakhir. Silakan masuk kembali.",
         });
       }
@@ -30,12 +32,14 @@ exports.authenticateToken = async (req, res, next) => {
       if (!userCheck) {
         return res.status(404).json({
           status: "error",
+          code: "SESSION_INVALID",
           message: "Akun tidak ditemukan. Silakan masuk kembali.",
         });
       }
       if (userCheck.is_active === false) {
         return res.status(403).json({
           status: "error",
+          code: "ACCOUNT_DISABLED",
           message: "Akun Anda sedang dinonaktifkan oleh Admin Apotek.",
         });
       }

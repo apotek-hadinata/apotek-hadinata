@@ -38,7 +38,15 @@ export const LoginPage = ({ portal }) => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => {
+    try {
+      const notice = sessionStorage.getItem("apotek_session_notice") || "";
+      if (notice) sessionStorage.removeItem("apotek_session_notice");
+      return notice;
+    } catch {
+      return "";
+    }
+  });
   const [fieldErrors, setFieldErrors] = useState({});
 
   const clearFieldError = (field) => {
