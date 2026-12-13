@@ -19,8 +19,15 @@ import {
   XCircle,
   Banknote,
   X,
+  Search,
   Image as ImageIcon,
 } from "lucide-react";
+
+const toLocalDateKey = (value) => {
+  const dt = value instanceof Date ? value : new Date(value || 0);
+  if (Number.isNaN(dt.getTime())) return "";
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+};
 
 const checkIsCod = (order) => {
   const payment = (order?.Payments && order.Payments[0]) || null;
@@ -131,6 +138,10 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
   const [selectedJobIds, setSelectedJobIds] = useState([]);
   const [myShipments, setMyShipments] = useState([]);
   const [historyPage, setHistoryPage] = useState(1);
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyPeriod, setHistoryPeriod] = useState("all"); // 'all' | 'today' | '7d' | '30d' | 'custom'
+  const [historyDate, setHistoryDate] = useState("");
+  const [historyStatus, setHistoryStatus] = useState("all"); // 'all' | 'delivered' | 'failed'
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -381,16 +392,45 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
     )
     .sort((a, b) => (a.route_order || 999) - (b.route_order || 999));
 
+  const todayKey = toLocalDateKey(new Date());
+
   const historyDeliveries = myShipments.filter(
     (s) => s.shipping_status === "delivered" || s.shipping_status === "failed"
   );
-  const paginatedHistory = paginateList(historyDeliveries, historyPage, 15);
-  const isReturningToPharmacy = courierStatus === "on_delivery" && activeDeliveries.length === 0;
 
-  const todayKey = (() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  })();
+  const filteredHistoryDeliveries = historyDeliveries.filter((ship) => {
+    if (historyStatus !== "all" && ship.shipping_status !== historyStatus) return false;
+
+    const rawTime = ship.delivered_at || ship.updatedAt || ship.createdAt;
+    const itemDateKey = toLocalDateKey(rawTime);
+    if (historyPeriod === "today" && itemDateKey !== todayKey) return false;
+    if (historyPeriod === "custom" && historyDate && itemDateKey !== historyDate) return false;
+    if (historyPeriod === "7d" || historyPeriod === "30d") {
+      const daysBack = historyPeriod === "7d" ? 6 : 29;
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - daysBack);
+      const itemMs = new Date(rawTime || 0).getTime();
+      if (Number.isNaN(itemMs) || itemMs < d.getTime()) return false;
+    }
+
+    const q = historySearch.trim().toLowerCase();
+    if (q) {
+      const ord = ship.Order || {};
+      const orderCode = formatOrderCode(ord.id ? ord : ship.order_id, ord.createdAt || ship.createdAt).toLowerCase();
+      const recipient = String(ord.recipient_name || ord.customer?.name || ord.User?.name || "").toLowerCase();
+      const receivedBy = String(ship.recipient_received_by || "").toLowerCase();
+      const address = String(ship.shipping_address || ord.shipping_address || "").toLowerCase();
+      if (!orderCode.includes(q) && !recipient.includes(q) && !receivedBy.includes(q) && !address.includes(q)) {
+        return false;
+      }
+    }
+
+    return true;
+  });
+
+  const paginatedHistory = paginateList(filteredHistoryDeliveries, historyPage, 15);
+  const isReturningToPharmacy = courierStatus === "on_delivery" && activeDeliveries.length === 0;
 
   const readyAvailableCount = availableJobs.filter(
     (j) => j.Order?.order_status === "ready_to_ship"
@@ -405,13 +445,9 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
     return sum;
   }, 0);
 
-  const todayDelivered = historyDeliveries.filter((s) => {
-    if (s.shipping_status !== "delivered") return false;
-    const dt = new Date(s.delivered_at || s.updatedAt || 0);
-    if (Number.isNaN(dt.getTime())) return false;
-    const k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-    return k === todayKey;
-  });
+  const todayDelivered = historyDeliveries.filter(
+    (s) => s.shipping_status === "delivered" && toLocalDateKey(s.delivered_at || s.updatedAt || 0) === todayKey
+  );
 
   const todayCodCollected = todayDelivered.reduce((sum, s) => {
     const ord = s.Order || {};
@@ -991,7 +1027,124 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
             </div>
           ) : (
             <>
-              <div className="cr-history-list">
+              <div className="cr-history-toolbar">
+                <div className="cr-history-toolbar-top">
+                  <div className="cr-history-search-wrap">
+                    <Search size={15} className="cr-history-search-icon" aria-hidden="true" />
+                    <input
+                      type="text"
+                      className="cr-history-search-input"
+                      placeholder="Cari kode HDN, nama penerima, atau alamat..."
+                      value={historySearch}
+                      onChange={(e) => {
+                        setHistorySearch(e.target.value);
+                        setHistoryPage(1);
+                      }}
+                    />
+                    {historySearch && (
+                      <button
+                        type="button"
+                        className="cr-history-clear-btn"
+                        aria-label="Hapus pencarian"
+                        onClick={() => {
+                          setHistorySearch("");
+                          setHistoryPage(1);
+                        }}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="cr-history-pills" role="group" aria-label="Filter status pengantaran">
+                    {[
+                      { id: "all", label: "Semua" },
+                      { id: "delivered", label: "Terkirim" },
+                      { id: "failed", label: "Gagal" },
+                    ].map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        className={`cr-history-pill ${historyStatus === st.id ? "is-active" : ""}`}
+                        onClick={() => {
+                          setHistoryStatus(st.id);
+                          setHistoryPage(1);
+                        }}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="cr-history-toolbar-bottom">
+                  <div className="cr-history-pills" role="group" aria-label="Filter periode pengantaran">
+                    {[
+                      { id: "all", label: "Semua Waktu" },
+                      { id: "today", label: "Hari Ini" },
+                      { id: "7d", label: "7 Hari" },
+                      { id: "30d", label: "30 Hari" },
+                    ].map((pr) => (
+                      <button
+                        key={pr.id}
+                        type="button"
+                        className={`cr-history-pill ${historyPeriod === pr.id ? "is-active" : ""}`}
+                        onClick={() => {
+                          setHistoryPeriod(pr.id);
+                          if (pr.id !== "custom") setHistoryDate("");
+                          setHistoryPage(1);
+                        }}
+                      >
+                        {pr.label}
+                      </button>
+                    ))}
+                    <input
+                      type="date"
+                      className={`cr-history-date-input ${historyPeriod === "custom" ? "is-active" : ""}`}
+                      aria-label="Pilih tanggal spesifik"
+                      value={historyDate}
+                      max={todayKey}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setHistoryDate(val);
+                        setHistoryPeriod(val ? "custom" : "all");
+                        setHistoryPage(1);
+                      }}
+                    />
+                  </div>
+                  <span className="cr-history-count">
+                    {filteredHistoryDeliveries.length} dari {historyDeliveries.length} paket
+                  </span>
+                </div>
+              </div>
+
+              {filteredHistoryDeliveries.length === 0 ? (
+                <div className="cr-empty-card">
+                  <div className="cr-empty-icon">
+                    <Search size={20} />
+                  </div>
+                  <h3 className="cr-empty-title">Riwayat tidak ditemukan</h3>
+                  <p className="cr-empty-desc">
+                    Coba ubah kata kunci pencarian, status, atau rentang tanggal.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ marginTop: "12px" }}
+                    onClick={() => {
+                      setHistorySearch("");
+                      setHistoryPeriod("all");
+                      setHistoryDate("");
+                      setHistoryStatus("all");
+                      setHistoryPage(1);
+                    }}
+                  >
+                    Reset Filter
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="cr-history-list">
                 {paginatedHistory.items.map((ship) => {
                   const isDelivered = ship.shipping_status === "delivered";
                   const ord = ship.Order || {};
@@ -1072,6 +1225,8 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                     itemLabel="riwayat"
                   />
                 </div>
+              )}
+                </>
               )}
             </>
           )}
