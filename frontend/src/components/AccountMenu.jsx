@@ -17,7 +17,7 @@ export const AccountMenu = ({
   subtitle,
   onOpenProfile,
   onLogout,
-  profileLabel = "Profil & Keamanan",
+  profileLabel = "Profil & Kata Sandi",
   className = "",
   isOverlay = false,
 }) => {

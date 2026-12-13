@@ -28,7 +28,7 @@ import {
   Home,
   Phone,
   Mail,
-  ShieldCheck,
+  Lock,
   Eye,
   EyeOff,
   ChevronRight,
@@ -685,8 +685,8 @@ export const Navbar = ({
                       setProfileFeedback({ type: "", text: "" });
                     }}
                   >
-                    <ShieldCheck size={16} strokeWidth={1.7} />
-                    <span>Keamanan</span>
+                    <Lock size={16} strokeWidth={1.7} />
+                    <span>Kata Sandi</span>
                   </button>
                 </nav>
               </div>
@@ -729,7 +729,7 @@ export const Navbar = ({
                       ? "Biodata Diri"
                       : profileTab === "addresses"
                       ? "Buku Alamat"
-                      : "Keamanan Akun"}
+                      : "Ubah Kata Sandi"}
                   </h3>
                   <p className="prof-main-subtitle">
                     {profileTab === "biodata"

@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { sanitizePersonName, isValidPersonName } from "../utils/inputSanitizers";
 import {
   User,
-  ShieldCheck,
+  Lock,
   LogOut,
   X,
   CheckCircle2,
@@ -149,8 +149,8 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                   setFeedback({ type: "", text: "" });
                 }}
               >
-                <ShieldCheck size={16} strokeWidth={1.7} />
-                <span>Keamanan</span>
+                <Lock size={16} strokeWidth={1.7} />
+                <span>Kata Sandi</span>
               </button>
             </nav>
           </div>
@@ -175,7 +175,7 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
           <header className="prof-main-header">
             <div>
               <h3 className="prof-main-title">
-                {tab === "profile" ? "Biodata Diri" : "Keamanan Akun"}
+                {tab === "profile" ? "Biodata Diri" : "Ubah Kata Sandi"}
               </h3>
               <p className="prof-main-subtitle">
                 {tab === "profile" ? "Informasi akun petugas" : "Ubah kata sandi akun"}
