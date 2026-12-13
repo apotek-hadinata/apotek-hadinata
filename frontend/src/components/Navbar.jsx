@@ -215,7 +215,14 @@ export const Navbar = ({
   };
 
   const handleOpenProfile = () => {
-    if (role !== "user") return;
+    if (role === "admin") {
+      onSelectTab("admin_dashboard");
+      return;
+    }
+    if (role === "kurir") {
+      onSelectTab("courier_jobs");
+      return;
+    }
     setProfileTab("biodata");
     setProfileForm({
       name: user?.name || "",
@@ -520,7 +527,7 @@ export const Navbar = ({
                   name={user?.name || "Akun"}
                   email={user?.email}
                   subtitle={user?.email}
-                  profileLabel="Profil & Alamat"
+                  profileLabel={role === "admin" ? "Panel Admin" : role === "kurir" ? "Portal Kurir" : "Profil & Alamat"}
                   onOpenProfile={handleOpenProfile}
                   onLogout={logout}
                 />
