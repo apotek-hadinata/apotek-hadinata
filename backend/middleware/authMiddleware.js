@@ -75,3 +75,14 @@ exports.isCourier = (req, res, next) => {
   }
   next();
 };
+
+// 4. Proteksi Khusus Pelanggan (Admin & Kurir tidak dapat berbelanja/checkout sebagai pelanggan)
+exports.isCustomer = (req, res, next) => {
+  if (req.user.role !== "user") {
+    return res.status(403).json({
+      status: "error",
+      message: "Fitur belanja, keranjang, dan pemesanan hanya tersedia untuk akun Pelanggan.",
+    });
+  }
+  next();
+};

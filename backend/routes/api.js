@@ -2,7 +2,7 @@
 const express = require("express");
 const router = express.Router();
 
-const { authenticateToken, isAdmin, isCourier } = require("../middleware/authMiddleware");
+const { authenticateToken, isAdmin, isCourier, isCustomer } = require("../middleware/authMiddleware");
 const { uploadMedicinePhoto, uploadDeliveryProof } = require("../middleware/uploadMiddleware");
 
 const {
@@ -48,11 +48,11 @@ router.put("/users/:id/role", authenticateToken, isAdmin, userController.updateU
 router.put("/users/:id/reset-password", authenticateToken, isAdmin, userController.resetCourierPassword);
 
 // --- CUSTOMER ADDRESS BOOK (BUKU ALAMAT PELANGGAN) ---
-router.get("/addresses", authenticateToken, addressController.getMyAddresses);
-router.post("/addresses", authenticateToken, addressController.createAddress);
-router.put("/addresses/:id", authenticateToken, addressController.updateAddress);
-router.put("/addresses/:id/default", authenticateToken, addressController.setDefaultAddress);
-router.delete("/addresses/:id", authenticateToken, addressController.deleteAddress);
+router.get("/addresses", authenticateToken, isCustomer, addressController.getMyAddresses);
+router.post("/addresses", authenticateToken, isCustomer, addressController.createAddress);
+router.put("/addresses/:id", authenticateToken, isCustomer, addressController.updateAddress);
+router.put("/addresses/:id/default", authenticateToken, isCustomer, addressController.setDefaultAddress);
+router.delete("/addresses/:id", authenticateToken, isCustomer, addressController.deleteAddress);
 
 // --- SYSTEM SETTINGS (KUOTA SHIFT, TIMER SHIFT & ONGKIR) ---
 router.get("/settings", settingController.getPublicSettings);
@@ -91,18 +91,18 @@ router.put("/medicines/:id", authenticateToken, isAdmin, validateMedicine, medic
 router.delete("/medicines/:id", authenticateToken, isAdmin, medicineController.deleteMedicine);
 
 // --- SHOPPING CART (KERANJANG) ---
-router.post("/cart", authenticateToken, validateCart, cartController.addToCart);
-router.get("/cart", authenticateToken, cartController.getCart);
-router.put("/cart/:id", authenticateToken, cartController.updateCartQuantity);
-router.delete("/cart/:id", authenticateToken, cartController.removeFromCart);
-router.delete("/cart", authenticateToken, cartController.clearCart);
+router.post("/cart", authenticateToken, isCustomer, validateCart, cartController.addToCart);
+router.get("/cart", authenticateToken, isCustomer, cartController.getCart);
+router.put("/cart/:id", authenticateToken, isCustomer, cartController.updateCartQuantity);
+router.delete("/cart/:id", authenticateToken, isCustomer, cartController.removeFromCart);
+router.delete("/cart", authenticateToken, isCustomer, cartController.clearCart);
 
 // --- ONLINE CHECKOUT, ACC ADMIN & MIDTRANS ---
-router.post("/checkout/online", authenticateToken, validateOnlineCheckout, orderController.createOnlineOrder);
+router.post("/checkout/online", authenticateToken, isCustomer, validateOnlineCheckout, orderController.createOnlineOrder);
 router.get("/orders", authenticateToken, isAdmin, orderController.getAllOrders);
-router.get("/orders/my-history", authenticateToken, orderController.getMyOrders);
+router.get("/orders/my-history", authenticateToken, isCustomer, orderController.getMyOrders);
 router.post("/orders/:id/verify-payment", authenticateToken, orderController.verifyOrderPayment);
-router.post("/orders/:id/cancel", authenticateToken, orderController.cancelMyOrder);
+router.post("/orders/:id/cancel", authenticateToken, isCustomer, orderController.cancelMyOrder);
 router.get("/orders/:id", authenticateToken, orderController.getOrderById);
 router.put("/orders/:id/status", authenticateToken, isAdmin, orderController.updateOrderStatus);
 router.put("/orders/:id/confirm-return", authenticateToken, isAdmin, orderController.confirmFailedPackageReturn);

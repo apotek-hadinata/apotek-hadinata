@@ -463,22 +463,26 @@ export const Navbar = ({
               <Store size={16} />
               <span>Produk</span>
             </button>
-            <button
-              type="button"
-              className={`ml-desktop-nav-link ${currentTab === "orders" ? "active" : ""}`}
-              onClick={() => onSelectTab(isAuthenticated ? "orders" : "login")}
-            >
-              <Package size={16} />
-              <span>Pesanan</span>
-            </button>
-            <button
-              type="button"
-              className={`ml-desktop-nav-link ${currentTab === "chat" ? "active" : ""}`}
-              onClick={() => onSelectTab(isAuthenticated ? "chat" : "login")}
-            >
-              <MessageSquare size={16} />
-              <span>Konsultasi</span>
-            </button>
+            {(!isAuthenticated || role === "user") && (
+              <>
+                <button
+                  type="button"
+                  className={`ml-desktop-nav-link ${currentTab === "orders" ? "active" : ""}`}
+                  onClick={() => onSelectTab(isAuthenticated ? "orders" : "login")}
+                >
+                  <Package size={16} />
+                  <span>Pesanan</span>
+                </button>
+                <button
+                  type="button"
+                  className={`ml-desktop-nav-link ${currentTab === "chat" ? "active" : ""}`}
+                  onClick={() => onSelectTab(isAuthenticated ? "chat" : "login")}
+                >
+                  <MessageSquare size={16} />
+                  <span>Konsultasi</span>
+                </button>
+              </>
+            )}
           </nav>
 
           {/* Right: Notifications / Cart / Account / Logout */}
@@ -580,23 +584,27 @@ export const Navbar = ({
           <span>Produk</span>
         </button>
 
-        <button
-          type="button"
-          className={`ml-bottom-nav-item ${currentTab === "orders" ? "active" : ""}`}
-          onClick={() => onSelectTab(isAuthenticated ? "orders" : "login")}
-        >
-          <Package size={20} />
-          <span>Pesanan</span>
-        </button>
+        {(!isAuthenticated || role === "user") && (
+          <>
+            <button
+              type="button"
+              className={`ml-bottom-nav-item ${currentTab === "orders" ? "active" : ""}`}
+              onClick={() => onSelectTab(isAuthenticated ? "orders" : "login")}
+            >
+              <Package size={20} />
+              <span>Pesanan</span>
+            </button>
 
-        <button
-          type="button"
-          className={`ml-bottom-nav-item ${currentTab === "chat" ? "active" : ""}`}
-          onClick={() => onSelectTab(isAuthenticated ? "chat" : "login")}
-        >
-          <MessageSquare size={20} />
-          <span>Chat</span>
-        </button>
+            <button
+              type="button"
+              className={`ml-bottom-nav-item ${currentTab === "chat" ? "active" : ""}`}
+              onClick={() => onSelectTab(isAuthenticated ? "chat" : "login")}
+            >
+              <MessageSquare size={20} />
+              <span>Chat</span>
+            </button>
+          </>
+        )}
 
         <button
           type="button"

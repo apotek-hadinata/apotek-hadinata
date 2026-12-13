@@ -589,4 +589,36 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     const adminView = serializeOrder(sampleOrder);
     assert.equal(adminView.Shipping.admin.phone, "085729443310");
   });
+
+  it("Middleware isCustomer memblokir admin/kurir dari endpoint keranjang & checkout pelanggan", () => {
+    const { isCustomer } = require("../middleware/authMiddleware");
+
+    const runRoleCheck = (role) => {
+      let nextCalled = false;
+      const res = mockRes();
+      isCustomer({ user: { id: 1, role } }, res, () => {
+        nextCalled = true;
+      });
+      return { nextCalled, res };
+    };
+
+    const adminRes = runRoleCheck("admin");
+    assert.equal(adminRes.nextCalled, false);
+    assert.equal(adminRes.res.statusCode, 403);
+
+    const courierRes = runRoleCheck("kurir");
+    assert.equal(courierRes.nextCalled, false);
+    assert.equal(courierRes.res.statusCode, 403);
+
+    const userRes = runRoleCheck("user");
+    assert.equal(userRes.nextCalled, true);
+
+    const protectedPaths = ["/cart", "/checkout/online", "/orders/my-history", "/addresses"];
+    for (const targetPath of protectedPaths) {
+      const layer = apiRoutes.stack.find((l) => l.route && l.route.path === targetPath);
+      assert.ok(layer, `Route ${targetPath} harus terdaftar`);
+      const hasCustomerGuard = layer.route.stack.some((s) => s.handle === isCustomer);
+      assert.equal(hasCustomerGuard, true, `Route ${targetPath} wajib memakai middleware isCustomer`);
+    }
+  });
 });

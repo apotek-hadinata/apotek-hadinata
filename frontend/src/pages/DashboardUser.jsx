@@ -136,7 +136,8 @@ export const DashboardUser = ({
   onAskProduct,
   searchTrigger = 0,
 }) => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, role } = useAuth();
+  const isStaff = isAuthenticated && role !== "user";
   const { showToast } = useDialog();
   const [medicines, setMedicines] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -299,6 +300,11 @@ export const DashboardUser = ({
       return;
     }
 
+    if (isStaff) {
+      showToast("Mode pratinjau staf: hanya akun Pelanggan yang dapat menambah obat ke keranjang.", "warning");
+      return;
+    }
+
     const totalStock = getValidTotalStock(med.batches || []);
     if (totalStock <= 0) {
       showToast("Stok obat saat ini sedang habis.", "warning");
@@ -319,6 +325,8 @@ export const DashboardUser = ({
   const handleQuickAction = (targetTab) => {
     if (!isAuthenticated) {
       onNavigate("login");
+    } else if (isStaff && ["cart", "orders", "chat"].includes(targetTab)) {
+      showToast("Mode pratinjau staf: fitur ini hanya tersedia untuk akun Pelanggan.", "warning");
     } else {
       onNavigate(targetTab);
     }
@@ -366,16 +374,18 @@ export const DashboardUser = ({
             )}
           </div>
 
-          <button
-            type="button"
-            className="ml-atc-icon-btn"
-            onClick={() => handleAdd(med, 1)}
-            disabled={isOutOfStock}
-            title={isOutOfStock ? "Stok habis" : "Tambah ke keranjang"}
-            aria-label={isOutOfStock ? `${med.name} stok habis` : `Tambah ${med.name} ke keranjang`}
-          >
-            <ShoppingBag size={16} strokeWidth={1.8} />
-          </button>
+          {!isStaff && (
+            <button
+              type="button"
+              className="ml-atc-icon-btn"
+              onClick={() => handleAdd(med, 1)}
+              disabled={isOutOfStock}
+              title={isOutOfStock ? "Stok habis" : "Tambah ke keranjang"}
+              aria-label={isOutOfStock ? `${med.name} stok habis` : `Tambah ${med.name} ke keranjang`}
+            >
+              <ShoppingBag size={16} strokeWidth={1.8} />
+            </button>
+          )}
         </div>
       </div>
     );
@@ -1172,36 +1182,40 @@ export const DashboardUser = ({
                 </div>
 
                 {/* Compact 1-line Ask Row */}
-                <div className="ml-detail-ask-row">
-                  <span>Butuh info aturan pakai?</span>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => {
-                      const med = activeModalMed;
-                      const payload = {
-                        id: med.id,
-                        name: med.name,
-                        price: med.price,
-                        image: med.image || "",
-                        category: med.Category?.name || "Obat & Kesehatan",
-                        stock: modalStock,
-                        unit: modalPkg.unit,
-                      };
-                      setActiveModalMed(null);
-                      if (onAskProduct) onAskProduct(payload);
-                      else onNavigate(isAuthenticated ? "chat" : "login");
-                    }}
-                  >
-                    <MessageSquare size={14} strokeWidth={1.7} /> Tanya Apoteker
-                  </button>
-                </div>
+                {!isStaff && (
+                  <div className="ml-detail-ask-row">
+                    <span>Butuh info aturan pakai?</span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        const med = activeModalMed;
+                        const payload = {
+                          id: med.id,
+                          name: med.name,
+                          price: med.price,
+                          image: med.image || "",
+                          category: med.Category?.name || "Obat & Kesehatan",
+                          stock: modalStock,
+                          unit: modalPkg.unit,
+                        };
+                        setActiveModalMed(null);
+                        if (onAskProduct) onAskProduct(payload);
+                        else onNavigate(isAuthenticated ? "chat" : "login");
+                      }}
+                    >
+                      <MessageSquare size={14} strokeWidth={1.7} /> Tanya Apoteker
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="modal-footer ml-detail-footer">
                 <div>
                   <div style={{ fontSize: "0.73rem", color: "#6b7280" }}>
-                    Harga ({modalQty} {modalPkg.unit.replace("/ ", "")})
+                    {isStaff
+                      ? `Harga (${modalPkg.unit.replace("/ ", "")})`
+                      : `Harga (${modalQty} ${modalPkg.unit.replace("/ ", "")})`}
                   </div>
                   <div
                     style={{
@@ -1212,44 +1226,46 @@ export const DashboardUser = ({
                       color: "#111827",
                     }}
                   >
-                    Rp {((activeModalMed.price || 0) * modalQty).toLocaleString("id-ID")}
+                    Rp {((activeModalMed.price || 0) * (isStaff ? 1 : modalQty)).toLocaleString("id-ID")}
                   </div>
                 </div>
 
-                <div className="ml-detail-footer-actions">
-                  <div className="qty-control-pill">
+                {!isStaff && (
+                  <div className="ml-detail-footer-actions">
+                    <div className="qty-control-pill">
+                      <button
+                        type="button"
+                        className="qty-btn"
+                        onClick={() => setModalQty(Math.max(1, modalQty - 1))}
+                      >
+                        <Minus size={13} />
+                      </button>
+                      <span className="qty-value">{modalQty}</span>
+                      <button
+                        type="button"
+                        className="qty-btn"
+                        onClick={() =>
+                          setModalQty(Math.min(modalMaxQty, modalQty + 1))
+                        }
+                        disabled={modalQty >= modalMaxQty}
+                        title={isObatCapped ? "Maks. 10 unit untuk produk obat" : "Tambah kuantitas"}
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
+
                     <button
                       type="button"
-                      className="qty-btn"
-                      onClick={() => setModalQty(Math.max(1, modalQty - 1))}
+                      className="ml-btn-pill-teal"
+                      style={{ height: "40px", padding: "0 20px" }}
+                      onClick={() => handleAdd(activeModalMed, modalQty)}
+                      disabled={modalStock <= 0}
                     >
-                      <Minus size={13} />
-                    </button>
-                    <span className="qty-value">{modalQty}</span>
-                    <button
-                      type="button"
-                      className="qty-btn"
-                      onClick={() =>
-                        setModalQty(Math.min(modalMaxQty, modalQty + 1))
-                      }
-                      disabled={modalQty >= modalMaxQty}
-                      title={isObatCapped ? "Maks. 10 unit untuk produk obat" : "Tambah kuantitas"}
-                    >
-                      <Plus size={13} />
+                      <ShoppingBag size={15} />
+                      <span>Tambah ke Keranjang</span>
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    className="ml-btn-pill-teal"
-                    style={{ height: "40px", padding: "0 20px" }}
-                    onClick={() => handleAdd(activeModalMed, modalQty)}
-                    disabled={modalStock <= 0}
-                  >
-                    <ShoppingBag size={15} />
-                    <span>Tambah ke Keranjang</span>
-                  </button>
-                </div>
+                )}
               </div>
             </div>
           </div>

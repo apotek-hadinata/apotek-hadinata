@@ -39,6 +39,14 @@ export const CustomerStorefront = () => {
 
   const isHome = currentPath === "/";
   const isCatalog = currentPath === "/catalog";
+  const isStaff = isAuthenticated && role !== "user";
+  const isCustomerOnlyPath = ["/cart", "/orders", "/chat"].includes(currentPath);
+
+  useEffect(() => {
+    if (isStaff && isCustomerOnlyPath) {
+      navigate(role === "admin" ? "/admin" : "/kurir");
+    }
+  }, [isStaff, isCustomerOnlyPath, role]);
 
   const refreshCart = async () => {
     if (isAuthenticated && role === "user") {
@@ -229,7 +237,7 @@ export const CustomerStorefront = () => {
             />
           )}
 
-          {currentPath === "/cart" && (
+          {currentPath === "/cart" && !isStaff && (
             <CartPage
               onBackToCatalog={() => navigate("/catalog")}
               onCartUpdated={refreshCart}
@@ -237,11 +245,11 @@ export const CustomerStorefront = () => {
             />
           )}
 
-          {currentPath === "/orders" && (
+          {currentPath === "/orders" && !isStaff && (
             <UserOrdersPage onBackToCatalog={() => navigate("/catalog")} />
           )}
 
-          {currentPath === "/chat" && (
+          {currentPath === "/chat" && !isStaff && (
             <UserChatPage
               onBackToCatalog={() => navigate("/catalog")}
               initialProduct={chatDraftProduct}
