@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
+import { useDialog } from "../context/DialogContext";
 import { PortalFooter } from "../components/PortalFooter";
 import { OtpCodeInput } from "../components/OtpCodeInput";
 import {
@@ -13,8 +14,6 @@ import {
   isValidEmail,
 } from "../utils/inputSanitizers";
 import {
-  AlertCircle,
-  CheckCircle2,
   Lock,
   Mail,
   User,
@@ -36,6 +35,7 @@ const formatRegCountdown = (sec) => {
 export const RegisterPage = () => {
   const { register, login, isAuthenticated } = useAuth();
   const { navigate } = useRouter();
+  const { showToast } = useDialog();
 
   const [step, setStep] = useState(1); // 1 = form data + kirim OTP WA, 2 = verifikasi 6 digit OTP
   const [form, setForm] = useState({
@@ -51,8 +51,6 @@ export const RegisterPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
 
   const clearFieldError = (field) => {
@@ -87,7 +85,6 @@ export const RegisterPage = () => {
     if (name === "password" || name === "confirmPassword") val = val.slice(0, 64);
     setForm((prev) => ({ ...prev, [name]: val }));
     clearFieldError(name);
-    setError("");
   };
 
   const validateStep1 = () => {
@@ -116,13 +113,15 @@ export const RegisterPage = () => {
     }
 
     setFieldErrors(errs);
-    return Object.keys(errs).length === 0;
+    if (Object.keys(errs).length > 0) {
+      showToast(Object.values(errs)[0], "error");
+      return false;
+    }
+    return true;
   };
 
   const handleRequestOtp = async (e) => {
     if (e) e.preventDefault();
-    setError("");
-    setSuccess("");
 
     if (!validateStep1()) return;
 
@@ -142,7 +141,7 @@ export const RegisterPage = () => {
       setOtpSecondsLeft(REG_OTP_TTL_SECONDS);
       setStep(2);
     } catch (err) {
-      setError(err.message || "Gagal mengirim kode OTP WhatsApp.");
+      showToast(err.message || "Gagal mengirim kode OTP WhatsApp.", "error");
     } finally {
       setLoading(false);
     }
@@ -150,12 +149,12 @@ export const RegisterPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError("");
-    setSuccess("");
 
     const cleanOtp = otpCode.trim();
     if (!/^\d{6}$/.test(cleanOtp)) {
-      setFieldErrors({ otp: "Masukkan tepat 6 digit angka kode OTP WhatsApp." });
+      const msg = "Masukkan 6 digit kode OTP dari WhatsApp.";
+      setFieldErrors({ otp: msg });
+      showToast(msg, "error");
       return;
     }
 
@@ -171,7 +170,7 @@ export const RegisterPage = () => {
         role: "user",
       });
 
-      setSuccess("Verifikasi OTP & pendaftaran berhasil! Menyiapkan sesi akun Anda...");
+      showToast("Pendaftaran berhasil! Menyiapkan sesi akun Anda...", "success");
       setTimeout(async () => {
         try {
           await login(form.email.trim().toLowerCase(), form.password);
@@ -179,9 +178,9 @@ export const RegisterPage = () => {
         } catch {
           navigate("/login");
         }
-      }, 1200);
+      }, 1000);
     } catch (err) {
-      setError(err.message || "Gagal melakukan pendaftaran akun.");
+      showToast(err.message || "Gagal melakukan pendaftaran akun.", "error");
     } finally {
       setLoading(false);
     }
@@ -213,28 +212,12 @@ export const RegisterPage = () => {
 
         <div className="auth-header-block">
           <h1 className="auth-title">
-            {step === 1 ? "Daftar Akun Baru" : "Verifikasi Kode OTP"}
+            {step === 1 ? "Daftar Akun Baru" : "Verifikasi OTP"}
           </h1>
           {step === 2 && (
-            <p className="otp-step-subtitle">
-              Masukkan 6 digit kode OTP yang telah dikirim ke WhatsApp {form.phone.trim()}.
-            </p>
+            <p className="otp-step-subtitle">Kode dikirim ke {form.phone.trim()}</p>
           )}
         </div>
-
-        {error && (
-          <div className="alert alert-error" style={{ marginBottom: "18px" }}>
-            <AlertCircle size={17} />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {success && (
-          <div className="alert alert-success" style={{ marginBottom: "18px" }}>
-            <CheckCircle2 size={17} />
-            <span>{success}</span>
-          </div>
-        )}
 
         {step === 1 ? (
           <form onSubmit={handleRequestOtp} className="auth-form" noValidate>
@@ -258,7 +241,6 @@ export const RegisterPage = () => {
                   onChange={handleChange}
                 />
               </div>
-              {fieldErrors.name && <span className="auth-field-error">{fieldErrors.name}</span>}
             </div>
 
             <div className="form-row-2col">
@@ -281,7 +263,6 @@ export const RegisterPage = () => {
                     onChange={handleChange}
                   />
                 </div>
-                {fieldErrors.email && <span className="auth-field-error">{fieldErrors.email}</span>}
               </div>
 
               <div className="form-group">
@@ -305,9 +286,6 @@ export const RegisterPage = () => {
                     onChange={handleChange}
                   />
                 </div>
-                {fieldErrors.phone && (
-                  <span className="auth-field-error">{fieldErrors.phone}</span>
-                )}
               </div>
             </div>
 
@@ -341,9 +319,6 @@ export const RegisterPage = () => {
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
-                {fieldErrors.password && (
-                  <span className="auth-field-error">{fieldErrors.password}</span>
-                )}
               </div>
 
               <div className="form-group">
@@ -375,9 +350,6 @@ export const RegisterPage = () => {
                     {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
-                {fieldErrors.confirmPassword && (
-                  <span className="auth-field-error">{fieldErrors.confirmPassword}</span>
-                )}
               </div>
             </div>
 
@@ -421,14 +393,8 @@ export const RegisterPage = () => {
                 onChange={(val) => {
                   setOtpCode(val);
                   clearFieldError("otp");
-                  setError("");
                 }}
               />
-              {fieldErrors.otp && (
-                <span className="auth-field-error" style={{ textAlign: "center", display: "block" }}>
-                  {fieldErrors.otp}
-                </span>
-              )}
             </div>
 
             <div className="otp-meta-bar otp-meta-single">
@@ -439,7 +405,7 @@ export const RegisterPage = () => {
                 onClick={() => handleRequestOtp()}
               >
                 {otpSecondsLeft > 0
-                  ? `Kirim ulang kode (${formatRegCountdown(otpSecondsLeft)})`
+                  ? `Kirim ulang (${formatRegCountdown(otpSecondsLeft)})`
                   : "Kirim ulang kode"}
               </button>
             </div>
@@ -459,11 +425,10 @@ export const RegisterPage = () => {
               onClick={() => {
                 setStep(1);
                 setOtpCode("");
-                setError("");
-                setSuccess("");
+                setFieldErrors({});
               }}
             >
-              Ubah data pendaftaran
+              Ubah data
             </button>
           </form>
         )}

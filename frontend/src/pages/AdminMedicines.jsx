@@ -1801,9 +1801,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                       value={medForm.name}
                       onChange={(e) => setMedForm({ ...medForm, name: e.target.value })}
                     />
-                    <span className="admin-field-hint">
-                      Khusus obat tanpa resep, vitamin, susu, dan alat kesehatan.
-                    </span>
                   </div>
 
                   <div className="form-group">
@@ -1835,7 +1832,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                       value={medForm.price}
                       onChange={(e) => setMedForm({ ...medForm, price: e.target.value })}
                     />
-                    <span className="admin-field-hint">Rp 500 – Rp 5.000.000</span>
                   </div>
 
                   <div className="form-group">
@@ -1852,7 +1848,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                       value={medForm.SKU_code}
                       onChange={(e) => setMedForm({ ...medForm, SKU_code: sanitizeCode(e.target.value) })}
                     />
-                    <span className="admin-field-hint">Unik, tanpa spasi</span>
                   </div>
                 </div>
 
@@ -1967,9 +1962,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                     value={medForm.desc}
                     onChange={(e) => setMedForm({ ...medForm, desc: e.target.value })}
                   />
-                  <span className="admin-field-hint">
-                    Minimal 20 karakter.
-                  </span>
                 </div>
               </div>
 

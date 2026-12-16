@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
+import { useDialog } from "../context/DialogContext";
 import { PortalFooter } from "../components/PortalFooter";
 import {
   sanitizeEmail,
@@ -9,7 +10,6 @@ import {
   isValidAuthIdentifier,
 } from "../utils/inputSanitizers";
 import {
-  AlertCircle,
   Lock,
   Mail,
   ArrowLeft,
@@ -20,6 +20,7 @@ import {
 export const LoginPage = ({ portal }) => {
   const { login, logout, isAuthenticated, role } = useAuth();
   const { currentPath, navigate } = useRouter();
+  const { showToast } = useDialog();
 
   // Tentukan mode portal: 'admin' | 'kurir' | 'pelanggan'
   const effectivePortal =
@@ -38,16 +39,19 @@ export const LoginPage = ({ portal }) => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(() => {
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  useEffect(() => {
     try {
       const notice = sessionStorage.getItem("apotek_session_notice") || "";
-      if (notice) sessionStorage.removeItem("apotek_session_notice");
-      return notice;
+      if (notice) {
+        sessionStorage.removeItem("apotek_session_notice");
+        showToast(notice, "warning");
+      }
     } catch {
-      return "";
+      // ignore storage errors
     }
-  });
-  const [fieldErrors, setFieldErrors] = useState({});
+  }, [showToast]);
 
   const clearFieldError = (field) => {
     setFieldErrors((prev) => {
@@ -94,12 +98,15 @@ export const LoginPage = ({ portal }) => {
     }
 
     setFieldErrors(errs);
-    return Object.keys(errs).length === 0;
+    if (Object.keys(errs).length > 0) {
+      showToast(Object.values(errs)[0], "error");
+      return false;
+    }
+    return true;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError("");
     if (!validateForm()) return;
 
     const cleanId = email.trim();
@@ -138,14 +145,9 @@ export const LoginPage = ({ portal }) => {
     } catch (err) {
       const msg = err.message || "";
       if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
-        setError(
-          "Gagal terhubung ke server. Coba beberapa saat lagi."
-        );
+        showToast("Gagal terhubung ke server. Coba beberapa saat lagi.", "error");
       } else {
-        setError(
-          msg ||
-            "Email atau kata sandi salah."
-        );
+        showToast(msg || "Email atau kata sandi salah.", "error");
       }
     } finally {
       setLoading(false);
@@ -186,13 +188,6 @@ export const LoginPage = ({ portal }) => {
           <h1 className="auth-title">{portalTitle}</h1>
         </div>
 
-        {error && (
-          <div className="alert alert-error" style={{ marginBottom: "18px" }}>
-            <AlertCircle size={17} />
-            <span>{error}</span>
-          </div>
-        )}
-
         <form onSubmit={handleSubmit} className="auth-form" noValidate>
           <div className="form-group">
             <label className="form-label" htmlFor="login-email">
@@ -219,11 +214,9 @@ export const LoginPage = ({ portal }) => {
                     : sanitizeEmail(e.target.value);
                   setEmail(next);
                   clearFieldError("email");
-                  setError("");
                 }}
               />
             </div>
-            {fieldErrors.email && <span className="auth-field-error">{fieldErrors.email}</span>}
           </div>
 
           <div className="form-group">
@@ -274,7 +267,6 @@ export const LoginPage = ({ portal }) => {
                 onChange={(e) => {
                   setPassword(e.target.value.slice(0, 64));
                   clearFieldError("password");
-                  setError("");
                 }}
               />
               <button
@@ -286,9 +278,6 @@ export const LoginPage = ({ portal }) => {
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
-            {fieldErrors.password && (
-              <span className="auth-field-error">{fieldErrors.password}</span>
-            )}
           </div>
 
           <button

@@ -451,6 +451,7 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
 
     if (Object.keys(errs).length > 0) {
       setUserFormErrors(errs);
+      showToast(Object.values(errs)[0], "error");
       return;
     }
 
@@ -705,7 +706,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       onChange={(e) => setSettings({ ...settings, sipa_number: sanitizeSipa(e.target.value) })}
                       placeholder="464/SIPA-120/2026"
                     />
-                    <span className="admin-field-hint">Format: 464/SIPA-120/2026</span>
                   </div>
 
                   <div className="form-group">
@@ -807,7 +807,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                           })
                         }
                       />
-                      <span className="admin-field-hint">Maks. Rp 100.000</span>
                     </div>
                     <div className="form-group">
                       <label className="form-label">Jarak Dasar (KM) *</label>
@@ -821,7 +820,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                         value={settings.shipping_base_distance_km ?? "3"}
                         onChange={(e) => setSettings({ ...settings, shipping_base_distance_km: e.target.value })}
                       />
-                      <span className="admin-field-hint">0,5 – 15 KM</span>
                     </div>
                   </div>
 
@@ -838,7 +836,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                         value={settings.shipping_per_km_fee ?? "2500"}
                         onChange={(e) => setSettings({ ...settings, shipping_per_km_fee: e.target.value })}
                       />
-                      <span className="admin-field-hint">Maks. Rp 25.000</span>
                     </div>
                     <div className="form-group">
                       <label className="form-label">Jarak Maksimal (KM) *</label>
@@ -852,7 +849,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                         value={settings.max_delivery_distance_km ?? "25"}
                         onChange={(e) => setSettings({ ...settings, max_delivery_distance_km: e.target.value })}
                       />
-                      <span className="admin-field-hint">1 – 50 KM</span>
                     </div>
                   </div>
 
@@ -869,7 +865,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                         value={settings.free_shipping_min_order ?? "150000"}
                         onChange={(e) => setSettings({ ...settings, free_shipping_min_order: e.target.value })}
                       />
-                      <span className="admin-field-hint">Maks. Rp 5.000.000</span>
                     </div>
                     <div className="form-group">
                       <label className="form-label">Maks. COD (Rp)</label>
@@ -882,7 +877,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                         value={settings.cod_max_amount ?? "200000"}
                         onChange={(e) => setSettings({ ...settings, cod_max_amount: e.target.value })}
                       />
-                      <span className="admin-field-hint">Maks. Rp 2.000.000</span>
                     </div>
                   </div>
 
@@ -986,7 +980,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                           setSettings({ ...settings, midtrans_payment_deadline_minutes: e.target.value })
                         }
                       />
-                      <span className="admin-field-hint">5 – 1440 menit</span>
                     </div>
                   </div>
                 </section>
@@ -1681,11 +1674,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       value={newUserForm.name}
                       onChange={(e) => updateCourierField("name", sanitizePersonName(e.target.value))}
                     />
-                    {userFormErrors.name ? (
-                      <span className="admin-field-error">{userFormErrors.name}</span>
-                    ) : (
-                      <span className="admin-field-hint">Huruf saja, min. 2 karakter</span>
-                    )}
                   </div>
 
                   <div className="form-group">
@@ -1695,15 +1683,10 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       required
                       maxLength={100}
                       className={`form-input ${userFormErrors.email ? "is-invalid" : ""}`}
-                      placeholder="nama@apotekhadinata.com"
+                      placeholder="nama@gmail.com"
                       value={newUserForm.email}
                       onChange={(e) => updateCourierField("email", e.target.value.replace(/\s+/g, ""))}
                     />
-                    {userFormErrors.email ? (
-                      <span className="admin-field-error">{userFormErrors.email}</span>
-                    ) : (
-                      <span className="admin-field-hint">Email aktif untuk login</span>
-                    )}
                   </div>
                 </div>
 
@@ -1715,15 +1698,10 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                     minLength={6}
                     maxLength={64}
                     className={`form-input ${userFormErrors.password ? "is-invalid" : ""}`}
-                    placeholder="Minimal 6 karakter"
+                    placeholder="Min. 6 karakter"
                     value={newUserForm.password}
                     onChange={(e) => updateCourierField("password", e.target.value)}
                   />
-                  {userFormErrors.password ? (
-                    <span className="admin-field-error">{userFormErrors.password}</span>
-                  ) : (
-                    <span className="admin-field-hint">Min. 6 karakter</span>
-                  )}
                 </div>
 
                 <div className="med-modal-row-2">
@@ -1739,11 +1717,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       value={newUserForm.phone}
                       onChange={(e) => updateCourierField("phone", sanitizePhone(e.target.value))}
                     />
-                    {userFormErrors.phone ? (
-                      <span className="admin-field-error">{userFormErrors.phone}</span>
-                    ) : (
-                      <span className="admin-field-hint">Awali 08 / +62 (10–14 digit)</span>
-                    )}
                   </div>
                   <div className="form-group">
                     <label className="form-label">Plat Kendaraan *</label>
@@ -1756,11 +1729,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       value={newUserForm.license_plate}
                       onChange={(e) => updateCourierField("license_plate", sanitizeLicensePlate(e.target.value))}
                     />
-                    {userFormErrors.license_plate ? (
-                      <span className="admin-field-error">{userFormErrors.license_plate}</span>
-                    ) : (
-                      <span className="admin-field-hint">Format: KH 4218 FA</span>
-                    )}
                   </div>
                 </div>
 
@@ -1774,9 +1742,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                     value={newUserForm.address}
                     onChange={(e) => updateCourierField("address", e.target.value)}
                   />
-                  {userFormErrors.address && (
-                    <span className="admin-field-error">{userFormErrors.address}</span>
-                  )}
                 </div>
               </div>
 
