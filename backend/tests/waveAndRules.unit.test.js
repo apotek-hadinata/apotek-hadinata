@@ -15,7 +15,11 @@ const {
 } = require("../utils/otpStore");
 const { normalizeWhatsAppNumber, sendWhatsAppMessage } = require("../utils/whatsappService");
 const { verifyEmailDeliverability } = require("../utils/inputValidators");
-const { validateForgotPassword, validateResetPassword } = require("../middleware/validators/authValidator");
+const {
+  validateForgotPassword,
+  validateVerifyResetOtp,
+  validateResetPassword,
+} = require("../middleware/validators/authValidator");
 const { validateOnlineCheckout } = require("../middleware/validators/orderValidator");
 const { validateMedicine, validateBatch } = require("../middleware/validators/medicineValidator");
 const { validateCategory } = require("../middleware/validators/categoryValidator");
@@ -160,6 +164,7 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
 
     assert.ok(registered.some((r) => r.path === "/auth/register/request-otp" && r.methods.includes("post")));
     assert.ok(registered.some((r) => r.path === "/auth/forgot-password" && r.methods.includes("post")));
+    assert.ok(registered.some((r) => r.path === "/auth/verify-reset-otp" && r.methods.includes("post")));
     assert.ok(registered.some((r) => r.path === "/auth/reset-password" && r.methods.includes("post")));
     assert.ok(registered.some((r) => r.path === "/users/:id" && r.methods.includes("put")));
     assert.ok(registered.some((r) => r.path === "/users/:id/reset-password" && r.methods.includes("put")));
@@ -183,6 +188,13 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
 
     const r1Ok = await runMiddlewares(validateForgotPassword, { phone: "081278785387" });
     assert.equal(r1Ok.passed, true);
+
+    const rVerifyBad = await runMiddlewares(validateVerifyResetOtp, { phone: "081278785387", token: "123" });
+    assert.equal(rVerifyBad.passed, false);
+    assert.equal(rVerifyBad.res.statusCode, 400);
+
+    const rVerifyOk = await runMiddlewares(validateVerifyResetOtp, { phone: "081278785387", token: "654321" });
+    assert.equal(rVerifyOk.passed, true);
 
     const eTypo = await verifyEmailDeliverability("budi@gmai.com");
     assert.equal(eTypo.ok, false);

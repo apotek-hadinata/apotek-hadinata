@@ -9,6 +9,7 @@ const {
   validateRegister,
   validateLogin,
   validateForgotPassword,
+  validateVerifyResetOtp,
   validateResetPassword,
 } = require("../middleware/validators/authValidator");
 const { validateCategory } = require("../middleware/validators/categoryValidator");
@@ -35,6 +36,7 @@ router.post("/auth/register/request-otp", authController.requestRegisterOtp);
 router.post("/auth/register", validateRegister, authController.register);
 router.post("/auth/login", validateLogin, authController.login);
 router.post("/auth/forgot-password", validateForgotPassword, authController.forgotPassword);
+router.post("/auth/verify-reset-otp", validateVerifyResetOtp, authController.verifyResetOtp);
 router.post("/auth/reset-password", validateResetPassword, authController.resetPassword);
 router.get("/auth/profile", authenticateToken, authController.getProfile);
 router.put("/auth/profile", authenticateToken, authController.updateProfile);

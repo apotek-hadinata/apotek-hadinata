@@ -82,6 +82,7 @@ export const api = {
   register: (body) => request("/auth/register", { method: "POST", body: JSON.stringify(body) }),
   login: (body) => request("/auth/login", { method: "POST", body: JSON.stringify(body) }),
   forgotPassword: (body) => request("/auth/forgot-password", { method: "POST", body: JSON.stringify(body) }),
+  verifyResetOtp: (body) => request("/auth/verify-reset-otp", { method: "POST", body: JSON.stringify(body) }),
   resetPassword: (body) => request("/auth/reset-password", { method: "POST", body: JSON.stringify(body) }),
   getProfile: () => request("/auth/profile"),
   updateProfile: (body) => request("/auth/profile", { method: "PUT", body: JSON.stringify(body) }),

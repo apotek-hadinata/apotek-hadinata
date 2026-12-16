@@ -1,22 +1,29 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
 import { useRouter } from "../context/RouterContext";
 import { PortalFooter } from "../components/PortalFooter";
-import {
-  sanitizePhone,
-  sanitizeDigits,
-  isValidPhone,
-} from "../utils/inputSanitizers";
+import { OtpCodeInput } from "../components/OtpCodeInput";
+import { sanitizePhone, isValidPhone } from "../utils/inputSanitizers";
 import {
   AlertCircle,
   CheckCircle2,
   Lock,
   Phone,
-  KeyRound,
   ArrowLeft,
   Eye,
   EyeOff,
+  Clock,
 } from "lucide-react";
+
+const OTP_TTL_SECONDS = 5 * 60;
+const RESEND_COOLDOWN_SECONDS = 30;
+
+const formatCountdown = (sec) => {
+  const s = Math.max(0, sec);
+  const mm = String(Math.floor(s / 60)).padStart(2, "0");
+  const ss = String(s % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+};
 
 export const ForgotPasswordPage = ({ portal }) => {
   const { currentPath, navigate } = useRouter();
@@ -29,7 +36,8 @@ export const ForgotPasswordPage = ({ portal }) => {
     ? "Kembali ke Login Kurir"
     : "Kembali ke Halaman Masuk";
 
-  const [step, setStep] = useState(1); // 1 = request token, 2 = reset password
+  // 1 = masukkan nomor WA, 2 = halaman khusus verifikasi OTP 6 digit, 3 = buat kata sandi baru
+  const [step, setStep] = useState(1);
   const [phone, setPhone] = useState("");
   const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -37,6 +45,8 @@ export const ForgotPasswordPage = ({ portal }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [devToken, setDevToken] = useState("");
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState(OTP_TTL_SECONDS);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -51,8 +61,17 @@ export const ForgotPasswordPage = ({ portal }) => {
     });
   };
 
+  useEffect(() => {
+    if (step !== 2) return undefined;
+    const timer = setInterval(() => {
+      setOtpSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [step]);
+
   const handleRequestToken = async (e) => {
-    e.preventDefault();
+    if (e) e.preventDefault();
     setError("");
     setSuccess("");
 
@@ -65,20 +84,49 @@ export const ForgotPasswordPage = ({ portal }) => {
     }
 
     setLoading(true);
-
     try {
       const res = await api.forgotPassword({ phone: cleanPhone });
       if (res?.reset_token) {
         setDevToken(res.reset_token);
         setResetToken(res.reset_token);
+      } else {
+        setDevToken("");
+        setResetToken("");
       }
-      setSuccess(
-        res?.message ||
-          "Kode pemulihan terkirim. Masukkan kode dan kata sandi baru."
-      );
+      setOtpSecondsLeft(OTP_TTL_SECONDS);
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      setFieldErrors({});
       setStep(2);
     } catch (err) {
-      setError(err.message || "Gagal memproses permintaan reset kata sandi.");
+      setError(err.message || "Gagal mengirim kode OTP pemulihan.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+
+    const cleanToken = resetToken.trim();
+    if (!/^\d{6}$/.test(cleanToken)) {
+      setFieldErrors({ token: "Masukkan 6 digit kode OTP dari WhatsApp Anda." });
+      return;
+    }
+    if (otpSecondsLeft <= 0) {
+      setFieldErrors({ token: "Kode OTP sudah kedaluwarsa. Klik Kirim Ulang Kode." });
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await api.verifyResetOtp({ phone: phone.trim(), token: cleanToken });
+      setFieldErrors({});
+      setError("");
+      setStep(3);
+    } catch (err) {
+      setError(err.message || "Kode OTP tidak valid atau sudah kedaluwarsa.");
     } finally {
       setLoading(false);
     }
@@ -90,9 +138,6 @@ export const ForgotPasswordPage = ({ portal }) => {
     setSuccess("");
 
     const errs = {};
-    if (!/^\d{6}$/.test(resetToken.trim())) {
-      errs.token = "Kode pemulihan harus tepat 6 digit angka.";
-    }
     if (newPassword.length < 6 || newPassword.length > 64) {
       errs.newPassword = "Kata sandi baru harus terdiri dari 6–64 karakter.";
     }
@@ -106,22 +151,51 @@ export const ForgotPasswordPage = ({ portal }) => {
     if (Object.keys(errs).length > 0) return;
 
     setLoading(true);
-
     try {
       const res = await api.resetPassword({
+        phone: phone.trim(),
         token: resetToken.trim(),
         new_password: newPassword,
       });
-      setSuccess(res?.message || "Kata sandi berhasil direset! Mengalihkan ke halaman masuk...");
+      setSuccess(
+        res?.message || "Kata sandi berhasil diperbarui! Mengalihkan ke halaman masuk..."
+      );
       setTimeout(() => {
         navigate(loginPath);
       }, 1500);
     } catch (err) {
-      setError(err.message || "Kode pemulihan tidak valid atau sudah kedaluwarsa.");
+      const msg = err.message || "Gagal menyimpan kata sandi baru.";
+      setError(msg);
+      if (/kedaluwarsa|tidak valid/i.test(msg)) {
+        setStep(2);
+      }
     } finally {
       setLoading(false);
     }
   };
+
+  const handleTopBack = () => {
+    setError("");
+    setSuccess("");
+    setFieldErrors({});
+    if (step === 3) setStep(2);
+    else if (step === 2) setStep(1);
+    else navigate(loginPath);
+  };
+
+  const stepTitle =
+    step === 1
+      ? "Lupa Kata Sandi"
+      : step === 2
+      ? "Verifikasi Kode OTP"
+      : "Buat Kata Sandi Baru";
+
+  const stepSubtitle =
+    step === 1
+      ? "Masukkan nomor WhatsApp yang terdaftar untuk menerima kode verifikasi 6 digit."
+      : step === 2
+      ? `Masukkan 6 digit kode OTP yang telah dikirim ke WhatsApp ${phone.trim()}.`
+      : "Kode OTP terverifikasi. Buat kata sandi baru untuk akun Anda.";
 
   return (
     <div className="auth-dedicated-layout">
@@ -130,9 +204,9 @@ export const ForgotPasswordPage = ({ portal }) => {
           <button
             type="button"
             className="auth-back-icon-btn"
-            onClick={() => navigate(loginPath)}
-            aria-label={backLabel}
-            title={backLabel}
+            onClick={handleTopBack}
+            aria-label={step === 1 ? backLabel : "Kembali ke langkah sebelumnya"}
+            title={step === 1 ? backLabel : "Kembali"}
           >
             <ArrowLeft size={17} strokeWidth={1.8} />
           </button>
@@ -148,9 +222,8 @@ export const ForgotPasswordPage = ({ portal }) => {
         </div>
 
         <div className="auth-header-block">
-          <h1 className="auth-title">
-            {step === 1 ? "Lupa Kata Sandi" : "Atur Kata Sandi Baru"}
-          </h1>
+          <h1 className="auth-title">{stepTitle}</h1>
+          <p className="otp-step-subtitle">{stepSubtitle}</p>
         </div>
 
         {error && (
@@ -167,28 +240,7 @@ export const ForgotPasswordPage = ({ portal }) => {
           </div>
         )}
 
-        {devToken && step === 2 && (
-          <div
-            className="alert"
-            style={{
-              background: "#f0fdf4",
-              border: "1px dashed #22c55e",
-              fontSize: "0.82rem",
-              marginBottom: "16px",
-              padding: "10px 14px",
-              borderRadius: "10px",
-            }}
-          >
-            <div style={{ fontWeight: 700, color: "#166534", marginBottom: "2px" }}>
-              Kode Pemulihan Lokal (6 Digit):
-            </div>
-            <code style={{ fontSize: "0.95rem", fontWeight: 800, color: "#15803d" }}>
-              {devToken}
-            </code>
-          </div>
-        )}
-
-        {step === 1 ? (
+        {step === 1 && (
           <form onSubmit={handleRequestToken} className="auth-form" noValidate>
             <div className="form-group">
               <label className="form-label" htmlFor="fp-phone">
@@ -221,37 +273,99 @@ export const ForgotPasswordPage = ({ portal }) => {
               disabled={loading}
               className="btn btn-primary btn-block auth-submit-btn"
             >
-              {loading ? "Memproses..." : "Kirim Kode Pemulihan"}
+              {loading ? "Mengirim Kode OTP..." : "Kirim Kode OTP"}
             </button>
           </form>
-        ) : (
-          <form onSubmit={handleResetPassword} className="auth-form" noValidate>
-            <div className="form-group">
-              <label className="form-label" htmlFor="fp-token">
-                Kode Pemulihan (6 Digit)
-              </label>
-              <div className="input-with-icon">
-                <KeyRound size={16} className="input-icon" />
-                <input
-                  id="fp-token"
-                  type="text"
-                  inputMode="numeric"
-                  minLength={6}
-                  maxLength={6}
-                  required
-                  className={`form-input ${fieldErrors.token ? "is-invalid" : ""}`}
-                  placeholder="6 digit kode"
-                  value={resetToken}
-                  onChange={(e) => {
-                    setResetToken(sanitizeDigits(e.target.value, 6));
-                    clearFieldError("token");
-                    setError("");
-                  }}
-                />
+        )}
+
+        {step === 2 && (
+          <form onSubmit={handleVerifyOtp} className="auth-form" noValidate>
+            {devToken && (
+              <div
+                className="alert"
+                style={{
+                  background: "#f0fdf4",
+                  border: "1px dashed #22c55e",
+                  fontSize: "0.82rem",
+                  marginBottom: "4px",
+                  padding: "10px 14px",
+                  borderRadius: "10px",
+                }}
+              >
+                <div style={{ fontWeight: 700, color: "#166534", marginBottom: "2px" }}>
+                  Kode OTP Lokal (6 Digit):
+                </div>
+                <code style={{ fontSize: "0.95rem", fontWeight: 800, color: "#15803d" }}>
+                  {devToken}
+                </code>
               </div>
-              {fieldErrors.token && <span className="auth-field-error">{fieldErrors.token}</span>}
+            )}
+
+            <div className="form-group">
+              <OtpCodeInput
+                idPrefix="fp-otp"
+                value={resetToken}
+                hasError={Boolean(fieldErrors.token)}
+                disabled={loading}
+                onChange={(val) => {
+                  setResetToken(val);
+                  clearFieldError("token");
+                  setError("");
+                }}
+              />
+              {fieldErrors.token && (
+                <span className="auth-field-error" style={{ textAlign: "center", display: "block" }}>
+                  {fieldErrors.token}
+                </span>
+              )}
             </div>
 
+            <div className="otp-meta-bar">
+              <span className={`otp-timer-badge ${otpSecondsLeft <= 0 ? "is-expired" : ""}`}>
+                <Clock size={14} />
+                {otpSecondsLeft > 0
+                  ? `Berlaku ${formatCountdown(otpSecondsLeft)}`
+                  : "Kode kedaluwarsa"}
+              </span>
+
+              <button
+                type="button"
+                className="otp-resend-link"
+                disabled={loading || resendCooldown > 0}
+                onClick={() => handleRequestToken()}
+              >
+                {resendCooldown > 0
+                  ? `Kirim ulang (${resendCooldown} dtk)`
+                  : "Kirim ulang kode"}
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || resetToken.length < 6}
+              className="btn btn-primary btn-block auth-submit-btn"
+            >
+              {loading ? "Memverifikasi..." : "Verifikasi Kode"}
+            </button>
+
+            <button
+              type="button"
+              className="otp-change-phone-btn"
+              disabled={loading}
+              onClick={() => {
+                setStep(1);
+                setResetToken("");
+                setError("");
+                setFieldErrors({});
+              }}
+            >
+              Ganti nomor WhatsApp
+            </button>
+          </form>
+        )}
+
+        {step === 3 && (
+          <form onSubmit={handleResetPassword} className="auth-form" noValidate>
             <div className="form-group">
               <label className="form-label" htmlFor="fp-newpass">
                 Kata Sandi Baru

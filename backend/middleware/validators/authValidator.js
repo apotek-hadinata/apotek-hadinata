@@ -73,6 +73,24 @@ exports.validateForgotPassword = [
   validateResult,
 ];
 
+exports.validateVerifyResetOtp = [
+  body("phone")
+    .trim()
+    .notEmpty()
+    .withMessage("Nomor WhatsApp terdaftar wajib diisi")
+    .custom((val) => {
+      if (!isValidPhone(val)) {
+        throw new Error("Masukkan nomor WhatsApp Indonesia yang valid (10–13 digit, contoh: 0812xxxxxxxx)");
+      }
+      return true;
+    }),
+  body("token")
+    .trim()
+    .matches(/^\d{6}$/)
+    .withMessage("Kode OTP harus 6 digit angka"),
+  validateResult,
+];
+
 exports.validateResetPassword = [
   body("token")
     .trim()

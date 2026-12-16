@@ -17703,3 +17703,119 @@ textarea {
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   DEDICATED 6-BOX OTP VERIFICATION INPUT (REGISTER & FORGOT PASSWORD)
+   ========================================================================== */
+.otp-step-subtitle {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--color-text-muted, #64748b);
+  text-align: center;
+}
+
+.otp-boxes-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 6px 0 4px;
+}
+
+.otp-box-input {
+  width: 100%;
+  height: 52px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  text-align: center;
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, transform 0.12s ease;
+}
+
+.otp-box-input:focus {
+  border-color: var(--color-primary, #0d9488);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14);
+  transform: translateY(-1px);
+}
+
+.otp-box-input.is-filled {
+  border-color: var(--color-primary, #0d9488);
+  background: #ffffff;
+}
+
+.otp-box-input.is-invalid {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+.otp-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -2px 0 6px;
+  font-size: 0.82rem;
+}
+
+.otp-timer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #475569;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.otp-timer-badge.is-expired {
+  color: #dc2626;
+}
+
+.otp-resend-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-primary, #0d9488);
+  cursor: pointer;
+}
+
+.otp-resend-link:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.otp-change-phone-btn {
+  display: block;
+  width: 100%;
+  margin-top: 2px;
+  padding: 8px 0 2px;
+  background: none;
+  border: none;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #64748b;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.otp-change-phone-btn:hover {
+  color: #0f172a;
+}
+
+@media (max-width: 420px) {
+  .otp-boxes-row {
+    gap: 6px;
+  }
+  .otp-box-input {
+    height: 46px;
+    font-size: 1.2rem;
+    border-radius: 10px;
+  }
+}

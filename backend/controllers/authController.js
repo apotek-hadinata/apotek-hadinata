@@ -392,7 +392,7 @@ exports.forgotPassword = async (req, res, next) => {
     }
 
     const token = String(crypto.randomInt(100000, 999999));
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
     // Nonaktifkan token/OTP lama yang belum digunakan
     await PasswordResetToken.update(
@@ -409,12 +409,12 @@ exports.forgotPassword = async (req, res, next) => {
 
     const waRes = await sendWhatsAppMessage({
       target: user.phone || rawPhone,
-      message: `*APOTEK HADINATA*\nKode OTP pemulihan kata sandi Anda adalah *${token}*. Berlaku 15 menit.`,
+      message: `*APOTEK HADINATA*\nKode OTP pemulihan kata sandi Anda adalah *${token}*. Berlaku 5 menit. Jangan bagikan kode ini kepada siapa pun.`,
     });
 
     const responsePayload = {
       status: "success",
-      message: "Kode OTP reset kata sandi telah dikirim ke WhatsApp Anda (berlaku 15 menit).",
+      message: "Kode OTP 6 digit telah dikirim ke WhatsApp Anda (berlaku 5 menit).",
       expires_at: expiresAt,
       wa_mode: waRes.mode,
     };
@@ -429,15 +429,99 @@ exports.forgotPassword = async (req, res, next) => {
   }
 };
 
+// 6b. Verifikasi Kode OTP Pemulihan (Tahap 2 sebelum layar buat sandi baru)
+exports.verifyResetOtp = async (req, res, next) => {
+  try {
+    const rawPhone = String(req.body.phone || "").trim();
+    const token = String(req.body.token || "").trim();
+
+    const normalizedPhone = normalizeWhatsAppNumber(rawPhone);
+    const localPhone = normalizedPhone.startsWith("62") ? `0${normalizedPhone.slice(2)}` : rawPhone;
+    const compactRaw = rawPhone.replace(/[\s-]/g, "");
+
+    const user = await User.findOne({
+      where: {
+        [Op.or]: [
+          { phone: rawPhone },
+          { phone: compactRaw },
+          { phone: localPhone },
+          { phone: normalizedPhone },
+          { phone: `+${normalizedPhone}` },
+        ],
+      },
+    });
+
+    if (!user || user.is_active === false) {
+      return res.status(400).json({
+        status: "error",
+        message: "Kode OTP tidak valid atau sudah kedaluwarsa.",
+      });
+    }
+
+    const resetRecord = await PasswordResetToken.findOne({
+      where: {
+        user_id: user.id,
+        token,
+        used_at: null,
+        expires_at: { [Op.gt]: new Date() },
+      },
+    });
+
+    if (!resetRecord) {
+      return res.status(400).json({
+        status: "error",
+        message: "Kode OTP tidak valid atau sudah kedaluwarsa.",
+      });
+    }
+
+    return res.status(200).json({
+      status: "success",
+      message: "Kode OTP terverifikasi. Silakan buat kata sandi baru Anda.",
+      expires_at: resetRecord.expires_at,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // 7. Reset Password (Verifikasi Token Sekali Pakai & Perbarui Sandi)
 exports.resetPassword = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
     const token = String(req.body.token || "").trim();
     const newPassword = String(req.body.new_password || "");
+    const rawPhone = String(req.body.phone || "").trim();
+
+    let userIdFilter = null;
+    if (rawPhone) {
+      const normalizedPhone = normalizeWhatsAppNumber(rawPhone);
+      const localPhone = normalizedPhone.startsWith("62") ? `0${normalizedPhone.slice(2)}` : rawPhone;
+      const compactRaw = rawPhone.replace(/[\s-]/g, "");
+      const phoneUser = await User.findOne({
+        where: {
+          [Op.or]: [
+            { phone: rawPhone },
+            { phone: compactRaw },
+            { phone: localPhone },
+            { phone: normalizedPhone },
+            { phone: `+${normalizedPhone}` },
+          ],
+        },
+        transaction: t,
+      });
+      if (!phoneUser) {
+        await t.rollback();
+        return res.status(400).json({
+          status: "error",
+          message: "Kode OTP tidak valid atau sudah kedaluwarsa.",
+        });
+      }
+      userIdFilter = phoneUser.id;
+    }
 
     const resetRecord = await PasswordResetToken.findOne({
       where: {
+        ...(userIdFilter ? { user_id: userIdFilter } : {}),
         token,
         used_at: null,
         expires_at: { [Op.gt]: new Date() },

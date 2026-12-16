@@ -648,7 +648,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
 
     const adminForgotRes = await apiCall("/auth/forgot-password", {
       method: "POST",
-      body: { phone: "081278785387" },
+      body: { phone: "081390807472" },
     });
     assert.equal(adminForgotRes.status, 200);
 
@@ -664,9 +664,15 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     });
     assert.equal(forgotRes.status, 200);
     if (forgotRes.data.reset_token) {
+      const verifyOtpRes = await apiCall("/auth/verify-reset-otp", {
+        method: "POST",
+        body: { phone: "081234567891", token: forgotRes.data.reset_token },
+      });
+      assert.equal(verifyOtpRes.status, 200);
+
       const resetRes = await apiCall("/auth/reset-password", {
         method: "POST",
-        body: { token: forgotRes.data.reset_token, new_password: "passwordReset999" },
+        body: { phone: "081234567891", token: forgotRes.data.reset_token, new_password: "passwordReset999" },
       });
       assert.equal(resetRes.status, 200);
     }

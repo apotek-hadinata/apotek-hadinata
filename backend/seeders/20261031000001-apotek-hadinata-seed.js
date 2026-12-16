@@ -29,7 +29,7 @@ module.exports = {
       {
         name: "Admin Apotek Hadinata",
         email: "admin@apotekhadinata.com",
-        phone: "081278785387",
+        phone: "081390807472",
         password: hashedPassword,
         role: "admin",
         address: "Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321",

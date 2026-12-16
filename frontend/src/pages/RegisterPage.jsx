@@ -1,13 +1,13 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useRouter } from "../context/RouterContext";
 import { PortalFooter } from "../components/PortalFooter";
+import { OtpCodeInput } from "../components/OtpCodeInput";
 import {
   sanitizePersonName,
   sanitizePhone,
   sanitizeEmail,
-  sanitizeDigits,
   isValidPersonName,
   isValidPhone,
   isValidEmail,
@@ -19,11 +19,21 @@ import {
   Mail,
   User,
   Phone,
-  KeyRound,
+  Clock,
   ArrowLeft,
   Eye,
   EyeOff,
 } from "lucide-react";
+
+const REG_OTP_TTL_SECONDS = 5 * 60;
+const REG_RESEND_COOLDOWN_SECONDS = 30;
+
+const formatRegCountdown = (sec) => {
+  const s = Math.max(0, sec);
+  const mm = String(Math.floor(s / 60)).padStart(2, "0");
+  const ss = String(s % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+};
 
 export const RegisterPage = () => {
   const { register, login, isAuthenticated } = useAuth();
@@ -39,6 +49,8 @@ export const RegisterPage = () => {
   });
   const [otpCode, setOtpCode] = useState("");
   const [demoOtp, setDemoOtp] = useState("");
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState(REG_OTP_TTL_SECONDS);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -55,11 +67,20 @@ export const RegisterPage = () => {
     });
   };
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (isAuthenticated) {
       navigate("/");
     }
   }, [isAuthenticated, navigate]);
+
+  useEffect(() => {
+    if (step !== 2) return undefined;
+    const timer = setInterval(() => {
+      setOtpSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [step]);
 
   const handleChange = (e) => {
     const { name } = e.target;
@@ -118,10 +139,12 @@ export const RegisterPage = () => {
       if (res?.demo_otp) {
         setDemoOtp(res.demo_otp);
         setOtpCode(res.demo_otp);
+      } else {
+        setDemoOtp("");
+        setOtpCode("");
       }
-      setSuccess(
-        res?.message || "Kode OTP dikirim ke WhatsApp (berlaku 5 menit)."
-      );
+      setOtpSecondsLeft(REG_OTP_TTL_SECONDS);
+      setResendCooldown(REG_RESEND_COOLDOWN_SECONDS);
       setStep(2);
     } catch (err) {
       setError(err.message || "Gagal mengirim kode OTP WhatsApp.");
@@ -195,8 +218,13 @@ export const RegisterPage = () => {
 
         <div className="auth-header-block">
           <h1 className="auth-title">
-            {step === 1 ? "Daftar Akun Baru" : "Verifikasi WhatsApp"}
+            {step === 1 ? "Daftar Akun Baru" : "Verifikasi Kode OTP"}
           </h1>
+          {step === 2 && (
+            <p className="otp-step-subtitle">
+              Masukkan 6 digit kode OTP yang telah dikirim ke WhatsApp {form.phone.trim()}.
+            </p>
+          )}
         </div>
 
         {error && (
@@ -390,62 +418,64 @@ export const RegisterPage = () => {
             )}
 
             <div className="form-group">
-              <label className="form-label" htmlFor="reg-otp">
-                Kode OTP WhatsApp (6 Digit) untuk {form.phone}
-              </label>
-              <div className="input-with-icon">
-                <KeyRound size={16} className="input-icon" />
-                <input
-                  id="reg-otp"
-                  type="text"
-                  inputMode="numeric"
-                  minLength={6}
-                  maxLength={6}
-                  required
-                  className={`form-input ${fieldErrors.otp ? "is-invalid" : ""}`}
-                  placeholder="6 digit kode OTP"
-                  value={otpCode}
-                  onChange={(e) => {
-                    setOtpCode(sanitizeDigits(e.target.value, 6));
-                    clearFieldError("otp");
-                    setError("");
-                  }}
-                />
-              </div>
-              {fieldErrors.otp && <span className="auth-field-error">{fieldErrors.otp}</span>}
+              <OtpCodeInput
+                idPrefix="reg-otp"
+                value={otpCode}
+                hasError={Boolean(fieldErrors.otp)}
+                disabled={loading}
+                onChange={(val) => {
+                  setOtpCode(val);
+                  clearFieldError("otp");
+                  setError("");
+                }}
+              />
+              {fieldErrors.otp && (
+                <span className="auth-field-error" style={{ textAlign: "center", display: "block" }}>
+                  {fieldErrors.otp}
+                </span>
+              )}
             </div>
 
-            <div style={{ display: "flex", gap: "8px" }}>
+            <div className="otp-meta-bar">
+              <span className={`otp-timer-badge ${otpSecondsLeft <= 0 ? "is-expired" : ""}`}>
+                <Clock size={14} />
+                {otpSecondsLeft > 0
+                  ? `Berlaku ${formatRegCountdown(otpSecondsLeft)}`
+                  : "Kode kedaluwarsa"}
+              </span>
+
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ flex: 1, height: "38px" }}
-                disabled={loading}
-                onClick={() => {
-                  setStep(1);
-                  setError("");
-                  setSuccess("");
-                }}
-              >
-                Ubah Data Diri
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ flex: 1, height: "38px" }}
-                disabled={loading}
+                className="otp-resend-link"
+                disabled={loading || resendCooldown > 0}
                 onClick={() => handleRequestOtp()}
               >
-                Kirim Ulang OTP
+                {resendCooldown > 0
+                  ? `Kirim ulang (${resendCooldown} dtk)`
+                  : "Kirim ulang kode"}
               </button>
             </div>
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || otpCode.length < 6}
               className="btn btn-primary btn-block auth-submit-btn"
             >
               {loading ? "Memverifikasi..." : "Verifikasi & Daftar"}
+            </button>
+
+            <button
+              type="button"
+              className="otp-change-phone-btn"
+              disabled={loading}
+              onClick={() => {
+                setStep(1);
+                setOtpCode("");
+                setError("");
+                setSuccess("");
+              }}
+            >
+              Ubah data pendaftaran
             </button>
           </form>
         )}
