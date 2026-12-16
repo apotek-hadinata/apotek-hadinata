@@ -352,27 +352,29 @@ export const UserChatPage = ({ initialProduct = null, onClearInitialProduct }) =
                       {isGroupStart && !isMine && (
                         <div className="uc-msg-sender">{senderName}</div>
                       )}
-                      <div
-                        className={`uc-bubble ${isMine ? "is-mine" : "is-theirs"} ${
-                          isGroupStart ? "is-start" : ""
-                        } ${isGroupEnd ? "is-end" : ""}`}
-                      >
-                        {(() => {
-                          const parsed = parseProductMessage(msg.message);
-                          return (
-                            <>
-                              {parsed.productLabel && (
-                                <div className={`chat-product-ref ${isMine ? "is-on-teal" : ""}`}>
-                                  <Pill size={13} strokeWidth={1.6} />
-                                  <span>{parsed.productLabel}</span>
-                                </div>
-                              )}
+                      {(() => {
+                        const parsed = parseProductMessage(msg.message);
+                        return (
+                          <div
+                            className={`uc-bubble ${isMine ? "is-mine" : "is-theirs"} ${
+                              isGroupStart ? "is-start" : ""
+                            } ${isGroupEnd ? "is-end" : ""} ${
+                              parsed.productLabel ? "has-product" : ""
+                            }`}
+                          >
+                            {parsed.productLabel && (
+                              <div className={`chat-product-ref ${isMine ? "is-on-teal" : ""}`}>
+                                <Pill size={13} strokeWidth={1.8} />
+                                <span>{parsed.productLabel}</span>
+                              </div>
+                            )}
+                            <div className="uc-bubble-body-row">
                               <span className="uc-bubble-text">{parsed.body}</span>
-                            </>
-                          );
-                        })()}
-                        <span className="uc-bubble-time">{timeStr}</span>
-                      </div>
+                              <span className="uc-bubble-time">{timeStr}</span>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </React.Fragment>
