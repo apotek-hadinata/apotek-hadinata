@@ -12,11 +12,9 @@ import {
   ArrowLeft,
   Eye,
   EyeOff,
-  Clock,
 } from "lucide-react";
 
 const OTP_TTL_SECONDS = 2 * 60;
-const RESEND_COOLDOWN_SECONDS = 2 * 60;
 
 const formatCountdown = (sec) => {
   const s = Math.max(0, sec);
@@ -46,7 +44,6 @@ export const ForgotPasswordPage = ({ portal }) => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [devToken, setDevToken] = useState("");
   const [otpSecondsLeft, setOtpSecondsLeft] = useState(OTP_TTL_SECONDS);
-  const [resendCooldown, setResendCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -65,7 +62,6 @@ export const ForgotPasswordPage = ({ portal }) => {
     if (step !== 2) return undefined;
     const timer = setInterval(() => {
       setOtpSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
-      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
   }, [step]);
@@ -94,7 +90,6 @@ export const ForgotPasswordPage = ({ portal }) => {
         setResetToken("");
       }
       setOtpSecondsLeft(OTP_TTL_SECONDS);
-      setResendCooldown(RESEND_COOLDOWN_SECONDS);
       setFieldErrors({});
       setStep(2);
     } catch (err) {
@@ -320,22 +315,15 @@ export const ForgotPasswordPage = ({ portal }) => {
               )}
             </div>
 
-            <div className="otp-meta-bar">
-              <span className={`otp-timer-badge ${otpSecondsLeft <= 0 ? "is-expired" : ""}`}>
-                <Clock size={14} />
-                {otpSecondsLeft > 0
-                  ? `Berlaku ${formatCountdown(otpSecondsLeft)}`
-                  : "Kode kedaluwarsa"}
-              </span>
-
+            <div className="otp-meta-bar otp-meta-single">
               <button
                 type="button"
                 className="otp-resend-link"
-                disabled={loading || resendCooldown > 0}
+                disabled={loading || otpSecondsLeft > 0}
                 onClick={() => handleRequestToken()}
               >
-                {resendCooldown > 0
-                  ? `Kirim ulang (${formatCountdown(resendCooldown)})`
+                {otpSecondsLeft > 0
+                  ? `Kirim ulang kode (${formatCountdown(otpSecondsLeft)})`
                   : "Kirim ulang kode"}
               </button>
             </div>
@@ -449,16 +437,6 @@ export const ForgotPasswordPage = ({ portal }) => {
             </button>
           </form>
         )}
-
-        <div className="auth-footer-prompt">
-          <button
-            type="button"
-            className="auth-link-bold"
-            onClick={() => navigate(loginPath)}
-          >
-            {backLabel}
-          </button>
-        </div>
       </div>
 
       <PortalFooter variant="auth" />

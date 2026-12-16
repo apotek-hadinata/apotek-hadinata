@@ -17763,6 +17763,10 @@ textarea {
   font-size: 0.82rem;
 }
 
+.otp-meta-bar.otp-meta-single {
+  justify-content: center;
+}
+
 .otp-timer-badge {
   display: inline-flex;
   align-items: center;

@@ -19,14 +19,12 @@ import {
   Mail,
   User,
   Phone,
-  Clock,
   ArrowLeft,
   Eye,
   EyeOff,
 } from "lucide-react";
 
 const REG_OTP_TTL_SECONDS = 2 * 60;
-const REG_RESEND_COOLDOWN_SECONDS = 2 * 60;
 
 const formatRegCountdown = (sec) => {
   const s = Math.max(0, sec);
@@ -50,7 +48,6 @@ export const RegisterPage = () => {
   const [otpCode, setOtpCode] = useState("");
   const [demoOtp, setDemoOtp] = useState("");
   const [otpSecondsLeft, setOtpSecondsLeft] = useState(REG_OTP_TTL_SECONDS);
-  const [resendCooldown, setResendCooldown] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -77,7 +74,6 @@ export const RegisterPage = () => {
     if (step !== 2) return undefined;
     const timer = setInterval(() => {
       setOtpSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
-      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
   }, [step]);
@@ -144,7 +140,6 @@ export const RegisterPage = () => {
         setOtpCode("");
       }
       setOtpSecondsLeft(REG_OTP_TTL_SECONDS);
-      setResendCooldown(REG_RESEND_COOLDOWN_SECONDS);
       setStep(2);
     } catch (err) {
       setError(err.message || "Gagal mengirim kode OTP WhatsApp.");
@@ -436,22 +431,15 @@ export const RegisterPage = () => {
               )}
             </div>
 
-            <div className="otp-meta-bar">
-              <span className={`otp-timer-badge ${otpSecondsLeft <= 0 ? "is-expired" : ""}`}>
-                <Clock size={14} />
-                {otpSecondsLeft > 0
-                  ? `Berlaku ${formatRegCountdown(otpSecondsLeft)}`
-                  : "Kode kedaluwarsa"}
-              </span>
-
+            <div className="otp-meta-bar otp-meta-single">
               <button
                 type="button"
                 className="otp-resend-link"
-                disabled={loading || resendCooldown > 0}
+                disabled={loading || otpSecondsLeft > 0}
                 onClick={() => handleRequestOtp()}
               >
-                {resendCooldown > 0
-                  ? `Kirim ulang (${formatRegCountdown(resendCooldown)})`
+                {otpSecondsLeft > 0
+                  ? `Kirim ulang kode (${formatRegCountdown(otpSecondsLeft)})`
                   : "Kirim ulang kode"}
               </button>
             </div>
@@ -480,16 +468,18 @@ export const RegisterPage = () => {
           </form>
         )}
 
-        <div className="auth-footer-prompt">
-          <span>Sudah punya akun?</span>{" "}
-          <button
-            type="button"
-            className="auth-link-bold"
-            onClick={() => navigate("/login")}
-          >
-            Masuk
-          </button>
-        </div>
+        {step === 1 && (
+          <div className="auth-footer-prompt">
+            <span>Sudah punya akun?</span>{" "}
+            <button
+              type="button"
+              className="auth-link-bold"
+              onClick={() => navigate("/login")}
+            >
+              Masuk
+            </button>
+          </div>
+        )}
       </div>
 
       <PortalFooter variant="auth" />
