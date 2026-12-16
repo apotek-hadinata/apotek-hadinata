@@ -3369,13 +3369,13 @@ textarea {
 }
 
 .ml-desktop-nav-link:hover {
-  color: #24aeb1;
-  background: rgba(36, 174, 177, 0.08);
+  color: #0f766e;
+  background: transparent;
 }
 
 .ml-desktop-nav-link.active {
-  color: #24aeb1;
-  background: rgba(36, 174, 177, 0.12);
+  color: #0f766e;
+  background: transparent;
 }
 
 .ml-mobile-bottom-nav {
@@ -7528,52 +7528,44 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
-/* 8. Navbar Desktop & Mobile Active Polish */
+/* 8. Navbar Desktop & Mobile Active Polish — Clean Icon + Label Motion Only */
 .ml-desktop-nav-link {
   position: relative;
-  transition:
-    color 0.22s ease,
-    background-color 0.22s ease,
-    box-shadow 0.22s ease,
-    transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+  background: transparent;
+  box-shadow: none;
+  color: #475569;
+  font-weight: 600;
+  transition: color 0.2s ease;
 }
 
-.ml-desktop-nav-link svg {
-  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+.ml-desktop-nav-link svg,
+.ml-desktop-nav-link span {
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.2s ease;
 }
 
 .ml-desktop-nav-link::after {
-  content: "";
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 4px;
-  height: 2px;
-  border-radius: 999px;
-  background: #0f766e;
-  transform: scaleX(0);
-  transform-origin: center;
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
-  opacity: 0;
+  display: none;
 }
 
 .ml-desktop-nav-link:hover {
   color: #0f766e;
-  background: rgba(15, 118, 110, 0.05);
-  transform: translateY(-1px);
+  background: transparent;
+  box-shadow: none;
 }
 
 .ml-desktop-nav-link:hover svg {
-  transform: scale(1.12);
+  transform: translateY(-2px) scale(1.1);
 }
 
-.ml-desktop-nav-link:hover::after {
-  transform: scaleX(1);
-  opacity: 0.75;
+.ml-desktop-nav-link:hover span {
+  transform: translateY(-1px);
 }
 
-.ml-desktop-nav-link:active {
-  transform: scale(0.97);
+.ml-desktop-nav-link:active svg,
+.ml-desktop-nav-link:active span {
+  transform: scale(0.95);
 }
 
 .ml-desktop-nav-link.active,
@@ -7582,13 +7574,111 @@ textarea {
 }
 
 .ml-desktop-nav-link.active {
-  background: #ffffff;
-  box-shadow: 0 2px 10px rgba(15, 118, 110, 0.1);
+  background: transparent;
+  box-shadow: none;
+  font-weight: 700;
 }
 
-.ml-desktop-nav-link.active::after {
-  transform: scaleX(0);
-  opacity: 0;
+.ml-desktop-nav-link.active svg {
+  transform: translateY(-1px) scale(1.05);
+}
+
+/* Floating Minimalist Add-to-Cart Capsule Toast */
+@keyframes mlCartPillIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.ml-cart-pill-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(92vw, 460px);
+  padding: 10px 14px 10px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f8fafc;
+  box-shadow:
+    0 14px 34px rgba(15, 23, 42, 0.22),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+  animation: mlCartPillIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ml-cart-pill-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(20, 184, 166, 0.18);
+  color: #2dd4bf;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ml-cart-pill-text {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ml-cart-pill-divider {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
+}
+
+.ml-cart-pill-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  color: #5eead4;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.16s ease;
+}
+
+.ml-cart-pill-action svg {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ml-cart-pill-action:hover {
+  color: #99f6e4;
+}
+
+.ml-cart-pill-action:hover svg {
+  transform: translateX(2px);
+}
+
+@media (max-width: 768px) {
+  .ml-cart-pill-toast {
+    bottom: 84px;
+    max-width: calc(100vw - 24px);
+    padding: 9px 13px 9px 11px;
+  }
 }
 
 /* =========================================================

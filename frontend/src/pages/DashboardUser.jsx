@@ -11,7 +11,6 @@ import {
   ShoppingBag,
   MessageSquare,
   Search,
-  CheckCircle2,
   ArrowRight,
   X,
   Plus,
@@ -147,6 +146,7 @@ export const DashboardUser = ({
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const cartToastTimerRef = useRef(null);
   const [activeModalMed, setActiveModalMed] = useState(null);
   const [modalQty, setModalQty] = useState(1);
   const [showAllCategoriesModal, setShowAllCategoriesModal] = useState(false);
@@ -313,10 +313,11 @@ export const DashboardUser = ({
 
     try {
       await api.addToCart(med.id, qty);
-      setMessage(`${qty}x ${med.name} masuk ke troli.`);
+      setMessage(`${qty}× ${med.name} ditambahkan`);
       if (onAddToCart) onAddToCart();
       if (activeModalMed) setActiveModalMed(null);
-      setTimeout(() => setMessage(""), 3200);
+      if (cartToastTimerRef.current) clearTimeout(cartToastTimerRef.current);
+      cartToastTimerRef.current = setTimeout(() => setMessage(""), 3200);
     } catch (err) {
       showToast(err.message || "Gagal menambahkan obat ke keranjang.", "error");
     }
@@ -442,25 +443,22 @@ export const DashboardUser = ({
     <div className="animate-fade-in">
       {/* Toast Notification */}
       {message && (
-        <div
-          className="card"
-          style={{
-            position: "fixed",
-            bottom: "80px",
-            right: "22px",
-            zIndex: 9999,
-            padding: "12px 16px",
-            boxShadow: "var(--shadow-lg)",
-            borderLeft: "4px solid #24aeb1",
-            display: "flex",
-            alignItems: "center",
-            gap: "12px",
-          }}
-        >
-          <CheckCircle2 color="#24aeb1" size={18} />
-          <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#1d2a38" }}>{message}</span>
-          <button className="btn btn-primary btn-sm" onClick={() => onNavigate("cart")}>
-            Lihat Troli
+        <div className="ml-cart-pill-toast" role="status" aria-live="polite">
+          <span className="ml-cart-pill-check" aria-hidden="true">
+            <Check size={13} strokeWidth={2.6} />
+          </span>
+          <span className="ml-cart-pill-text">{message}</span>
+          <span className="ml-cart-pill-divider" aria-hidden="true" />
+          <button
+            type="button"
+            className="ml-cart-pill-action"
+            onClick={() => {
+              setMessage("");
+              onNavigate("cart");
+            }}
+          >
+            <span>Keranjang</span>
+            <ArrowRight size={13} strokeWidth={2.2} />
           </button>
         </div>
       )}
