@@ -231,14 +231,14 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     assert.equal(r2.res.statusCode, 400);
 
     assert.equal(isStrongPassword("password123"), false);
-    assert.equal(isStrongPassword("Password123"), false);
-    assert.equal(isStrongPassword("Pass@1"), false);
-    assert.equal(isStrongPassword("Hadinata@2026"), true);
+    assert.equal(isStrongPassword("Password"), false);
+    assert.equal(isStrongPassword("Pass12"), false);
+    assert.equal(isStrongPassword("Hadinata2026"), true);
 
     const r2Weak = await runMiddlewares(validateResetPassword, { token: "123456", new_password: "password123" });
     assert.equal(r2Weak.passed, false);
 
-    const r2Strong = await runMiddlewares(validateResetPassword, { token: "123456", new_password: "Hadinata@2026" });
+    const r2Strong = await runMiddlewares(validateResetPassword, { token: "123456", new_password: "Hadinata2026" });
     assert.equal(r2Strong.passed, true);
 
     const r3 = await runMiddlewares(validateOnlineCheckout, {

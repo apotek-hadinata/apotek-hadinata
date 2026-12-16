@@ -4,12 +4,12 @@ import { useDialog } from "../context/DialogContext";
 import { api } from "../services/api";
 import { DeliveryMapPicker } from "./DeliveryMapPicker";
 import { AccountMenu } from "./AccountMenu";
+import { PasswordRulesAlert } from "./PasswordRulesAlert";
 import {
   sanitizePersonName,
   sanitizePhone,
   sanitizeAddressLabel,
   isStrongPassword,
-  STRONG_PASSWORD_MESSAGE,
 } from "../utils/inputSanitizers";
 import {
   ShoppingBag,
@@ -71,6 +71,7 @@ export const Navbar = ({
     new_password: "",
     confirm_password: "",
   });
+  const [showPwdRules, setShowPwdRules] = useState(false);
   const [showPwd, setShowPwd] = useState({
     current: false,
     next: false,
@@ -396,11 +397,13 @@ export const Navbar = ({
   const handleChangePassword = async (e) => {
     e.preventDefault();
     if (!isStrongPassword(passwordForm.new_password)) {
-      setProfileFeedback({ type: "error", text: STRONG_PASSWORD_MESSAGE });
+      setShowPwdRules(true);
+      setProfileFeedback({ type: "", text: "" });
       return;
     }
+    setShowPwdRules(false);
     if (passwordForm.new_password !== passwordForm.confirm_password) {
-      setProfileFeedback({ type: "error", text: "Konfirmasi password baru tidak cocok." });
+      setProfileFeedback({ type: "error", text: "Konfirmasi kata sandi baru tidak cocok." });
       return;
     }
 
@@ -1084,7 +1087,7 @@ export const Navbar = ({
 
               {/* TAB: KEAMANAN / KATA SANDI */}
               {profileTab === "password" && (
-                <form className="prof-form-shell" onSubmit={handleChangePassword}>
+                <form className="prof-form-shell" onSubmit={handleChangePassword} noValidate>
                   <div className="prof-main-body">
                     {profileFeedback.text && (
                       <div
@@ -1135,12 +1138,14 @@ export const Navbar = ({
                           id="prof-pwd-new"
                           type={showPwd.next ? "text" : "password"}
                           required
-                          minLength={6}
+                          minLength={8}
                           className="prof-input has-icon-right"
                           value={passwordForm.new_password}
-                          onChange={(e) =>
-                            setPasswordForm({ ...passwordForm, new_password: e.target.value })
-                          }
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPasswordForm({ ...passwordForm, new_password: val });
+                            if (showPwdRules && isStrongPassword(val)) setShowPwdRules(false);
+                          }}
                         />
                         <button
                           type="button"
@@ -1162,7 +1167,7 @@ export const Navbar = ({
                           id="prof-pwd-confirm"
                           type={showPwd.confirm ? "text" : "password"}
                           required
-                          minLength={6}
+                          minLength={8}
                           className="prof-input has-icon-right"
                           value={passwordForm.confirm_password}
                           onChange={(e) =>
@@ -1178,10 +1183,9 @@ export const Navbar = ({
                           {showPwd.confirm ? <EyeOff size={16} /> : <Eye size={16} />}
                         </button>
                       </div>
-                      <span className="prof-hint">
-                        Minimal 6 karakter
-                      </span>
                     </div>
+
+                    <PasswordRulesAlert password={passwordForm.new_password} visible={showPwdRules} />
                   </div>
 
                   <div className="prof-main-footer">

@@ -17920,3 +17920,51 @@ textarea {
     border-radius: 10px;
   }
 }
+
+/* ==========================================================================
+   ERROR-TRIGGERED PASSWORD RULE CHECKLIST (SHOWN ONLY ON INVALID SUBMIT)
+   ========================================================================== */
+@keyframes pwdRulesIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pwd-rules-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 13px;
+  margin-top: 2px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  animation: pwdRulesIn 0.2s ease forwards;
+}
+
+.pwd-rule-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.79rem;
+  font-weight: 500;
+  line-height: 1.35;
+  transition: color 0.18s ease;
+}
+
+.pwd-rule-item.is-missing {
+  color: #dc2626;
+}
+
+.pwd-rule-item.is-passed {
+  color: #0f766e;
+}
+
+.pwd-rule-icon {
+  flex-shrink: 0;
+}

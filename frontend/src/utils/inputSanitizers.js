@@ -115,19 +115,31 @@ export const isValidEmail = (value = "") => {
 };
 
 export const STRONG_PASSWORD_MESSAGE =
-  "Kata sandi min. 8 karakter dan wajib memuat huruf besar, huruf kecil, angka, serta simbol.";
+  "Kata sandi minimal 8 karakter dan wajib memuat huruf besar, huruf kecil, serta angka.";
 
-export const isStrongPassword = (value = "") => {
+export const getPasswordRuleChecks = (value = "") => {
   const s = String(value || "");
-  return (
-    s.length >= 8 &&
-    s.length <= 64 &&
-    /[A-Z]/.test(s) &&
-    /[a-z]/.test(s) &&
-    /[0-9]/.test(s) &&
-    /[^A-Za-z0-9\s]/.test(s)
-  );
+  return [
+    {
+      key: "length",
+      label: "Minimal 8 karakter",
+      passed: s.length >= 8 && s.length <= 64,
+    },
+    {
+      key: "case",
+      label: "Minimal 1 huruf besar (A–Z) dan huruf kecil (a–z)",
+      passed: /[A-Z]/.test(s) && /[a-z]/.test(s),
+    },
+    {
+      key: "number",
+      label: "Minimal 1 angka (0–9)",
+      passed: /[0-9]/.test(s),
+    },
+  ];
 };
+
+export const isStrongPassword = (value = "") =>
+  getPasswordRuleChecks(value).every((r) => r.passed);
 
 export const isValidAuthIdentifier = (value = "") => {
   const v = String(value || "").trim();

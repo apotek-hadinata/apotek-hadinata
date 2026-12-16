@@ -4,6 +4,7 @@ import { useRouter } from "../context/RouterContext";
 import { useDialog } from "../context/DialogContext";
 import { PortalFooter } from "../components/PortalFooter";
 import { OtpCodeInput } from "../components/OtpCodeInput";
+import { PasswordRulesAlert } from "../components/PasswordRulesAlert";
 import {
   sanitizePhone,
   isValidPhone,
@@ -52,6 +53,7 @@ export const ForgotPasswordPage = ({ portal }) => {
   const [otpSecondsLeft, setOtpSecondsLeft] = useState(OTP_TTL_SECONDS);
   const [loading, setLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
+  const [showPwdRules, setShowPwdRules] = useState(false);
 
   const clearFieldError = (field) => {
     setFieldErrors((prev) => {
@@ -138,6 +140,9 @@ export const ForgotPasswordPage = ({ portal }) => {
     const errs = {};
     if (!isStrongPassword(newPassword)) {
       errs.newPassword = STRONG_PASSWORD_MESSAGE;
+      setShowPwdRules(true);
+    } else {
+      setShowPwdRules(false);
     }
     if (!confirmPassword) {
       errs.confirmPassword = "Konfirmasi kata sandi wajib diisi.";
@@ -147,7 +152,9 @@ export const ForgotPasswordPage = ({ portal }) => {
 
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0) {
-      showToast(Object.values(errs)[0], "error");
+      if (!(Object.keys(errs).length === 1 && errs.newPassword)) {
+        showToast(Object.values(errs)[0], "error");
+      }
       return;
     }
 
@@ -345,7 +352,9 @@ export const ForgotPasswordPage = ({ portal }) => {
                   style={{ paddingRight: "42px" }}
                   value={newPassword}
                   onChange={(e) => {
-                    setNewPassword(e.target.value.slice(0, 64));
+                    const nextVal = e.target.value.slice(0, 64);
+                    setNewPassword(nextVal);
+                    if (showPwdRules && isStrongPassword(nextVal)) setShowPwdRules(false);
                     clearFieldError("newPassword");
                   }}
                 />
@@ -391,6 +400,8 @@ export const ForgotPasswordPage = ({ portal }) => {
                 </button>
               </div>
             </div>
+
+            <PasswordRulesAlert password={newPassword} visible={showPwdRules} />
 
             <button
               type="submit"

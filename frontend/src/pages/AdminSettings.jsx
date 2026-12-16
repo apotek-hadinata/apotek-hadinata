@@ -4,6 +4,7 @@ import { useDialog } from "../context/DialogContext";
 import { AdminDateFilterBar } from "../components/AdminDateFilterBar";
 import { Pagination } from "../components/Pagination";
 import { SelectDropdown } from "../components/SelectDropdown";
+import { PasswordRulesAlert } from "../components/PasswordRulesAlert";
 import { paginateList } from "../utils/paginate";
 import { matchesDateFilter } from "../utils/dateFilter";
 import {
@@ -159,6 +160,8 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
   });
   const [pwdSaving, setPwdSaving] = useState(false);
   const [pwdFeedback, setPwdFeedback] = useState({ type: "", text: "" });
+  const [showAdminPwdRules, setShowAdminPwdRules] = useState(false);
+  const [showCourierPwdRules, setShowCourierPwdRules] = useState(false);
 
   // Settings State
   const [settings, setSettings] = useState({});
@@ -396,9 +399,10 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
     e.preventDefault();
     setPwdFeedback({ type: "", text: "" });
     if (!isStrongPassword(pwdForm.new_password)) {
-      showToast(STRONG_PASSWORD_MESSAGE, "error");
+      setShowAdminPwdRules(true);
       return;
     }
+    setShowAdminPwdRules(false);
     if (pwdForm.new_password !== pwdForm.confirm_password) {
       showToast("Konfirmasi kata sandi baru tidak cocok.", "error");
       return;
@@ -425,6 +429,9 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
   // Handle Create User
   const updateCourierField = (field, value) => {
     setNewUserForm((prev) => ({ ...prev, [field]: value }));
+    if (field === "password" && showCourierPwdRules && isStrongPassword(value)) {
+      setShowCourierPwdRules(false);
+    }
     setUserFormErrors((prev) => (prev[field] ? { ...prev, [field]: "" } : prev));
   };
 
@@ -439,6 +446,9 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
     }
     if (!isStrongPassword(newUserForm.password)) {
       errs.password = STRONG_PASSWORD_MESSAGE;
+      setShowCourierPwdRules(true);
+    } else {
+      setShowCourierPwdRules(false);
     }
     if (!isValidPhone(newUserForm.phone)) {
       errs.phone = "Wajib nomor Indonesia (awali 08 atau +62, 10–14 digit).";
@@ -453,7 +463,9 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
 
     if (Object.keys(errs).length > 0) {
       setUserFormErrors(errs);
-      showToast(Object.values(errs)[0], "error");
+      if (!(Object.keys(errs).length === 1 && errs.password)) {
+        showToast(Object.values(errs)[0], "error");
+      }
       return;
     }
 
@@ -1592,7 +1604,7 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
             </div>
           )}
 
-          <form onSubmit={handleChangeAdminPassword}>
+          <form onSubmit={handleChangeAdminPassword} noValidate>
             <div className="form-group">
               <label className="form-label">Kata Sandi Saat Ini *</label>
               <input
@@ -1605,14 +1617,18 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Kata Sandi Baru * (Min. 6 Karakter)</label>
+              <label className="form-label">Kata Sandi Baru *</label>
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={8}
                 className="form-input"
                 value={pwdForm.new_password}
-                onChange={(e) => setPwdForm({ ...pwdForm, new_password: e.target.value })}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPwdForm({ ...pwdForm, new_password: val });
+                  if (showAdminPwdRules && isStrongPassword(val)) setShowAdminPwdRules(false);
+                }}
               />
             </div>
 
@@ -1621,12 +1637,14 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={8}
                 className="form-input"
                 value={pwdForm.confirm_password}
                 onChange={(e) => setPwdForm({ ...pwdForm, confirm_password: e.target.value })}
               />
             </div>
+
+            <PasswordRulesAlert password={pwdForm.new_password} visible={showAdminPwdRules} />
 
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "20px" }}>
               <button type="submit" className="btn btn-primary" disabled={pwdSaving}>
@@ -1695,12 +1713,13 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                   <input
                     type="password"
                     required
-                    minLength={6}
+                    minLength={8}
                     maxLength={64}
                     className={`form-input ${userFormErrors.password ? "is-invalid" : ""}`}
                     value={newUserForm.password}
                     onChange={(e) => updateCourierField("password", e.target.value)}
                   />
+                  <PasswordRulesAlert password={newUserForm.password} visible={showCourierPwdRules} />
                 </div>
 
                 <div className="med-modal-row-2">

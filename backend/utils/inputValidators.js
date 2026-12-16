@@ -8,7 +8,7 @@ const SIPA_RE = /^\d{1,6}(?:\.\d{1,4})?\/SIPA(?:-[A-Z0-9]{1,10})?(?:\/[A-Z0-9.-]
 const EMAIL_LOCAL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9])?$/;
 const EMAIL_DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
 const STRONG_PASSWORD_MESSAGE =
-  "Kata sandi min. 8 karakter dan wajib memuat huruf besar, huruf kecil, angka, serta simbol.";
+  "Kata sandi minimal 8 karakter dan wajib memuat huruf besar, huruf kecil, serta angka.";
 
 const COMMON_EMAIL_TYPOS = {
   "gmai.com": "gmail.com",
@@ -95,8 +95,7 @@ const isStrongPassword = (val) => {
     s.length <= 64 &&
     /[A-Z]/.test(s) &&
     /[a-z]/.test(s) &&
-    /[0-9]/.test(s) &&
-    /[^A-Za-z0-9\s]/.test(s)
+    /[0-9]/.test(s)
   );
 };
 

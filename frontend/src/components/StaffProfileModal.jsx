@@ -2,13 +2,11 @@ import React, { useState } from "react";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useDialog } from "../context/DialogContext";
+import { PasswordRulesAlert } from "./PasswordRulesAlert";
 import {
   sanitizePersonName,
-  sanitizeEmail,
   isValidPersonName,
-  isValidEmail,
   isStrongPassword,
-  STRONG_PASSWORD_MESSAGE,
 } from "../utils/inputSanitizers";
 import {
   User,
@@ -40,7 +38,7 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
   const canEditName = user?.role === "admin";
   const [tab, setTab] = useState("profile");
   const [draftName, setDraftName] = useState(null);
-  const [draftEmail, setDraftEmail] = useState(null);
+  const [showPwdRules, setShowPwdRules] = useState(false);
   const [pwdForm, setPwdForm] = useState({
     current_password: "",
     new_password: "",
@@ -58,15 +56,11 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
 
   const displayName = draftName ?? (user?.name || "");
   const trimmedName = displayName.trim().replace(/\s+/g, " ");
-  const displayEmail = draftEmail ?? (user?.email || "");
-  const trimmedEmail = displayEmail.trim().toLowerCase();
-  const isProfileChanged =
-    trimmedName !== String(user?.name || "").trim() ||
-    trimmedEmail !== String(user?.email || "").trim().toLowerCase();
+  const isNameChanged = trimmedName !== String(user?.name || "").trim();
 
   const handleClose = () => {
     setDraftName(null);
-    setDraftEmail(null);
+    setShowPwdRules(false);
     setFeedback({ type: "", text: "" });
     onClose();
   };
@@ -78,18 +72,13 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
       showToast("Nama hanya boleh berisi huruf (2–80 karakter).", "error");
       return;
     }
-    if (!isValidEmail(trimmedEmail)) {
-      showToast("Format email tidak valid.", "error");
-      return;
-    }
     try {
       setSaving(true);
-      await updateProfile({ name: trimmedName, email: trimmedEmail });
+      await updateProfile({ name: trimmedName });
       setDraftName(null);
-      setDraftEmail(null);
-      showToast("Profil akun berhasil diperbarui.", "success");
+      showToast("Nama tampilan akun berhasil diperbarui.", "success");
     } catch (err) {
-      showToast(err.message || "Gagal memperbarui profil akun.", "error");
+      showToast(err.message || "Gagal memperbarui nama akun.", "error");
     } finally {
       setSaving(false);
     }
@@ -99,9 +88,10 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
     e.preventDefault();
     setFeedback({ type: "", text: "" });
     if (!isStrongPassword(pwdForm.new_password)) {
-      showToast(STRONG_PASSWORD_MESSAGE, "error");
+      setShowPwdRules(true);
       return;
     }
+    setShowPwdRules(false);
     if (pwdForm.new_password !== pwdForm.confirm_password) {
       showToast("Konfirmasi kata sandi baru tidak cocok.", "error");
       return;
@@ -113,6 +103,7 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
         new_password: pwdForm.new_password,
       });
       setPwdForm({ current_password: "", new_password: "", confirm_password: "" });
+      setShowPwdRules(false);
       showToast("Kata sandi berhasil diperbarui.", "success");
     } catch (err) {
       showToast(err.message || "Gagal memperbarui kata sandi.", "error");
@@ -222,49 +213,31 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                 )}
 
                 {canEditName && (
-                  <>
-                    <div className="prof-field" style={{ marginBottom: "14px" }}>
-                      <label className="prof-label" htmlFor="staff-display-name">
-                        Nama Tampilan
-                      </label>
-                      <input
-                        id="staff-display-name"
-                        type="text"
-                        className="prof-input"
-                        value={displayName}
-                        onChange={(e) => setDraftName(sanitizePersonName(e.target.value))}
-                        maxLength={80}
-                        required
-                      />
-                    </div>
-                    <div className="prof-field" style={{ marginBottom: "18px" }}>
-                      <label className="prof-label" htmlFor="staff-email">
-                        Email
-                      </label>
-                      <input
-                        id="staff-email"
-                        type="email"
-                        className="prof-input"
-                        value={displayEmail}
-                        onChange={(e) => setDraftEmail(sanitizeEmail(e.target.value))}
-                        maxLength={100}
-                        required
-                      />
-                    </div>
-                  </>
+                  <div className="prof-field" style={{ marginBottom: "18px" }}>
+                    <label className="prof-label" htmlFor="staff-display-name">
+                      Nama Tampilan
+                    </label>
+                    <input
+                      id="staff-display-name"
+                      type="text"
+                      className="prof-input"
+                      value={displayName}
+                      onChange={(e) => setDraftName(sanitizePersonName(e.target.value))}
+                      maxLength={80}
+                      required
+                    />
+                  </div>
                 )}
 
                 <div className="prof-verified-grid">
-                  {!canEditName && (
-                    <div className="prof-verified-card">
-                      <div className="prof-verified-label">
-                        <Mail size={13} strokeWidth={1.7} />
-                        <span>Email</span>
-                        <span className="prof-verified-chip">Aktif</span>
-                      </div>
-                      <div className="prof-verified-value">{user?.email || "-"}</div>
+                  <div className="prof-verified-card">
+                    <div className="prof-verified-label">
+                      <Mail size={13} strokeWidth={1.7} />
+                      <span>Email</span>
+                      <span className="prof-verified-chip">Aktif</span>
                     </div>
-                  )}
+                    <div className="prof-verified-value">{user?.email || "-"}</div>
+                  </div>
                   <div className="prof-verified-card">
                     <div className="prof-verified-label">
                       <Phone size={13} strokeWidth={1.7} />
@@ -317,15 +290,15 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                   <button
                     type="submit"
                     className="prof-btn-primary"
-                    disabled={saving || !isProfileChanged || !trimmedName || !trimmedEmail}
+                    disabled={saving || !isNameChanged || !trimmedName}
                   >
-                    {saving ? "Menyimpan..." : "Simpan Perubahan"}
+                    {saving ? "Menyimpan..." : "Simpan Nama"}
                   </button>
                 )}
               </div>
             </form>
           ) : (
-            <form className="prof-form-shell" onSubmit={handleChangePassword}>
+            <form className="prof-form-shell" onSubmit={handleChangePassword} noValidate>
               <div className="prof-main-body">
                 {feedback.text && (
                   <div
@@ -370,10 +343,14 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                       id="staff-pwd-new"
                       type={showPwd.next ? "text" : "password"}
                       required
-                      minLength={6}
+                      minLength={8}
                       className="prof-input has-icon-right"
                       value={pwdForm.new_password}
-                      onChange={(e) => setPwdForm({ ...pwdForm, new_password: e.target.value })}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPwdForm({ ...pwdForm, new_password: val });
+                        if (showPwdRules && isStrongPassword(val)) setShowPwdRules(false);
+                      }}
                     />
                     <button
                       type="button"
@@ -395,7 +372,7 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                       id="staff-pwd-confirm"
                       type={showPwd.confirm ? "text" : "password"}
                       required
-                      minLength={6}
+                      minLength={8}
                       className="prof-input has-icon-right"
                       value={pwdForm.confirm_password}
                       onChange={(e) => setPwdForm({ ...pwdForm, confirm_password: e.target.value })}
@@ -409,10 +386,9 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                       {showPwd.confirm ? <EyeOff size={16} /> : <Eye size={16} />}
                     </button>
                   </div>
-                  <span className="prof-hint">
-                    Minimal 6 karakter
-                  </span>
                 </div>
+
+                <PasswordRulesAlert password={pwdForm.new_password} visible={showPwdRules} />
               </div>
 
               <div className="prof-main-footer">

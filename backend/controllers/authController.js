@@ -260,7 +260,7 @@ exports.updateProfile = async (req, res, next) => {
     }
 
     const userId = req.user.id;
-    const { name, address, email } = req.body;
+    const { name, address } = req.body;
 
     if (name !== undefined) {
       if (!isValidPersonName(name)) {
@@ -275,30 +275,11 @@ exports.updateProfile = async (req, res, next) => {
       return res.status(404).json({ message: "Pengguna tidak ditemukan" });
     }
 
-    let nextEmail = user.email;
-    if (req.user.role === "admin" && email !== undefined) {
-      const normalizedEmail = String(email).trim().toLowerCase();
-      if (normalizedEmail !== String(user.email || "").toLowerCase()) {
-        const emailCheck = await verifyEmailDeliverability(normalizedEmail);
-        if (!emailCheck.ok) {
-          return res.status(400).json({ message: emailCheck.message });
-        }
-        const existingEmail = await User.findOne({
-          where: { email: normalizedEmail, id: { [Op.ne]: user.id } },
-        });
-        if (existingEmail) {
-          return res.status(409).json({ message: "Email sudah digunakan oleh akun lain." });
-        }
-        nextEmail = normalizedEmail;
-      }
-    }
-
     const nextName =
       name !== undefined ? String(name).trim().replace(/\s+/g, " ") : user.name;
 
     await user.update({
       name: nextName,
-      email: nextEmail,
       address:
         req.user.role === "user" && address !== undefined
           ? String(address).trim()

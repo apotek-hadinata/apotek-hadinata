@@ -5,6 +5,7 @@ import { useRouter } from "../context/RouterContext";
 import { useDialog } from "../context/DialogContext";
 import { PortalFooter } from "../components/PortalFooter";
 import { OtpCodeInput } from "../components/OtpCodeInput";
+import { PasswordRulesAlert } from "../components/PasswordRulesAlert";
 import {
   sanitizePersonName,
   sanitizePhone,
@@ -54,6 +55,7 @@ export const RegisterPage = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
+  const [showPwdRules, setShowPwdRules] = useState(false);
 
   const clearFieldError = (field) => {
     setFieldErrors((prev) => {
@@ -85,6 +87,9 @@ export const RegisterPage = () => {
     if (name === "email") val = sanitizeEmail(val);
     if (name === "phone") val = sanitizePhone(val);
     if (name === "password" || name === "confirmPassword") val = val.slice(0, 64);
+    if (name === "password" && showPwdRules && isStrongPassword(val)) {
+      setShowPwdRules(false);
+    }
     setForm((prev) => ({ ...prev, [name]: val }));
     clearFieldError(name);
   };
@@ -106,6 +111,9 @@ export const RegisterPage = () => {
 
     if (!isStrongPassword(form.password)) {
       errs.password = STRONG_PASSWORD_MESSAGE;
+      setShowPwdRules(true);
+    } else {
+      setShowPwdRules(false);
     }
 
     if (!form.confirmPassword) {
@@ -116,7 +124,9 @@ export const RegisterPage = () => {
 
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0) {
-      showToast(Object.values(errs)[0], "error");
+      if (!(Object.keys(errs).length === 1 && errs.password)) {
+        showToast(Object.values(errs)[0], "error");
+      }
       return false;
     }
     return true;
@@ -349,6 +359,8 @@ export const RegisterPage = () => {
                 </div>
               </div>
             </div>
+
+            <PasswordRulesAlert password={form.password} visible={showPwdRules} />
 
             <button
               type="submit"
