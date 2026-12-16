@@ -228,11 +228,12 @@ export const UserChatPage = ({ initialProduct = null, onClearInitialProduct }) =
         {/* Clean Header */}
         <header className="uc-chat-header">
           <div className="uc-agent-identity">
-            <div className="uc-agent-avatar">
+            <div className="uc-agent-avatar" style={{ background: "#ffffff", padding: "5px" }}>
               <img
-                src="/medilazar/pharmacist-about.jpg"
-                alt="Apoteker Hadinata"
+                src="/logo-apotek.png"
+                alt="Apotek Hadinata"
                 className="uc-agent-avatar-img"
+                style={{ objectFit: "contain" }}
               />
             </div>
             <div className="uc-agent-meta">

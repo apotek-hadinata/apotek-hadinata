@@ -103,7 +103,30 @@ export const isValidLicensePlate = (value = "") => {
 
 export const isValidEmail = (value = "") => {
   const v = String(value || "").trim();
-  return v.length <= 100 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+  if (!v || v.length > 100 || v.includes("..")) return false;
+  const parts = v.split("@");
+  if (parts.length !== 2) return false;
+  const [local, rawDomain] = parts;
+  const domain = rawDomain.toLowerCase();
+  return (
+    /^[A-Za-z0-9](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9])?$/.test(local) &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(domain)
+  );
+};
+
+export const STRONG_PASSWORD_MESSAGE =
+  "Kata sandi min. 8 karakter dan wajib memuat huruf besar, huruf kecil, angka, serta simbol.";
+
+export const isStrongPassword = (value = "") => {
+  const s = String(value || "");
+  return (
+    s.length >= 8 &&
+    s.length <= 64 &&
+    /[A-Z]/.test(s) &&
+    /[a-z]/.test(s) &&
+    /[0-9]/.test(s) &&
+    /[^A-Za-z0-9\s]/.test(s)
+  );
 };
 
 export const isValidAuthIdentifier = (value = "") => {

@@ -7,6 +7,8 @@ const LICENSE_PLATE_RE = /^[A-Z]{1,2}\s?\d{1,4}\s?[A-Z]{1,3}$/;
 const SIPA_RE = /^\d{1,6}(?:\.\d{1,4})?\/SIPA(?:-[A-Z0-9]{1,10})?(?:\/[A-Z0-9.-]{1,12}){0,2}\/(?:19|20)\d{2}$/;
 const EMAIL_LOCAL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9])?$/;
 const EMAIL_DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+const STRONG_PASSWORD_MESSAGE =
+  "Kata sandi min. 8 karakter dan wajib memuat huruf besar, huruf kecil, angka, serta simbol.";
 
 const COMMON_EMAIL_TYPOS = {
   "gmai.com": "gmail.com",
@@ -84,6 +86,18 @@ const isValidEmail = (val) => {
   const [local, rawDomain] = parts;
   const domain = rawDomain.toLowerCase();
   return EMAIL_LOCAL_RE.test(local) && EMAIL_DOMAIN_RE.test(domain);
+};
+
+const isStrongPassword = (val) => {
+  const s = String(val || "");
+  return (
+    s.length >= 8 &&
+    s.length <= 64 &&
+    /[A-Z]/.test(s) &&
+    /[a-z]/.test(s) &&
+    /[0-9]/.test(s) &&
+    /[^A-Za-z0-9\s]/.test(s)
+  );
 };
 
 const isValidAuthIdentifier = (val) => {
@@ -180,6 +194,8 @@ module.exports = {
   isValidLicensePlate,
   isValidSipa,
   isValidEmail,
+  isStrongPassword,
+  STRONG_PASSWORD_MESSAGE,
   isValidAuthIdentifier,
   verifyEmailDeliverability,
 };

@@ -9,6 +9,8 @@ const {
   isValidPersonName,
   isValidPhone,
   isValidLicensePlate,
+  isStrongPassword,
+  STRONG_PASSWORD_MESSAGE,
   verifyEmailDeliverability,
 } = require("../utils/inputValidators");
 
@@ -57,8 +59,8 @@ exports.createUserByAdmin = async (req, res, next) => {
     if (!emailCheck.ok) {
       return res.status(400).json({ message: emailCheck.message });
     }
-    if (String(password).length < 6) {
-      return res.status(400).json({ message: "Password minimal 6 karakter." });
+    if (!isStrongPassword(password)) {
+      return res.status(400).json({ message: STRONG_PASSWORD_MESSAGE });
     }
     const validRoles = ["admin", "kurir", "user"];
     const targetRole = validRoles.includes(role) ? role : "kurir";
@@ -227,9 +229,9 @@ exports.resetCourierPassword = async (req, res, next) => {
     const { id } = req.params;
     const newPassword = String(req.body?.new_password || "").trim();
 
-    if (newPassword.length < 6) {
+    if (!isStrongPassword(newPassword)) {
       return res.status(400).json({
-        message: "Kata sandi baru kurir minimal terdiri dari 6 karakter.",
+        message: STRONG_PASSWORD_MESSAGE,
       });
     }
 
@@ -269,7 +271,7 @@ exports.resetCourierPassword = async (req, res, next) => {
 exports.updateUserByAdmin = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { name, phone, address, license_plate, is_active, cod_blocked } = req.body;
+    const { name, email, phone, address, license_plate, is_active, cod_blocked } = req.body;
 
     const target = await User.findByPk(id);
     if (!target) {
@@ -294,6 +296,23 @@ exports.updateUserByAdmin = async (req, res, next) => {
 
     if (name !== undefined && String(name).trim() !== "" && !isValidPersonName(name)) {
       return res.status(400).json({ message: "Nama lengkap hanya boleh berisi huruf (tanpa angka), 2–80 karakter." });
+    }
+    let nextEmail = target.email;
+    if (email !== undefined && String(email).trim() !== "") {
+      const normalizedEmail = String(email).trim().toLowerCase();
+      if (normalizedEmail !== String(target.email || "").toLowerCase()) {
+        const emailCheck = await verifyEmailDeliverability(normalizedEmail);
+        if (!emailCheck.ok) {
+          return res.status(400).json({ message: emailCheck.message });
+        }
+        const existingEmail = await User.findOne({
+          where: { email: normalizedEmail, id: { [Op.ne]: target.id } },
+        });
+        if (existingEmail) {
+          return res.status(409).json({ message: "Email sudah dipakai oleh akun lain." });
+        }
+        nextEmail = normalizedEmail;
+      }
     }
     if (phone !== undefined && String(phone).trim() !== "") {
       const cleanPhone = String(phone).trim();
@@ -323,6 +342,7 @@ exports.updateUserByAdmin = async (req, res, next) => {
 
     await target.update({
       name: name !== undefined && String(name).trim() !== "" ? String(name).trim() : target.name,
+      email: nextEmail,
       phone: phone !== undefined ? String(phone).trim() : target.phone,
       address: address !== undefined ? String(address).trim() : target.address,
       license_plate:

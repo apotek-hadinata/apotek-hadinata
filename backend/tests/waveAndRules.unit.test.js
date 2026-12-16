@@ -14,7 +14,7 @@ const {
   clearOtpStoreForTest,
 } = require("../utils/otpStore");
 const { normalizeWhatsAppNumber, sendWhatsAppMessage } = require("../utils/whatsappService");
-const { verifyEmailDeliverability } = require("../utils/inputValidators");
+const { verifyEmailDeliverability, isStrongPassword } = require("../utils/inputValidators");
 const {
   validateForgotPassword,
   validateVerifyResetOtp,
@@ -229,6 +229,17 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     const r2 = await runMiddlewares(validateResetPassword, { token: "abc", new_password: "123" });
     assert.equal(r2.passed, false);
     assert.equal(r2.res.statusCode, 400);
+
+    assert.equal(isStrongPassword("password123"), false);
+    assert.equal(isStrongPassword("Password123"), false);
+    assert.equal(isStrongPassword("Pass@1"), false);
+    assert.equal(isStrongPassword("Hadinata@2026"), true);
+
+    const r2Weak = await runMiddlewares(validateResetPassword, { token: "123456", new_password: "password123" });
+    assert.equal(r2Weak.passed, false);
+
+    const r2Strong = await runMiddlewares(validateResetPassword, { token: "123456", new_password: "Hadinata@2026" });
+    assert.equal(r2Strong.passed, true);
 
     const r3 = await runMiddlewares(validateOnlineCheckout, {
       items: [{ medicine_id: 1, quantity: 1 }],

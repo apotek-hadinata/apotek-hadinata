@@ -162,7 +162,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
         name: "Pelanggan Uji Capstone",
         email: tempUserEmail,
         phone: "081234567891",
-        password: "passwordAwal123",
+        password: "PasswordAwal@123",
         address: "Jl. Ahmad Yani No. 42, Sampit",
       },
     });
@@ -181,7 +181,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
         name: "Pelanggan Uji Capstone",
         email: tempUserEmail,
         phone: "081234567891",
-        password: "passwordAwal123",
+        password: "PasswordAwal@123",
         address: "Jl. Ahmad Yani No. 42, Sampit",
         otp_code: otpReq.data.demo_otp,
       },
@@ -192,7 +192,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     // 3. Login pelanggan uji coba
     const userLogin = await apiCall("/auth/login", {
       method: "POST",
-      body: { email: tempUserEmail, password: "passwordAwal123" },
+      body: { email: tempUserEmail, password: "PasswordAwal@123" },
     });
     assert.equal(userLogin.status, 200);
     tempUserToken = userLogin.data.token;
@@ -217,21 +217,21 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
       method: "PUT",
       token: tempUserToken,
       body: {
-        current_password: "passwordAwal123",
-        new_password: "passwordBaru456",
+        current_password: "PasswordAwal@123",
+        new_password: "PasswordBaru@456",
       },
     });
     assert.equal(pwdRes.status, 200);
 
     const oldLogin = await apiCall("/auth/login", {
       method: "POST",
-      body: { email: tempUserEmail, password: "passwordAwal123" },
+      body: { email: tempUserEmail, password: "PasswordAwal@123" },
     });
     assert.equal(oldLogin.status, 401);
 
     const newLogin = await apiCall("/auth/login", {
       method: "POST",
-      body: { email: tempUserEmail, password: "passwordBaru456" },
+      body: { email: tempUserEmail, password: "PasswordBaru@456" },
     });
     assert.equal(newLogin.status, 200);
     tempUserToken = newLogin.data.token;
@@ -678,7 +678,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
 
       const resetRes = await apiCall("/auth/reset-password", {
         method: "POST",
-        body: { phone: "081234567891", token: forgotRes.data.reset_token, new_password: "passwordReset999" },
+        body: { phone: "081234567891", token: forgotRes.data.reset_token, new_password: "PasswordReset@999" },
       });
       assert.equal(resetRes.status, 200);
     }

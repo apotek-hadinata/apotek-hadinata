@@ -1,7 +1,15 @@
 import React, { useState } from "react";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
-import { sanitizePersonName, isValidPersonName } from "../utils/inputSanitizers";
+import { useDialog } from "../context/DialogContext";
+import {
+  sanitizePersonName,
+  sanitizeEmail,
+  isValidPersonName,
+  isValidEmail,
+  isStrongPassword,
+  STRONG_PASSWORD_MESSAGE,
+} from "../utils/inputSanitizers";
 import {
   User,
   Lock,
@@ -28,9 +36,11 @@ const getInitials = (name) => {
 
 export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }) => {
   const { updateProfile } = useAuth();
+  const { showToast } = useDialog();
   const canEditName = user?.role === "admin";
   const [tab, setTab] = useState("profile");
   const [draftName, setDraftName] = useState(null);
+  const [draftEmail, setDraftEmail] = useState(null);
   const [pwdForm, setPwdForm] = useState({
     current_password: "",
     new_password: "",
@@ -48,10 +58,15 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
 
   const displayName = draftName ?? (user?.name || "");
   const trimmedName = displayName.trim().replace(/\s+/g, " ");
-  const isNameChanged = trimmedName !== String(user?.name || "").trim();
+  const displayEmail = draftEmail ?? (user?.email || "");
+  const trimmedEmail = displayEmail.trim().toLowerCase();
+  const isProfileChanged =
+    trimmedName !== String(user?.name || "").trim() ||
+    trimmedEmail !== String(user?.email || "").trim().toLowerCase();
 
   const handleClose = () => {
     setDraftName(null);
+    setDraftEmail(null);
     setFeedback({ type: "", text: "" });
     onClose();
   };
@@ -60,19 +75,21 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
     e.preventDefault();
     setFeedback({ type: "", text: "" });
     if (!isValidPersonName(trimmedName)) {
-      setFeedback({
-        type: "error",
-        text: "Nama hanya boleh berisi huruf (2–80 karakter).",
-      });
+      showToast("Nama hanya boleh berisi huruf (2–80 karakter).", "error");
+      return;
+    }
+    if (!isValidEmail(trimmedEmail)) {
+      showToast("Format email tidak valid.", "error");
       return;
     }
     try {
       setSaving(true);
-      await updateProfile({ name: trimmedName });
+      await updateProfile({ name: trimmedName, email: trimmedEmail });
       setDraftName(null);
-      setFeedback({ type: "success", text: "Nama tampilan akun berhasil diperbarui." });
+      setDraftEmail(null);
+      showToast("Profil akun berhasil diperbarui.", "success");
     } catch (err) {
-      setFeedback({ type: "error", text: err.message || "Gagal memperbarui nama akun." });
+      showToast(err.message || "Gagal memperbarui profil akun.", "error");
     } finally {
       setSaving(false);
     }
@@ -81,12 +98,12 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
   const handleChangePassword = async (e) => {
     e.preventDefault();
     setFeedback({ type: "", text: "" });
-    if (pwdForm.new_password.length < 6) {
-      setFeedback({ type: "error", text: "Kata sandi baru minimal 6 karakter." });
+    if (!isStrongPassword(pwdForm.new_password)) {
+      showToast(STRONG_PASSWORD_MESSAGE, "error");
       return;
     }
     if (pwdForm.new_password !== pwdForm.confirm_password) {
-      setFeedback({ type: "error", text: "Konfirmasi kata sandi baru tidak cocok." });
+      showToast("Konfirmasi kata sandi baru tidak cocok.", "error");
       return;
     }
     try {
@@ -96,9 +113,9 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
         new_password: pwdForm.new_password,
       });
       setPwdForm({ current_password: "", new_password: "", confirm_password: "" });
-      setFeedback({ type: "success", text: "Kata sandi berhasil diperbarui." });
+      showToast("Kata sandi berhasil diperbarui.", "success");
     } catch (err) {
-      setFeedback({ type: "error", text: err.message || "Gagal memperbarui kata sandi." });
+      showToast(err.message || "Gagal memperbarui kata sandi.", "error");
     } finally {
       setSaving(false);
     }
@@ -205,34 +222,49 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                 )}
 
                 {canEditName && (
-                  <div className="prof-field" style={{ marginBottom: "18px" }}>
-                    <label className="prof-label" htmlFor="staff-display-name">
-                      Nama Tampilan / Username
-                    </label>
-                    <input
-                      id="staff-display-name"
-                      type="text"
-                      className="prof-input"
-                      value={displayName}
-                      onChange={(e) => setDraftName(sanitizePersonName(e.target.value))}
-                      maxLength={80}
-                      required
-                    />
-                    <div style={{ fontSize: "0.74rem", color: "#6b7280", marginTop: "6px" }}>
-                      Nama ini tampil di header dan chat pelanggan.
+                  <>
+                    <div className="prof-field" style={{ marginBottom: "14px" }}>
+                      <label className="prof-label" htmlFor="staff-display-name">
+                        Nama Tampilan
+                      </label>
+                      <input
+                        id="staff-display-name"
+                        type="text"
+                        className="prof-input"
+                        value={displayName}
+                        onChange={(e) => setDraftName(sanitizePersonName(e.target.value))}
+                        maxLength={80}
+                        required
+                      />
                     </div>
-                  </div>
+                    <div className="prof-field" style={{ marginBottom: "18px" }}>
+                      <label className="prof-label" htmlFor="staff-email">
+                        Email
+                      </label>
+                      <input
+                        id="staff-email"
+                        type="email"
+                        className="prof-input"
+                        value={displayEmail}
+                        onChange={(e) => setDraftEmail(sanitizeEmail(e.target.value))}
+                        maxLength={100}
+                        required
+                      />
+                    </div>
+                  </>
                 )}
 
                 <div className="prof-verified-grid">
-                  <div className="prof-verified-card">
-                    <div className="prof-verified-label">
-                      <Mail size={13} strokeWidth={1.7} />
-                      <span>Email</span>
-                      <span className="prof-verified-chip">Aktif</span>
+                  {!canEditName && (
+                    <div className="prof-verified-card">
+                      <div className="prof-verified-label">
+                        <Mail size={13} strokeWidth={1.7} />
+                        <span>Email</span>
+                        <span className="prof-verified-chip">Aktif</span>
+                      </div>
+                      <div className="prof-verified-value">{user?.email || "-"}</div>
                     </div>
-                    <div className="prof-verified-value">{user?.email || "-"}</div>
-                  </div>
+                  )}
                   <div className="prof-verified-card">
                     <div className="prof-verified-label">
                       <Phone size={13} strokeWidth={1.7} />
@@ -285,9 +317,9 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                   <button
                     type="submit"
                     className="prof-btn-primary"
-                    disabled={saving || !isNameChanged || !trimmedName}
+                    disabled={saving || !isProfileChanged || !trimmedName || !trimmedEmail}
                   >
-                    {saving ? "Menyimpan..." : "Simpan Nama"}
+                    {saving ? "Menyimpan..." : "Simpan Perubahan"}
                   </button>
                 )}
               </div>

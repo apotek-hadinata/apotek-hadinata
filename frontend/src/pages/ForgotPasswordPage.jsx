@@ -4,7 +4,12 @@ import { useRouter } from "../context/RouterContext";
 import { useDialog } from "../context/DialogContext";
 import { PortalFooter } from "../components/PortalFooter";
 import { OtpCodeInput } from "../components/OtpCodeInput";
-import { sanitizePhone, isValidPhone } from "../utils/inputSanitizers";
+import {
+  sanitizePhone,
+  isValidPhone,
+  isStrongPassword,
+  STRONG_PASSWORD_MESSAGE,
+} from "../utils/inputSanitizers";
 import {
   Lock,
   Phone,
@@ -131,8 +136,8 @@ export const ForgotPasswordPage = ({ portal }) => {
     e.preventDefault();
 
     const errs = {};
-    if (newPassword.length < 6 || newPassword.length > 64) {
-      errs.newPassword = "Kata sandi minimal 6 karakter.";
+    if (!isStrongPassword(newPassword)) {
+      errs.newPassword = STRONG_PASSWORD_MESSAGE;
     }
     if (!confirmPassword) {
       errs.confirmPassword = "Konfirmasi kata sandi wajib diisi.";

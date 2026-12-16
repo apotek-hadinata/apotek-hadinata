@@ -16,6 +16,8 @@ import {
   isValidLicensePlate,
   isValidSipa,
   isValidEmail,
+  isStrongPassword,
+  STRONG_PASSWORD_MESSAGE,
 } from "../utils/inputSanitizers";
 import {
   CheckCircle2,
@@ -393,12 +395,12 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
   const handleChangeAdminPassword = async (e) => {
     e.preventDefault();
     setPwdFeedback({ type: "", text: "" });
-    if (pwdForm.new_password.length < 6) {
-      setPwdFeedback({ type: "error", text: "Kata sandi baru minimal 6 karakter." });
+    if (!isStrongPassword(pwdForm.new_password)) {
+      showToast(STRONG_PASSWORD_MESSAGE, "error");
       return;
     }
     if (pwdForm.new_password !== pwdForm.confirm_password) {
-      setPwdFeedback({ type: "error", text: "Konfirmasi kata sandi baru tidak cocok." });
+      showToast("Konfirmasi kata sandi baru tidak cocok.", "error");
       return;
     }
     try {
@@ -435,8 +437,8 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
     if (!isValidEmail(newUserForm.email)) {
       errs.email = "Format email tidak valid (contoh: nama@apotekhadinata.com).";
     }
-    if (String(newUserForm.password || "").length < 6) {
-      errs.password = "Kata sandi minimal 6 karakter.";
+    if (!isStrongPassword(newUserForm.password)) {
+      errs.password = STRONG_PASSWORD_MESSAGE;
     }
     if (!isValidPhone(newUserForm.phone)) {
       errs.phone = "Wajib nomor Indonesia (awali 08 atau +62, 10–14 digit).";
@@ -486,24 +488,30 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
     }
   };
 
-  // Handle Edit Kurir Internal (Nama, WA, Plat Motor - AD-A07)
+  // Handle Edit Kurir Internal (Nama, Email, WA, Plat Motor - AD-A07)
   const handleEditCourier = async (u) => {
     const result = await prompt({
       title: `Ubah Data Kurir: ${u.name || ""}`,
-      message: "Perbarui data dan plat kendaraan kurir.",
+      message: "Perbarui data akun kurir.",
       fields: [
         { name: "name", label: "Nama Kurir *", defaultValue: u.name || "", required: true },
-        { name: "phone", label: "Telepon / WA *", defaultValue: u.phone || "", placeholder: "08xxxxxxxxxx", required: true },
-        { name: "license_plate", label: "Plat Kendaraan *", defaultValue: u.license_plate || "", placeholder: "Contoh: KH 4218 FA", required: true },
+        { name: "email", label: "Email *", type: "email", defaultValue: u.email || "", required: true },
+        { name: "phone", label: "Telepon / WA *", defaultValue: u.phone || "", required: true },
+        { name: "license_plate", label: "Plat Kendaraan *", defaultValue: u.license_plate || "", required: true },
       ],
       confirmText: "Simpan Perubahan",
     });
     if (!result) return;
     const nextName = String(result.name || "").trim();
+    const nextEmail = String(result.email || "").trim().toLowerCase();
     const nextPhone = String(result.phone || "").trim();
     const nextPlate = sanitizeLicensePlate(result.license_plate || "").trim();
     if (!isValidPersonName(nextName)) {
       showToast("Nama kurir hanya boleh huruf (tanpa angka), 2–80 karakter.", "error");
+      return;
+    }
+    if (!isValidEmail(nextEmail)) {
+      showToast("Format email tidak valid.", "error");
       return;
     }
     if (!isValidPhone(nextPhone)) {
@@ -517,6 +525,7 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
     try {
       await api.updateUserByAdmin(u.id, {
         name: nextName,
+        email: nextEmail,
         phone: nextPhone,
         license_plate: nextPlate,
       });
@@ -589,14 +598,13 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
   const handleResetCourierPassword = async (userId, userName) => {
     const newPass = await prompt({
       title: `Reset Kata Sandi: ${userName}`,
-      message: "Masukkan kata sandi baru (minimal 6 karakter).",
+      message: "Buat kata sandi baru untuk kurir.",
       inputType: "password",
-      placeholder: "Minimal 6 karakter",
       confirmText: "Reset Kata Sandi",
     });
     if (newPass === null) return;
-    if (newPass.trim().length < 6) {
-      showToast("Kata sandi baru minimal 6 karakter.", "warning");
+    if (!isStrongPassword(newPass.trim())) {
+      showToast(STRONG_PASSWORD_MESSAGE, "error");
       return;
     }
     try {

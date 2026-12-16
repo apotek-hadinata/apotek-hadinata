@@ -8,6 +8,8 @@ import {
   sanitizePersonName,
   sanitizePhone,
   sanitizeAddressLabel,
+  isStrongPassword,
+  STRONG_PASSWORD_MESSAGE,
 } from "../utils/inputSanitizers";
 import {
   ShoppingBag,
@@ -393,8 +395,8 @@ export const Navbar = ({
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
-    if (passwordForm.new_password.length < 6) {
-      setProfileFeedback({ type: "error", text: "Password baru minimal 6 karakter." });
+    if (!isStrongPassword(passwordForm.new_password)) {
+      setProfileFeedback({ type: "error", text: STRONG_PASSWORD_MESSAGE });
       return;
     }
     if (passwordForm.new_password !== passwordForm.confirm_password) {

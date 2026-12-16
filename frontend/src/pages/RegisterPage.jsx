@@ -12,6 +12,8 @@ import {
   isValidPersonName,
   isValidPhone,
   isValidEmail,
+  isStrongPassword,
+  STRONG_PASSWORD_MESSAGE,
 } from "../utils/inputSanitizers";
 import {
   Lock,
@@ -102,8 +104,8 @@ export const RegisterPage = () => {
       errs.phone = "Nomor WhatsApp Indonesia harus 10–13 digit (contoh: 0812xxxxxxxx).";
     }
 
-    if (form.password.length < 6 || form.password.length > 64) {
-      errs.password = "Kata sandi harus terdiri dari 6–64 karakter.";
+    if (!isStrongPassword(form.password)) {
+      errs.password = STRONG_PASSWORD_MESSAGE;
     }
 
     if (!form.confirmPassword) {

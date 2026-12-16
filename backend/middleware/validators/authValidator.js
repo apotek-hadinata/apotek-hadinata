@@ -5,6 +5,8 @@ const {
   isValidPersonName,
   isValidPhone,
   isValidEmail,
+  isStrongPassword,
+  STRONG_PASSWORD_MESSAGE,
   isValidAuthIdentifier,
 } = require("../../utils/inputValidators");
 
@@ -36,9 +38,12 @@ exports.validateRegister = [
       }
       return true;
     }),
-  body("password")
-    .isLength({ min: 6, max: 64 })
-    .withMessage("Kata sandi harus 6–64 karakter"),
+  body("password").custom((val) => {
+    if (!isStrongPassword(val)) {
+      throw new Error(STRONG_PASSWORD_MESSAGE);
+    }
+    return true;
+  }),
   validateResult,
 ];
 
@@ -96,8 +101,11 @@ exports.validateResetPassword = [
     .trim()
     .matches(/^\d{6}$/)
     .withMessage("Kode pemulihan harus 6 digit angka"),
-  body("new_password")
-    .isLength({ min: 6, max: 64 })
-    .withMessage("Kata sandi baru harus 6–64 karakter"),
+  body("new_password").custom((val) => {
+    if (!isStrongPassword(val)) {
+      throw new Error(STRONG_PASSWORD_MESSAGE);
+    }
+    return true;
+  }),
   validateResult,
 ];
