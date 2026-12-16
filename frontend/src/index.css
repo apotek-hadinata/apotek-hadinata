@@ -10126,10 +10126,13 @@ textarea {
 }
 
 .ml-promo-carousel {
+  --promo-radius: 22px;
   position: relative;
   height: 280px;
-  border-radius: 22px;
+  border-radius: var(--promo-radius);
   overflow: hidden;
+  isolation: isolate;
+  transform: translateZ(0);
   box-shadow: 0 14px 36px rgba(15, 38, 42, 0.08);
   border: none;
   background: #f0f9f8;
@@ -10138,6 +10141,9 @@ textarea {
 .ml-promo-slide {
   position: absolute;
   inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  clip-path: inset(0 round var(--promo-radius));
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.55s ease;
@@ -10330,8 +10336,9 @@ textarea {
   }
 
   .ml-promo-carousel {
+    --promo-radius: 12px;
     height: 146px;
-    border-radius: 12px;
+    border-radius: var(--promo-radius);
   }
 
   .ml-promo-slide-content {
