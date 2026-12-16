@@ -342,10 +342,23 @@ exports.changePassword = async (req, res, next) => {
   }
 };
 
-// 6. Forgot Password (Semua Peran: Pelanggan, Admin & Kurir - Wajib Nomor WA -> OTP 6 Digit berlaku 2 Menit, maks 3x/jam)
+const PORTAL_ROLE_MAP = {
+  admin: { role: "admin", label: "Admin Apotek" },
+  kurir: { role: "kurir", label: "Kurir Internal" },
+  pelanggan: { role: "user", label: "Pelanggan" },
+  user: { role: "user", label: "Pelanggan" },
+};
+
+const getPortalScope = (rawPortal) => {
+  const key = String(rawPortal || "").trim().toLowerCase();
+  return key ? PORTAL_ROLE_MAP[key] || null : null;
+};
+
+// 6. Forgot Password (Semua Peran: Pelanggan, Admin & Kurir - Wajib Nomor WA, Terkunci Per Portal -> OTP 6 Digit 2 Menit)
 exports.forgotPassword = async (req, res, next) => {
   try {
     const rawPhone = String(req.body.phone || "").trim();
+    const portalScope = getPortalScope(req.body.portal);
     if (!isValidPhone(rawPhone)) {
       return res.status(400).json({
         status: "error",
@@ -373,6 +386,13 @@ exports.forgotPassword = async (req, res, next) => {
       return res.status(404).json({
         status: "error",
         message: "Nomor WhatsApp tidak terdaftar di sistem Apotek Hadinata.",
+      });
+    }
+
+    if (portalScope && user.role !== portalScope.role) {
+      return res.status(403).json({
+        status: "error",
+        message: `Nomor WhatsApp ini tidak terdaftar sebagai akun ${portalScope.label}.`,
       });
     }
 
@@ -434,6 +454,7 @@ exports.verifyResetOtp = async (req, res, next) => {
   try {
     const rawPhone = String(req.body.phone || "").trim();
     const token = String(req.body.token || "").trim();
+    const portalScope = getPortalScope(req.body.portal);
 
     const normalizedPhone = normalizeWhatsAppNumber(rawPhone);
     const localPhone = normalizedPhone.startsWith("62") ? `0${normalizedPhone.slice(2)}` : rawPhone;
@@ -451,7 +472,7 @@ exports.verifyResetOtp = async (req, res, next) => {
       },
     });
 
-    if (!user || user.is_active === false) {
+    if (!user || user.is_active === false || (portalScope && user.role !== portalScope.role)) {
       return res.status(400).json({
         status: "error",
         message: "Kode OTP tidak valid atau sudah kedaluwarsa.",
@@ -491,6 +512,7 @@ exports.resetPassword = async (req, res, next) => {
     const token = String(req.body.token || "").trim();
     const newPassword = String(req.body.new_password || "");
     const rawPhone = String(req.body.phone || "").trim();
+    const portalScope = getPortalScope(req.body.portal);
 
     let userIdFilter = null;
     if (rawPhone) {
@@ -509,7 +531,7 @@ exports.resetPassword = async (req, res, next) => {
         },
         transaction: t,
       });
-      if (!phoneUser) {
+      if (!phoneUser || (portalScope && phoneUser.role !== portalScope.role)) {
         await t.rollback();
         return res.status(400).json({
           status: "error",

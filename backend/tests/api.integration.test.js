@@ -646,21 +646,27 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     });
     assert.equal(forgotEmailRejected.status, 400);
 
+    const adminWrongPortal = await apiCall("/auth/forgot-password", {
+      method: "POST",
+      body: { phone: "081234567891", portal: "admin" },
+    });
+    assert.equal(adminWrongPortal.status, 403);
+
     const adminForgotRes = await apiCall("/auth/forgot-password", {
       method: "POST",
-      body: { phone: "081390807472" },
+      body: { phone: "081390807472", portal: "admin" },
     });
     assert.equal(adminForgotRes.status, 200);
 
     const courierForgotRes = await apiCall("/auth/forgot-password", {
       method: "POST",
-      body: { phone: "085729443310" },
+      body: { phone: "085729443310", portal: "kurir" },
     });
     assert.equal(courierForgotRes.status, 200);
 
     const forgotRes = await apiCall("/auth/forgot-password", {
       method: "POST",
-      body: { phone: "081234567891" },
+      body: { phone: "081234567891", portal: "pelanggan" },
     });
     assert.equal(forgotRes.status, 200);
     if (forgotRes.data.reset_token) {

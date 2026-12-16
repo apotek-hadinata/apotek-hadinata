@@ -27,6 +27,7 @@ export const ForgotPasswordPage = ({ portal }) => {
   const { currentPath, navigate } = useRouter();
   const isAdmin = portal === "admin" || currentPath === "/admin/forgot-password";
   const isKurir = portal === "kurir" || currentPath === "/kurir/forgot-password";
+  const portalScope = isAdmin ? "admin" : isKurir ? "kurir" : "pelanggan";
   const loginPath = isAdmin ? "/admin/login" : isKurir ? "/kurir/login" : "/login";
   const backLabel = isAdmin
     ? "Kembali ke Login Admin"
@@ -81,7 +82,7 @@ export const ForgotPasswordPage = ({ portal }) => {
 
     setLoading(true);
     try {
-      const res = await api.forgotPassword({ phone: cleanPhone });
+      const res = await api.forgotPassword({ phone: cleanPhone, portal: portalScope });
       if (res?.reset_token) {
         setDevToken(res.reset_token);
         setResetToken(res.reset_token);
@@ -116,7 +117,7 @@ export const ForgotPasswordPage = ({ portal }) => {
 
     setLoading(true);
     try {
-      await api.verifyResetOtp({ phone: phone.trim(), token: cleanToken });
+      await api.verifyResetOtp({ phone: phone.trim(), token: cleanToken, portal: portalScope });
       setFieldErrors({});
       setError("");
       setStep(3);
@@ -151,6 +152,7 @@ export const ForgotPasswordPage = ({ portal }) => {
         phone: phone.trim(),
         token: resetToken.trim(),
         new_password: newPassword,
+        portal: portalScope,
       });
       setSuccess(
         res?.message || "Kata sandi berhasil diperbarui! Mengalihkan ke halaman masuk..."
