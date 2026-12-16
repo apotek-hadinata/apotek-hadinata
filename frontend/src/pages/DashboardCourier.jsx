@@ -1305,7 +1305,6 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                         minLength={2}
                         maxLength={80}
                         className="form-input"
-                        placeholder="Nama penerima"
                         value={proofModal.recipient_received_by}
                         onChange={(e) =>
                           setProofModal((prev) => ({
@@ -1332,7 +1331,6 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
                         rows={2}
                         required
                         className="form-textarea"
-                        placeholder="Alasan gagal antar"
                         value={proofModal.failure_reason}
                         onChange={(e) =>
                           setProofModal((prev) => ({ ...prev, failure_reason: e.target.value }))

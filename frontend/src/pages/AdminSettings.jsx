@@ -704,7 +704,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       className="form-input"
                       value={settings.sipa_number ?? ""}
                       onChange={(e) => setSettings({ ...settings, sipa_number: sanitizeSipa(e.target.value) })}
-                      placeholder="464/SIPA-120/2026"
                     />
                   </div>
 
@@ -732,7 +731,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       className="form-input"
                       value={settings.store_phone ?? ""}
                       onChange={(e) => setSettings({ ...settings, store_phone: sanitizePhone(e.target.value) })}
-                      placeholder="+62 812-7878-5387"
                     />
                   </div>
 
@@ -746,7 +744,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       className="form-textarea"
                       value={settings.store_address ?? ""}
                       onChange={(e) => setSettings({ ...settings, store_address: e.target.value })}
-                      placeholder="Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kabupaten Kotawaringin Timur, Kalimantan Tengah 74321"
                     />
                   </div>
 
@@ -1594,7 +1591,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                 type="password"
                 required
                 className="form-input"
-                placeholder="Masukkan kata sandi Admin saat ini"
                 value={pwdForm.current_password}
                 onChange={(e) => setPwdForm({ ...pwdForm, current_password: e.target.value })}
               />
@@ -1607,7 +1603,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                 required
                 minLength={6}
                 className="form-input"
-                placeholder="Masukkan kata sandi baru"
                 value={pwdForm.new_password}
                 onChange={(e) => setPwdForm({ ...pwdForm, new_password: e.target.value })}
               />
@@ -1620,7 +1615,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                 required
                 minLength={6}
                 className="form-input"
-                placeholder="Ketik ulang kata sandi baru"
                 value={pwdForm.confirm_password}
                 onChange={(e) => setPwdForm({ ...pwdForm, confirm_password: e.target.value })}
               />
@@ -1670,7 +1664,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       minLength={2}
                       maxLength={80}
                       className={`form-input ${userFormErrors.name ? "is-invalid" : ""}`}
-                      placeholder="Nama lengkap kurir"
                       value={newUserForm.name}
                       onChange={(e) => updateCourierField("name", sanitizePersonName(e.target.value))}
                     />
@@ -1683,7 +1676,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       required
                       maxLength={100}
                       className={`form-input ${userFormErrors.email ? "is-invalid" : ""}`}
-                      placeholder="nama@gmail.com"
                       value={newUserForm.email}
                       onChange={(e) => updateCourierField("email", e.target.value.replace(/\s+/g, ""))}
                     />
@@ -1698,7 +1690,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                     minLength={6}
                     maxLength={64}
                     className={`form-input ${userFormErrors.password ? "is-invalid" : ""}`}
-                    placeholder="Min. 6 karakter"
                     value={newUserForm.password}
                     onChange={(e) => updateCourierField("password", e.target.value)}
                   />
@@ -1713,7 +1704,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       required
                       maxLength={18}
                       className={`form-input ${userFormErrors.phone ? "is-invalid" : ""}`}
-                      placeholder="0812xxxxxxxx"
                       value={newUserForm.phone}
                       onChange={(e) => updateCourierField("phone", sanitizePhone(e.target.value))}
                     />
@@ -1725,7 +1715,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       required
                       maxLength={11}
                       className={`form-input ${userFormErrors.license_plate ? "is-invalid" : ""}`}
-                      placeholder="KH 4218 FA"
                       value={newUserForm.license_plate}
                       onChange={(e) => updateCourierField("license_plate", sanitizeLicensePlate(e.target.value))}
                     />
@@ -1738,7 +1727,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                     rows={2}
                     maxLength={300}
                     className={`form-textarea ${userFormErrors.address ? "is-invalid" : ""}`}
-                    placeholder="Alamat domisili kurir..."
                     value={newUserForm.address}
                     onChange={(e) => updateCourierField("address", e.target.value)}
                   />

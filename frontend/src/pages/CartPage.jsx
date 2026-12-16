@@ -1320,7 +1320,6 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                           required
                           minLength={2}
                           maxLength={80}
-                          placeholder="Nama penerima"
                           value={formData.recipient_name}
                           onChange={(e) =>
                             setFormData({ ...formData, recipient_name: sanitizePersonName(e.target.value) })
@@ -1340,7 +1339,6 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                           required
                           minLength={9}
                           maxLength={18}
-                          placeholder="08xxxxxxxxxx"
                           value={formData.recipient_phone}
                           onChange={(e) =>
                             setFormData({ ...formData, recipient_phone: sanitizePhone(e.target.value) })
@@ -1357,7 +1355,6 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                         minLength={10}
                         maxLength={300}
                         rows={2}
-                        placeholder="Nama jalan, no. rumah, patokan"
                         value={formData.shipping_address}
                         onChange={(e) => {
                           manualAddressEditRef.current = true;
@@ -1404,7 +1401,6 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
                     type="text"
                     maxLength={200}
                     className="co-inline-input"
-                    placeholder="Catatan untuk kurir (opsional)"
                     value={formData.delivery_notes}
                     onChange={(e) => setFormData({ ...formData, delivery_notes: e.target.value })}
                   />

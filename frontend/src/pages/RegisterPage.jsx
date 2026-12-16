@@ -236,7 +236,6 @@ export const RegisterPage = () => {
                   maxLength={80}
                   autoComplete="name"
                   className={`form-input ${fieldErrors.name ? "is-invalid" : ""}`}
-                  placeholder="Nama lengkap"
                   value={form.name}
                   onChange={handleChange}
                 />
@@ -258,7 +257,6 @@ export const RegisterPage = () => {
                     maxLength={100}
                     autoComplete="email"
                     className={`form-input ${fieldErrors.email ? "is-invalid" : ""}`}
-                    placeholder="nama@email.com"
                     value={form.email}
                     onChange={handleChange}
                   />
@@ -281,7 +279,6 @@ export const RegisterPage = () => {
                     maxLength={17}
                     autoComplete="tel"
                     className={`form-input ${fieldErrors.phone ? "is-invalid" : ""}`}
-                    placeholder="08xxxxxxxxxx"
                     value={form.phone}
                     onChange={handleChange}
                   />
@@ -306,7 +303,6 @@ export const RegisterPage = () => {
                     autoComplete="new-password"
                     className={`form-input ${fieldErrors.password ? "is-invalid" : ""}`}
                     style={{ paddingRight: "42px" }}
-                    placeholder="Min. 6 karakter"
                     value={form.password}
                     onChange={handleChange}
                   />
@@ -337,7 +333,6 @@ export const RegisterPage = () => {
                     autoComplete="new-password"
                     className={`form-input ${fieldErrors.confirmPassword ? "is-invalid" : ""}`}
                     style={{ paddingRight: "42px" }}
-                    placeholder="Ulangi kata sandi"
                     value={form.confirmPassword}
                     onChange={handleChange}
                   />

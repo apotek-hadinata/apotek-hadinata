@@ -202,11 +202,6 @@ export const LoginPage = ({ portal }) => {
                 maxLength={100}
                 autoComplete="username"
                 className={`form-input ${fieldErrors.email ? "is-invalid" : ""}`}
-                placeholder={
-                  isPelanggan
-                    ? "Email atau nomor WhatsApp"
-                    : "Email akun"
-                }
                 value={email}
                 onChange={(e) => {
                   const next = isPelanggan
@@ -262,7 +257,6 @@ export const LoginPage = ({ portal }) => {
                 autoComplete="current-password"
                 className={`form-input ${fieldErrors.password ? "is-invalid" : ""}`}
                 style={{ paddingRight: "40px" }}
-                placeholder="Kata sandi"
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value.slice(0, 64));

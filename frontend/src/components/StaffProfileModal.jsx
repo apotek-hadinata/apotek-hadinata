@@ -213,7 +213,6 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                       id="staff-display-name"
                       type="text"
                       className="prof-input"
-                      placeholder="Contoh: apt. Hadinata, S.Farm"
                       value={displayName}
                       onChange={(e) => setDraftName(sanitizePersonName(e.target.value))}
                       maxLength={80}
@@ -316,7 +315,6 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                       type={showPwd.current ? "text" : "password"}
                       required
                       className="prof-input has-icon-right"
-                      placeholder="Masukkan kata sandi saat ini"
                       value={pwdForm.current_password}
                       onChange={(e) => setPwdForm({ ...pwdForm, current_password: e.target.value })}
                     />
@@ -342,7 +340,6 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                       required
                       minLength={6}
                       className="prof-input has-icon-right"
-                      placeholder="Minimal 6 karakter"
                       value={pwdForm.new_password}
                       onChange={(e) => setPwdForm({ ...pwdForm, new_password: e.target.value })}
                     />
@@ -368,7 +365,6 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                       required
                       minLength={6}
                       className="prof-input has-icon-right"
-                      placeholder="Ketik ulang kata sandi baru"
                       value={pwdForm.confirm_password}
                       onChange={(e) => setPwdForm({ ...pwdForm, confirm_password: e.target.value })}
                     />

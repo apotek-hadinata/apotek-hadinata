@@ -230,7 +230,6 @@ export const ForgotPasswordPage = ({ portal }) => {
                   maxLength={17}
                   autoComplete="tel"
                   className={`form-input ${fieldErrors.phone ? "is-invalid" : ""}`}
-                  placeholder="08xxxxxxxxxx"
                   value={phone}
                   onChange={(e) => {
                     setPhone(sanitizePhone(e.target.value));
@@ -339,7 +338,6 @@ export const ForgotPasswordPage = ({ portal }) => {
                   autoComplete="new-password"
                   className={`form-input ${fieldErrors.newPassword ? "is-invalid" : ""}`}
                   style={{ paddingRight: "42px" }}
-                  placeholder="Min. 6 karakter"
                   value={newPassword}
                   onChange={(e) => {
                     setNewPassword(e.target.value.slice(0, 64));
@@ -372,7 +370,6 @@ export const ForgotPasswordPage = ({ portal }) => {
                   autoComplete="new-password"
                   className={`form-input ${fieldErrors.confirmPassword ? "is-invalid" : ""}`}
                   style={{ paddingRight: "42px" }}
-                  placeholder="Ulangi kata sandi"
                   value={confirmPassword}
                   onChange={(e) => {
                     setConfirmPassword(e.target.value.slice(0, 64));

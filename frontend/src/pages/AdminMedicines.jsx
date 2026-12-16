@@ -1797,7 +1797,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                       minLength={3}
                       maxLength={150}
                       className="form-input"
-                      placeholder="Contoh: Paracetamol 500 mg Tablet"
                       value={medForm.name}
                       onChange={(e) => setMedForm({ ...medForm, name: e.target.value })}
                     />
@@ -1828,7 +1827,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                       step={1}
                       required
                       className="form-input"
-                      placeholder="Contoh: 15000"
                       value={medForm.price}
                       onChange={(e) => setMedForm({ ...medForm, price: e.target.value })}
                     />
@@ -1844,7 +1842,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                       pattern="[A-Za-z0-9][A-Za-z0-9._-]*"
                       title="Gunakan 3–40 karakter huruf, angka, titik, garis bawah, atau tanda hubung tanpa spasi"
                       className="form-input"
-                      placeholder="Contoh: OBT-PCT-500"
                       value={medForm.SKU_code}
                       onChange={(e) => setMedForm({ ...medForm, SKU_code: sanitizeCode(e.target.value) })}
                     />
@@ -1924,7 +1921,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                       type="text"
                       className="form-input"
                       style={{ flex: 1, minWidth: "180px", height: "38px" }}
-                      placeholder="https://... (opsional)"
                       value={medForm.image}
                       onChange={(e) => setMedForm({ ...medForm, image: e.target.value })}
                     />
@@ -1958,7 +1954,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                     minLength={20}
                     maxLength={1000}
                     className="form-textarea"
-                    placeholder="Kegunaan dan aturan pakai..."
                     value={medForm.desc}
                     onChange={(e) => setMedForm({ ...medForm, desc: e.target.value })}
                   />
@@ -2029,7 +2024,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                       pattern="[A-Za-z0-9][A-Za-z0-9._-]*"
                       title="3–40 karakter huruf, angka, titik, garis bawah, atau tanda hubung tanpa spasi"
                       className="form-input"
-                      placeholder="BCH-2026-001"
                       value={batchForm.batch_number}
                       onChange={(e) => setBatchForm({ ...batchForm, batch_number: sanitizeCode(e.target.value) })}
                     />
@@ -2057,7 +2051,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                       max={100000}
                       required
                       className="form-input"
-                      placeholder="20"
                       value={batchForm.stock}
                       onChange={(e) => setBatchForm({ ...batchForm, stock: e.target.value })}
                     />
@@ -2195,7 +2188,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                                           type="text"
                                           maxLength={180}
                                           className="form-input"
-                                          placeholder="Alasan (mis. stok opname, rusak)"
                                           value={adjustModal.note}
                                           onChange={(e) =>
                                             setAdjustModal((prev) => ({ ...prev, note: e.target.value }))
@@ -2331,7 +2323,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                                       type="text"
                                       maxLength={180}
                                       className="form-input"
-                                      placeholder="Opsional..."
                                       value={adjustModal.note}
                                       onChange={(e) =>
                                         setAdjustModal((prev) => ({ ...prev, note: e.target.value }))
@@ -2411,7 +2402,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                     pattern="[A-Za-z0-9][A-Za-z0-9\s&/,().-]*"
                     title="Gunakan 3–50 karakter: huruf, angka, spasi, atau tanda baca (& / , . -)"
                     className="form-input"
-                    placeholder="Contoh: Vitamin & Suplemen"
                     value={catForm.name}
                     onChange={(e) => setCatForm({ ...catForm, name: sanitizeCategoryName(e.target.value) })}
                   />
@@ -2426,7 +2416,6 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                     rows={2}
                     maxLength={300}
                     className="form-textarea"
-                    placeholder="Deskripsi singkat kategori obat..."
                     value={catForm.desc}
                     onChange={(e) => setCatForm({ ...catForm, desc: e.target.value })}
                   />

@@ -805,7 +805,6 @@ export const Navbar = ({
                         minLength={2}
                         maxLength={80}
                         className="prof-input"
-                        placeholder="Masukkan nama lengkap"
                         value={profileForm.name}
                         onChange={(e) => setProfileForm({ ...profileForm, name: sanitizePersonName(e.target.value) })}
                       />
@@ -921,7 +920,6 @@ export const Navbar = ({
                               minLength={2}
                               maxLength={30}
                               className="prof-input"
-                              placeholder="Rumah / Kantor"
                               value={newAddressForm.label}
                               onChange={(e) =>
                                 setNewAddressForm({ ...newAddressForm, label: sanitizeAddressLabel(e.target.value) })
@@ -937,7 +935,6 @@ export const Navbar = ({
                               minLength={9}
                               maxLength={18}
                               className="prof-input"
-                              placeholder="08xxxxxxxxxx"
                               value={newAddressForm.recipient_phone}
                               onChange={(e) =>
                                 setNewAddressForm({
@@ -957,7 +954,6 @@ export const Navbar = ({
                             minLength={2}
                             maxLength={80}
                             className="prof-input"
-                            placeholder="Nama penerima"
                             value={newAddressForm.recipient_name}
                             onChange={(e) =>
                               setNewAddressForm({
@@ -974,7 +970,6 @@ export const Navbar = ({
                             rows={2}
                             required
                             className="prof-textarea"
-                            placeholder="Nama jalan, nomor rumah, patokan"
                             value={newAddressForm.address}
                             onChange={(e) => {
                               manualAddrEditRef.current = true;
@@ -1113,7 +1108,6 @@ export const Navbar = ({
                           type={showPwd.current ? "text" : "password"}
                           required
                           className="prof-input has-icon-right"
-                          placeholder="Masukkan kata sandi saat ini"
                           value={passwordForm.current_password}
                           onChange={(e) =>
                             setPasswordForm({ ...passwordForm, current_password: e.target.value })
@@ -1141,7 +1135,6 @@ export const Navbar = ({
                           required
                           minLength={6}
                           className="prof-input has-icon-right"
-                          placeholder="Minimal 6 karakter"
                           value={passwordForm.new_password}
                           onChange={(e) =>
                             setPasswordForm({ ...passwordForm, new_password: e.target.value })
@@ -1169,7 +1162,6 @@ export const Navbar = ({
                           required
                           minLength={6}
                           className="prof-input has-icon-right"
-                          placeholder="Ketik ulang kata sandi baru"
                           value={passwordForm.confirm_password}
                           onChange={(e) =>
                             setPasswordForm({ ...passwordForm, confirm_password: e.target.value })
