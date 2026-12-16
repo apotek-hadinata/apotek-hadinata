@@ -18129,6 +18129,10 @@ textarea {
   transition: color 0.18s ease;
 }
 
+.pwd-rule-item.is-pending {
+  color: #64748b;
+}
+
 .pwd-rule-item.is-missing {
   color: #dc2626;
 }

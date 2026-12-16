@@ -234,7 +234,6 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                     <div className="prof-verified-label">
                       <Mail size={13} strokeWidth={1.7} />
                       <span>Email</span>
-                      <span className="prof-verified-chip">Aktif</span>
                     </div>
                     <div className="prof-verified-value">{user?.email || "-"}</div>
                   </div>

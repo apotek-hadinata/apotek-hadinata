@@ -786,7 +786,6 @@ export const Navbar = ({
                         <div className="prof-verified-label">
                           <Mail size={13} strokeWidth={1.7} />
                           <span>Email</span>
-                          <span className="prof-verified-chip">Terverifikasi</span>
                         </div>
                         <div className="prof-verified-value">{user?.email || "-"}</div>
                       </div>
@@ -794,7 +793,6 @@ export const Navbar = ({
                         <div className="prof-verified-label">
                           <Phone size={13} strokeWidth={1.7} />
                           <span>WhatsApp</span>
-                          <span className="prof-verified-chip">Terverifikasi</span>
                         </div>
                         <div className="prof-verified-value is-num">{profileForm.phone || "-"}</div>
                       </div>

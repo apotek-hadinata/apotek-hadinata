@@ -1657,6 +1657,7 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
           onClick={() => {
             setShowAddUserModal(false);
             setUserFormErrors({});
+            setShowCourierPwdRules(false);
           }}
         >
           <div className="modal-container" style={{ maxWidth: "520px" }} onClick={(e) => e.stopPropagation()}>
@@ -1667,6 +1668,7 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                 onClick={() => {
                   setShowAddUserModal(false);
                   setUserFormErrors({});
+                  setShowCourierPwdRules(false);
                 }}
                 aria-label="Tutup"
               >
