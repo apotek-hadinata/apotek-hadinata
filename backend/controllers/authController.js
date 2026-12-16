@@ -6,7 +6,11 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const { sendWhatsAppMessage, normalizeWhatsAppNumber } = require("../utils/whatsappService");
 const { createRegisterOtp, verifyRegisterOtp, checkRateLimit } = require("../utils/otpStore");
-const { isValidPersonName, isValidPhone, isValidEmail } = require("../utils/inputValidators");
+const {
+  isValidPersonName,
+  isValidPhone,
+  verifyEmailDeliverability,
+} = require("../utils/inputValidators");
 
 const serializeUserSafe = (user) => ({
   id: user.id,
@@ -34,8 +38,9 @@ exports.requestRegisterOtp = async (req, res, next) => {
 
     if (email) {
       const normalizedEmail = String(email).trim().toLowerCase();
-      if (!isValidEmail(normalizedEmail)) {
-        return res.status(400).json({ message: "Format email tidak valid." });
+      const emailCheck = await verifyEmailDeliverability(normalizedEmail);
+      if (!emailCheck.ok) {
+        return res.status(400).json({ message: emailCheck.message });
       }
       const existingEmail = await User.findOne({ where: { email: normalizedEmail } });
       if (existingEmail) {
@@ -88,6 +93,10 @@ exports.register = async (req, res, next) => {
   try {
     const { name, email, phone, password, address, otp_code } = req.body;
     const normalizedEmail = String(email).trim().toLowerCase();
+    const emailCheck = await verifyEmailDeliverability(normalizedEmail);
+    if (!emailCheck.ok) {
+      return res.status(400).json({ message: emailCheck.message });
+    }
 
     const existingUser = await User.findOne({ where: { email: normalizedEmail } });
     if (existingUser) {
@@ -333,33 +342,44 @@ exports.changePassword = async (req, res, next) => {
   }
 };
 
-// 6. Forgot Password (Khusus Pelanggan - Email atau Nomor WA -> OTP 6 Digit berlaku 15 Menit, maks 3x/jam)
+// 6. Forgot Password (Semua Peran: Pelanggan, Admin & Kurir - Wajib Nomor WA -> OTP 6 Digit berlaku 15 Menit, maks 3x/jam)
 exports.forgotPassword = async (req, res, next) => {
   try {
-    const rawIdentifier = String(req.body.email || "").trim();
-    const normalizedEmail = rawIdentifier.toLowerCase();
-    const normalizedPhone = normalizeWhatsAppNumber(rawIdentifier);
-    const localPhone = normalizedPhone.startsWith("62") ? `0${normalizedPhone.slice(2)}` : rawIdentifier;
-
-    const candidates = [{ email: normalizedEmail }];
-    if (!rawIdentifier.includes("@")) {
-      candidates.push({ phone: rawIdentifier }, { phone: localPhone }, { phone: normalizedPhone });
+    const rawPhone = String(req.body.phone || "").trim();
+    if (!isValidPhone(rawPhone)) {
+      return res.status(400).json({
+        status: "error",
+        message: "Masukkan nomor WhatsApp Indonesia yang valid (10–13 digit, contoh: 0812xxxxxxxx).",
+      });
     }
 
-    const user = await User.findOne({ where: { [Op.or]: candidates } });
+    const normalizedPhone = normalizeWhatsAppNumber(rawPhone);
+    const localPhone = normalizedPhone.startsWith("62") ? `0${normalizedPhone.slice(2)}` : rawPhone;
+    const compactRaw = rawPhone.replace(/[\s-]/g, "");
+
+    const user = await User.findOne({
+      where: {
+        [Op.or]: [
+          { phone: rawPhone },
+          { phone: compactRaw },
+          { phone: localPhone },
+          { phone: normalizedPhone },
+          { phone: `+${normalizedPhone}` },
+        ],
+      },
+    });
 
     if (!user) {
       return res.status(404).json({
         status: "error",
-        message: "Email atau nomor WhatsApp tidak terdaftar di sistem Apotek Hadinata.",
+        message: "Nomor WhatsApp tidak terdaftar di sistem Apotek Hadinata.",
       });
     }
 
-    if (!["user", "admin"].includes(user.role)) {
+    if (user.is_active === false) {
       return res.status(403).json({
         status: "error",
-        message:
-          "Fitur Lupa & Reset Kata Sandi berlaku untuk akun Pelanggan dan Admin Apotek. Akun Kurir Internal dikelola melalui Admin Apotek.",
+        message: "Akun Anda sedang dinonaktifkan oleh Admin Apotek Hadinata.",
       });
     }
 
@@ -388,13 +408,13 @@ exports.forgotPassword = async (req, res, next) => {
     });
 
     const waRes = await sendWhatsAppMessage({
-      target: user.phone || rawIdentifier,
+      target: user.phone || rawPhone,
       message: `*APOTEK HADINATA*\nKode OTP pemulihan kata sandi Anda adalah *${token}*. Berlaku 15 menit.`,
     });
 
     const responsePayload = {
       status: "success",
-      message: "Kode OTP reset kata sandi berhasil dibuat dan dikirim via WhatsApp (berlaku 15 menit).",
+      message: "Kode OTP reset kata sandi telah dikirim ke WhatsApp Anda (berlaku 15 menit).",
       expires_at: expiresAt,
       wa_mode: waRes.mode,
     };

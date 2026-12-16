@@ -44,9 +44,13 @@ function AppContent() {
     return <AdminPortal />;
   }
 
-  // 3. Halaman Login Khusus Portal Logistik Kurir
+  // 3. Halaman Login & Lupa Sandi Khusus Portal Logistik Kurir
   if (currentPath === "/kurir/login") {
     return <LoginPage portal="kurir" />;
+  }
+
+  if (currentPath === "/kurir/forgot-password") {
+    return <ForgotPasswordPage portal="kurir" />;
   }
 
   // 4. Halaman / Layout Khusus Portal Logistik Kurir

@@ -3,15 +3,15 @@ import { api } from "../services/api";
 import { useRouter } from "../context/RouterContext";
 import { PortalFooter } from "../components/PortalFooter";
 import {
-  sanitizeAuthIdentifier,
+  sanitizePhone,
   sanitizeDigits,
-  isValidAuthIdentifier,
+  isValidPhone,
 } from "../utils/inputSanitizers";
 import {
   AlertCircle,
   CheckCircle2,
   Lock,
-  Mail,
+  Phone,
   KeyRound,
   ArrowLeft,
   Eye,
@@ -21,10 +21,16 @@ import {
 export const ForgotPasswordPage = ({ portal }) => {
   const { currentPath, navigate } = useRouter();
   const isAdmin = portal === "admin" || currentPath === "/admin/forgot-password";
-  const loginPath = isAdmin ? "/admin/login" : "/login";
+  const isKurir = portal === "kurir" || currentPath === "/kurir/forgot-password";
+  const loginPath = isAdmin ? "/admin/login" : isKurir ? "/kurir/login" : "/login";
+  const backLabel = isAdmin
+    ? "Kembali ke Login Admin"
+    : isKurir
+    ? "Kembali ke Login Kurir"
+    : "Kembali ke Halaman Masuk";
 
   const [step, setStep] = useState(1); // 1 = request token, 2 = reset password
-  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -50,10 +56,10 @@ export const ForgotPasswordPage = ({ portal }) => {
     setError("");
     setSuccess("");
 
-    const cleanId = email.trim();
-    if (!isValidAuthIdentifier(cleanId)) {
+    const cleanPhone = phone.trim();
+    if (!isValidPhone(cleanPhone)) {
       setFieldErrors({
-        email: "Masukkan email atau nomor WhatsApp yang valid.",
+        phone: "Masukkan nomor WhatsApp Indonesia yang valid (10–13 digit, contoh: 0812xxxxxxxx).",
       });
       return;
     }
@@ -61,7 +67,7 @@ export const ForgotPasswordPage = ({ portal }) => {
     setLoading(true);
 
     try {
-      const res = await api.forgotPassword({ email: cleanId });
+      const res = await api.forgotPassword({ phone: cleanPhone });
       if (res?.reset_token) {
         setDevToken(res.reset_token);
         setResetToken(res.reset_token);
@@ -125,8 +131,8 @@ export const ForgotPasswordPage = ({ portal }) => {
             type="button"
             className="auth-back-icon-btn"
             onClick={() => navigate(loginPath)}
-            aria-label={isAdmin ? "Kembali ke Login Admin" : "Kembali ke Halaman Masuk"}
-            title={isAdmin ? "Kembali ke Login Admin" : "Kembali ke Halaman Masuk"}
+            aria-label={backLabel}
+            title={backLabel}
           >
             <ArrowLeft size={17} strokeWidth={1.8} />
           </button>
@@ -185,27 +191,29 @@ export const ForgotPasswordPage = ({ portal }) => {
         {step === 1 ? (
           <form onSubmit={handleRequestToken} className="auth-form" noValidate>
             <div className="form-group">
-              <label className="form-label" htmlFor="fp-email">
-                Email / No. WhatsApp
+              <label className="form-label" htmlFor="fp-phone">
+                Nomor WhatsApp Terdaftar
               </label>
               <div className="input-with-icon">
-                <Mail size={15} className="input-icon" />
+                <Phone size={15} className="input-icon" />
                 <input
-                  id="fp-email"
-                  type="text"
+                  id="fp-phone"
+                  type="tel"
+                  inputMode="numeric"
                   required
-                  maxLength={100}
-                  className={`form-input ${fieldErrors.email ? "is-invalid" : ""}`}
-                  placeholder="Email atau nomor WhatsApp"
-                  value={email}
+                  maxLength={17}
+                  autoComplete="tel"
+                  className={`form-input ${fieldErrors.phone ? "is-invalid" : ""}`}
+                  placeholder="Contoh: 0812xxxxxxxx"
+                  value={phone}
                   onChange={(e) => {
-                    setEmail(sanitizeAuthIdentifier(e.target.value));
-                    clearFieldError("email");
+                    setPhone(sanitizePhone(e.target.value));
+                    clearFieldError("phone");
                     setError("");
                   }}
                 />
               </div>
-              {fieldErrors.email && <span className="auth-field-error">{fieldErrors.email}</span>}
+              {fieldErrors.phone && <span className="auth-field-error">{fieldErrors.phone}</span>}
             </div>
 
             <button
@@ -334,7 +342,7 @@ export const ForgotPasswordPage = ({ portal }) => {
             className="auth-link-bold"
             onClick={() => navigate(loginPath)}
           >
-            {isAdmin ? "Kembali ke Login Admin" : "Kembali ke Halaman Masuk"}
+            {backLabel}
           </button>
         </div>
       </div>

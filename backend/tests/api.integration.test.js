@@ -47,7 +47,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
   const createdOrderIds = [];
   const savedOrderHourSettings = [];
   const uniqueSuffix = Date.now();
-  const tempUserEmail = `qa.capstone.${uniqueSuffix}@apotekhadinata.test`;
+  const tempUserEmail = `qa.capstone.${uniqueSuffix}@gmail.com`;
 
   const apiCall = async (path, { method = "GET", token, body } = {}) => {
     const headers = { "Content-Type": "application/json" };
@@ -639,22 +639,28 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     assert.equal(expBatchesRes.status, 200);
     assert.ok(expBatchesRes.data.data.some((b) => b.id === batchExpiredId));
 
-    // 3. Lupa & Reset Password berlaku untuk Pelanggan & Admin (ditolak 403 khusus Kurir Internal)
+    // 3. Lupa & Reset Password wajib Nomor WhatsApp untuk seluruh 3 peran (Pelanggan, Admin & Kurir)
+    const forgotEmailRejected = await apiCall("/auth/forgot-password", {
+      method: "POST",
+      body: { phone: "admin@apotekhadinata.com" },
+    });
+    assert.equal(forgotEmailRejected.status, 400);
+
     const adminForgotRes = await apiCall("/auth/forgot-password", {
       method: "POST",
-      body: { email: "admin@apotekhadinata.com" },
+      body: { phone: "081278785387" },
     });
     assert.equal(adminForgotRes.status, 200);
 
-    const courierForgotBlocked = await apiCall("/auth/forgot-password", {
+    const courierForgotRes = await apiCall("/auth/forgot-password", {
       method: "POST",
-      body: { email: "kurir@apotekhadinata.com" },
+      body: { phone: "085729443310" },
     });
-    assert.equal(courierForgotBlocked.status, 403);
+    assert.equal(courierForgotRes.status, 200);
 
     const forgotRes = await apiCall("/auth/forgot-password", {
       method: "POST",
-      body: { email: tempUserEmail },
+      body: { phone: "081234567891" },
     });
     assert.equal(forgotRes.status, 200);
     if (forgotRes.data.reset_token) {

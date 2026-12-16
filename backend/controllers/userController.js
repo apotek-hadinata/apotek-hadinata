@@ -4,11 +4,12 @@ const { Op } = require("sequelize");
 const { User, Shipping } = require("../models");
 const bcrypt = require("bcrypt");
 const { recordActivityLog } = require("../utils/activityLogger");
+const { normalizeWhatsAppNumber } = require("../utils/whatsappService");
 const {
   isValidPersonName,
   isValidPhone,
   isValidLicensePlate,
-  isValidEmail,
+  verifyEmailDeliverability,
 } = require("../utils/inputValidators");
 
 // 1. Ambil Semua Pengguna (Filter Peran)
@@ -51,8 +52,10 @@ exports.createUserByAdmin = async (req, res, next) => {
     if (!isValidPersonName(name)) {
       return res.status(400).json({ message: "Nama lengkap hanya boleh berisi huruf (tanpa angka), 2–80 karakter." });
     }
-    if (!isValidEmail(email)) {
-      return res.status(400).json({ message: "Format email tidak valid." });
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const emailCheck = await verifyEmailDeliverability(normalizedEmail);
+    if (!emailCheck.ok) {
+      return res.status(400).json({ message: emailCheck.message });
     }
     if (String(password).length < 6) {
       return res.status(400).json({ message: "Password minimal 6 karakter." });
@@ -89,9 +92,28 @@ exports.createUserByAdmin = async (req, res, next) => {
       }
     }
 
-    const existing = await User.findOne({ where: { email } });
+    const existing = await User.findOne({ where: { email: normalizedEmail } });
     if (existing) {
       return res.status(409).json({ message: "Email sudah terdaftar di sistem." });
+    }
+
+    if (phone && String(phone).trim()) {
+      const cleanPhone = String(phone).trim();
+      const normalizedWa = normalizeWhatsAppNumber(cleanPhone);
+      const localWa = normalizedWa.startsWith("62") ? `0${normalizedWa.slice(2)}` : cleanPhone;
+      const existingPhone = await User.findOne({
+        where: {
+          [Op.or]: [
+            { phone: cleanPhone },
+            { phone: localWa },
+            { phone: normalizedWa },
+            { phone: `+${normalizedWa}` },
+          ],
+        },
+      });
+      if (existingPhone) {
+        return res.status(409).json({ message: "Nomor WhatsApp sudah dipakai oleh akun lain." });
+      }
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -273,8 +295,27 @@ exports.updateUserByAdmin = async (req, res, next) => {
     if (name !== undefined && String(name).trim() !== "" && !isValidPersonName(name)) {
       return res.status(400).json({ message: "Nama lengkap hanya boleh berisi huruf (tanpa angka), 2–80 karakter." });
     }
-    if (phone !== undefined && String(phone).trim() !== "" && !isValidPhone(phone)) {
-      return res.status(400).json({ message: "Nomor telepon / WhatsApp tidak valid (hanya angka Indonesia)." });
+    if (phone !== undefined && String(phone).trim() !== "") {
+      const cleanPhone = String(phone).trim();
+      if (!isValidPhone(cleanPhone)) {
+        return res.status(400).json({ message: "Nomor telepon / WhatsApp tidak valid (hanya angka Indonesia)." });
+      }
+      const normalizedWa = normalizeWhatsAppNumber(cleanPhone);
+      const localWa = normalizedWa.startsWith("62") ? `0${normalizedWa.slice(2)}` : cleanPhone;
+      const existingPhone = await User.findOne({
+        where: {
+          id: { [Op.ne]: target.id },
+          [Op.or]: [
+            { phone: cleanPhone },
+            { phone: localWa },
+            { phone: normalizedWa },
+            { phone: `+${normalizedWa}` },
+          ],
+        },
+      });
+      if (existingPhone) {
+        return res.status(409).json({ message: "Nomor WhatsApp sudah dipakai oleh akun lain." });
+      }
     }
     if (license_plate !== undefined && license_plate && String(license_plate).trim() !== "" && !isValidLicensePlate(license_plate)) {
       return res.status(400).json({ message: "Format plat motor tidak valid (contoh: KH 4218 FA)." });

@@ -60,13 +60,13 @@ exports.validateLogin = [
 ];
 
 exports.validateForgotPassword = [
-  body("email")
+  body("phone")
     .trim()
     .notEmpty()
-    .withMessage("Email atau nomor WhatsApp terdaftar wajib diisi")
+    .withMessage("Nomor WhatsApp terdaftar wajib diisi")
     .custom((val) => {
-      if (!isValidAuthIdentifier(val)) {
-        throw new Error("Masukkan alamat email atau nomor WhatsApp Indonesia yang valid");
+      if (!isValidPhone(val)) {
+        throw new Error("Masukkan nomor WhatsApp Indonesia yang valid (10–13 digit, contoh: 0812xxxxxxxx)");
       }
       return true;
     }),

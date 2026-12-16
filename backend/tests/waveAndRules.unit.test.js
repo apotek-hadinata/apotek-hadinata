@@ -14,6 +14,7 @@ const {
   clearOtpStoreForTest,
 } = require("../utils/otpStore");
 const { normalizeWhatsAppNumber, sendWhatsAppMessage } = require("../utils/whatsappService");
+const { verifyEmailDeliverability } = require("../utils/inputValidators");
 const { validateForgotPassword, validateResetPassword } = require("../middleware/validators/authValidator");
 const { validateOnlineCheckout } = require("../middleware/validators/orderValidator");
 const { validateMedicine, validateBatch } = require("../middleware/validators/medicineValidator");
@@ -171,10 +172,47 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     assert.ok(registered.some((r) => r.path === "/chats/admin/rooms/:roomId/end" && r.methods.includes("delete")));
   });
 
-  it("Validator auth & checkout menolak input tidak valid (CASH, password < 6, identifier kosong)", async () => {
-    const r1 = await runMiddlewares(validateForgotPassword, { email: "   " });
+  it("Validator auth & checkout menolak input tidak valid (CASH, password < 6, forgot-password email/kosong)", async () => {
+    const r1 = await runMiddlewares(validateForgotPassword, { phone: "   " });
     assert.equal(r1.passed, false);
     assert.equal(r1.res.statusCode, 400);
+
+    const r1Email = await runMiddlewares(validateForgotPassword, { phone: "admin@gmail.com" });
+    assert.equal(r1Email.passed, false);
+    assert.equal(r1Email.res.statusCode, 400);
+
+    const r1Ok = await runMiddlewares(validateForgotPassword, { phone: "081278785387" });
+    assert.equal(r1Ok.passed, true);
+
+    const eTypo = await verifyEmailDeliverability("budi@gmai.com");
+    assert.equal(eTypo.ok, false);
+    assert.match(eTypo.message, /gmail\.com/i);
+
+    const eDisposable = await verifyEmailDeliverability("fake@mailinator.com");
+    assert.equal(eDisposable.ok, false);
+
+    const eNoMx = await verifyEmailDeliverability("user@domain-tidak-ada.xyz", {
+      resolveMx: async () => {
+        const err = new Error("not found");
+        err.code = "ENOTFOUND";
+        throw err;
+      },
+    });
+    assert.equal(eNoMx.ok, false);
+
+    const eValidMx = await verifyEmailDeliverability("budi@gmail.com", {
+      resolveMx: async () => [{ exchange: "gmail-smtp-in.l.google.com", priority: 5 }],
+    });
+    assert.equal(eValidMx.ok, true);
+
+    const eTransient = await verifyEmailDeliverability("budi@gmail.com", {
+      resolveMx: async () => {
+        const err = new Error("timeout");
+        err.code = "ETIMEOUT";
+        throw err;
+      },
+    });
+    assert.equal(eTransient.ok, true);
 
     const r2 = await runMiddlewares(validateResetPassword, { token: "abc", new_password: "123" });
     assert.equal(r2.passed, false);

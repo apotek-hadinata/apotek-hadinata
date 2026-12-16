@@ -242,15 +242,21 @@ export const LoginPage = ({ portal }) => {
               >
                 Kata Sandi
               </label>
-              {(isPelanggan || isAdmin) && (
-                <button
-                  type="button"
-                  className="link-subtle"
-                  onClick={() => navigate(isAdmin ? "/admin/forgot-password" : "/forgot-password")}
-                >
-                  Lupa kata sandi?
-                </button>
-              )}
+              <button
+                type="button"
+                className="link-subtle"
+                onClick={() =>
+                  navigate(
+                    isAdmin
+                      ? "/admin/forgot-password"
+                      : isKurir
+                      ? "/kurir/forgot-password"
+                      : "/forgot-password"
+                  )
+                }
+              >
+                Lupa kata sandi?
+              </button>
             </div>
             <div className="input-with-icon">
               <Lock size={15} className="input-icon" />
@@ -304,12 +310,6 @@ export const LoginPage = ({ portal }) => {
             >
               Daftar
             </button>
-          </div>
-        )}
-
-        {isKurir && (
-          <div className="auth-info-note">
-            Lupa kata sandi? Hubungi Admin Apotek untuk reset.
           </div>
         )}
       </div>
