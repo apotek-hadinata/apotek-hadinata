@@ -426,6 +426,21 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
     }
   };
 
+  const closeAddUserModal = () => {
+    setShowAddUserModal(false);
+    setUserFormErrors({});
+    setShowCourierPwdRules(false);
+    setNewUserForm({
+      name: "",
+      email: "",
+      password: "",
+      phone: "",
+      role: "kurir",
+      license_plate: "",
+      address: "",
+    });
+  };
+
   // Handle Create User
   const updateCourierField = (field, value) => {
     setNewUserForm((prev) => ({ ...prev, [field]: value }));
@@ -1654,22 +1669,14 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
       {showAddUserModal && (
         <div
           className="modal-overlay"
-          onClick={() => {
-            setShowAddUserModal(false);
-            setUserFormErrors({});
-            setShowCourierPwdRules(false);
-          }}
+          onClick={closeAddUserModal}
         >
           <div className="modal-container" style={{ maxWidth: "520px" }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3>Tambah Kurir</h3>
               <button
                 type="button"
-                onClick={() => {
-                  setShowAddUserModal(false);
-                  setUserFormErrors({});
-                  setShowCourierPwdRules(false);
-                }}
+                onClick={closeAddUserModal}
                 aria-label="Tutup"
               >
                 <X size={18} />
@@ -1760,10 +1767,7 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => {
-                    setShowAddUserModal(false);
-                    setUserFormErrors({});
-                  }}
+                  onClick={closeAddUserModal}
                 >
                   Batal
                 </button>
