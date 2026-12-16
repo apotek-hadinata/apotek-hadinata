@@ -25,8 +25,8 @@ import {
   EyeOff,
 } from "lucide-react";
 
-const REG_OTP_TTL_SECONDS = 5 * 60;
-const REG_RESEND_COOLDOWN_SECONDS = 30;
+const REG_OTP_TTL_SECONDS = 2 * 60;
+const REG_RESEND_COOLDOWN_SECONDS = 2 * 60;
 
 const formatRegCountdown = (sec) => {
   const s = Math.max(0, sec);
@@ -451,7 +451,7 @@ export const RegisterPage = () => {
                 onClick={() => handleRequestOtp()}
               >
                 {resendCooldown > 0
-                  ? `Kirim ulang (${resendCooldown} dtk)`
+                  ? `Kirim ulang (${formatRegCountdown(resendCooldown)})`
                   : "Kirim ulang kode"}
               </button>
             </div>

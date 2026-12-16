@@ -25,7 +25,7 @@ const serializeUserSafe = (user) => ({
   license_plate: user.license_plate || null,
 });
 
-// 0. Request OTP WhatsApp Registrasi Pelanggan (6 digit, berlaku 5 menit, maks 3x/jam)
+// 0. Request OTP WhatsApp Registrasi Pelanggan (6 digit, berlaku 2 menit, maks 3x/jam)
 exports.requestRegisterOtp = async (req, res, next) => {
   try {
     const { email, phone } = req.body;
@@ -61,19 +61,19 @@ exports.requestRegisterOtp = async (req, res, next) => {
       });
     }
 
-    const otpResult = createRegisterOtp(cleanPhone, 5);
+    const otpResult = createRegisterOtp(cleanPhone, 2);
     if (!otpResult.ok) {
       return res.status(otpResult.status || 400).json({ message: otpResult.message });
     }
 
     const waRes = await sendWhatsAppMessage({
       target: phone,
-      message: `*APOTEK HADINATA*\nKode OTP registrasi akun Anda adalah *${otpResult.code}*. Berlaku 5 menit. Jangan bagikan kode ini kepada siapa pun.`,
+      message: `*APOTEK HADINATA*\nKode OTP registrasi akun Anda adalah *${otpResult.code}*. Berlaku 2 menit. Jangan bagikan kode ini kepada siapa pun.`,
     });
 
     const payload = {
       status: "success",
-      message: "Kode OTP 6 digit telah dikirim ke WhatsApp (berlaku 5 menit).",
+      message: "Kode OTP 6 digit telah dikirim ke WhatsApp (berlaku 2 menit).",
       expires_at: otpResult.expiresAt,
       wa_mode: waRes.mode,
     };
@@ -342,7 +342,7 @@ exports.changePassword = async (req, res, next) => {
   }
 };
 
-// 6. Forgot Password (Semua Peran: Pelanggan, Admin & Kurir - Wajib Nomor WA -> OTP 6 Digit berlaku 15 Menit, maks 3x/jam)
+// 6. Forgot Password (Semua Peran: Pelanggan, Admin & Kurir - Wajib Nomor WA -> OTP 6 Digit berlaku 2 Menit, maks 3x/jam)
 exports.forgotPassword = async (req, res, next) => {
   try {
     const rawPhone = String(req.body.phone || "").trim();
@@ -392,7 +392,7 @@ exports.forgotPassword = async (req, res, next) => {
     }
 
     const token = String(crypto.randomInt(100000, 999999));
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + 2 * 60 * 1000);
 
     // Nonaktifkan token/OTP lama yang belum digunakan
     await PasswordResetToken.update(
@@ -409,12 +409,12 @@ exports.forgotPassword = async (req, res, next) => {
 
     const waRes = await sendWhatsAppMessage({
       target: user.phone || rawPhone,
-      message: `*APOTEK HADINATA*\nKode OTP pemulihan kata sandi Anda adalah *${token}*. Berlaku 5 menit. Jangan bagikan kode ini kepada siapa pun.`,
+      message: `*APOTEK HADINATA*\nKode OTP pemulihan kata sandi Anda adalah *${token}*. Berlaku 2 menit. Jangan bagikan kode ini kepada siapa pun.`,
     });
 
     const responsePayload = {
       status: "success",
-      message: "Kode OTP 6 digit telah dikirim ke WhatsApp Anda (berlaku 5 menit).",
+      message: "Kode OTP 6 digit telah dikirim ke WhatsApp Anda (berlaku 2 menit).",
       expires_at: expiresAt,
       wa_mode: waRes.mode,
     };

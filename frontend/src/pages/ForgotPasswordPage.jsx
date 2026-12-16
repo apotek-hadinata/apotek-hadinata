@@ -15,8 +15,8 @@ import {
   Clock,
 } from "lucide-react";
 
-const OTP_TTL_SECONDS = 5 * 60;
-const RESEND_COOLDOWN_SECONDS = 30;
+const OTP_TTL_SECONDS = 2 * 60;
+const RESEND_COOLDOWN_SECONDS = 2 * 60;
 
 const formatCountdown = (sec) => {
   const s = Math.max(0, sec);
@@ -335,7 +335,7 @@ export const ForgotPasswordPage = ({ portal }) => {
                 onClick={() => handleRequestToken()}
               >
                 {resendCooldown > 0
-                  ? `Kirim ulang (${resendCooldown} dtk)`
+                  ? `Kirim ulang (${formatCountdown(resendCooldown)})`
                   : "Kirim ulang kode"}
               </button>
             </div>

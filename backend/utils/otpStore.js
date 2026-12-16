@@ -30,9 +30,9 @@ const checkRateLimit = (key, maxPerHour = 3) => {
 };
 
 /**
- * Membuat kode OTP 6 digit untuk registrasi Pelanggan via WhatsApp (berlaku default 5 menit).
+ * Membuat kode OTP 6 digit untuk registrasi Pelanggan via WhatsApp (berlaku default 2 menit).
  */
-const createRegisterOtp = (phone, ttlMinutes = 5) => {
+const createRegisterOtp = (phone, ttlMinutes = 2) => {
   const key = normalizeWhatsAppNumber(phone);
   if (!key) {
     return { ok: false, status: 400, message: "Nomor WhatsApp tidak valid." };
@@ -69,7 +69,7 @@ const verifyRegisterOtp = (phone, code) => {
   }
   if (Date.now() > entry.expiresAtMs) {
     registerOtpMap.delete(key);
-    return { ok: false, message: "Kode OTP sudah kedaluwarsa (batas 5 menit)." };
+    return { ok: false, message: "Kode OTP sudah kedaluwarsa (batas 2 menit)." };
   }
   if (String(code || "").trim() !== entry.code) {
     return { ok: false, message: "Kode OTP WhatsApp tidak sesuai." };
