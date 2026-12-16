@@ -86,6 +86,9 @@ html,
 body,
 #root {
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
 }
 
 body {
@@ -145,6 +148,9 @@ textarea {
 
 .app-container {
   min-height: 100vh;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
 }
@@ -153,6 +159,7 @@ textarea {
   flex: 1 0 auto;
   max-width: 1260px;
   width: 100%;
+  min-width: 0;
   margin: 0 auto;
   padding: 20px 20px 64px;
 }
@@ -3244,6 +3251,9 @@ textarea {
 
 .storefront-layout {
   min-height: 100vh;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
   background: #ffffff;
@@ -3255,11 +3265,17 @@ textarea {
   display: flex;
   flex-direction: column;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
 }
 
 .main-content-fullbleed {
   flex: 1 0 auto;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
   padding: 0;
   margin: 0;
 }
@@ -4760,7 +4776,7 @@ textarea {
     position: fixed;
     left: 12px;
     right: 12px;
-    width: calc(100% - 24px);
+    width: auto;
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     z-index: 1050;
     display: grid;
@@ -10980,7 +10996,9 @@ textarea {
   .ml-cat-cards-grid {
     display: flex;
     flex-wrap: nowrap;
+    max-width: 100%;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     gap: 12px;
     padding: 4px 2px;
     scroll-snap-type: x proximity;
@@ -11030,6 +11048,14 @@ textarea {
 }
 
 .ml-store-highlight-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ml-store-highlight-head {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -11105,8 +11131,8 @@ textarea {
 
 .ml-store-links-grid {
   display: grid;
-  grid-template-columns: 1.35fr 1fr 1fr 1fr;
-  gap: 28px;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: 32px;
   align-items: start;
 }
 
@@ -11178,34 +11204,113 @@ textarea {
 }
 
 @media (max-width: 900px) {
+  .ml-store-info-top {
+    padding: 18px 0;
+  }
+
   .ml-store-highlights {
-    grid-template-columns: 1fr;
-    gap: 24px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .ml-store-highlight-item {
+    background: #f8fafc;
+    border: 1px solid #eef2f7;
+    border-radius: 12px;
+    padding: 12px;
+    gap: 6px;
+  }
+
+  .ml-store-highlight-item.is-consult {
+    grid-column: 1 / -1;
+    padding: 12px 14px;
+  }
+
+  .ml-store-highlight-head {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .ml-store-circle-icon {
+    margin-bottom: 0;
+    flex-shrink: 0;
+  }
+
+  .ml-store-circle-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .ml-store-highlight-label {
+    font-size: 0.7rem;
+    letter-spacing: 0.03em;
+  }
+
+  .ml-store-highlight-accent {
+    font-size: 0.96rem;
+  }
+
+  .ml-store-highlight-text {
+    font-size: 0.76rem;
+    line-height: 1.42;
+  }
+
+  .ml-store-inline-link {
+    font-size: 0.78rem;
+    margin-top: auto;
+    padding-top: 2px;
+  }
+
+  .ml-store-links-band {
+    padding: 20px 0 22px;
   }
 
   .ml-store-links-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px 20px;
+    gap: 14px 16px;
+  }
+
+  .ml-store-brand-col {
+    grid-column: 1 / -1;
+    padding-right: 0;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .ml-store-brand-title {
+    font-size: 1.08rem;
+  }
+
+  .ml-store-brand-sub {
+    font-size: 0.76rem;
+  }
+
+  .ml-store-brand-desc {
+    margin-top: 6px;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    max-width: none;
   }
 
   .ml-store-link-col {
     border-left: none;
     padding-left: 0;
-  }
-}
-
-@media (max-width: 560px) {
-  .ml-store-info-top {
-    padding: 32px 0 28px;
+    min-width: 0;
   }
 
-  .ml-store-links-band {
-    padding: 28px 0 32px;
+  .ml-store-col-heading {
+    margin: 0 0 8px;
+    font-size: 0.84rem;
   }
 
-  .ml-store-links-grid {
-    grid-template-columns: 1fr;
-    gap: 22px;
+  .ml-store-col-list {
+    gap: 7px;
+  }
+
+  .ml-store-col-list button,
+  .ml-store-col-list span {
+    font-size: 0.79rem;
   }
 }
 
@@ -14295,7 +14400,9 @@ textarea {
 @media (max-width: 680px) {
   .ml-product-grid {
     display: flex;
+    max-width: 100%;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     gap: 10px;
     padding: 2px 2px 8px;
     scroll-snap-type: x proximity;

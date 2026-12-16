@@ -961,16 +961,18 @@ export const DashboardUser = ({
             </div>
           </section>
 
-          {/* 5. INFO GERAI & NAVIGASI RINGKAS (GAYA MEDILAZAR, DISESUAIKAN DENGAN LAYANAN APOTEK HADINATA) */}
+          {/* 5. INFO GERAI & NAVIGASI RINGKAS */}
           <section className="ml-store-info-band">
             <div className="ml-store-info-top">
               <div className="ml-container">
                 <div className="ml-store-highlights">
                   <div className="ml-store-highlight-item">
-                    <span className="ml-store-circle-icon" aria-hidden="true">
-                      <MapPin size={22} strokeWidth={1.75} />
-                    </span>
-                    <strong className="ml-store-highlight-label">ALAMAT GERAI</strong>
+                    <div className="ml-store-highlight-head">
+                      <span className="ml-store-circle-icon" aria-hidden="true">
+                        <MapPin size={20} strokeWidth={1.75} />
+                      </span>
+                      <strong className="ml-store-highlight-label">ALAMAT GERAI</strong>
+                    </div>
                     <p className="ml-store-highlight-text">
                       Jalan Kopi Selatan, Mentawa Baru Hilir, Kec. Mentawa Baru Ketapang, Kab. Kotawaringin Timur, Kalimantan Tengah 74321
                     </p>
@@ -986,21 +988,25 @@ export const DashboardUser = ({
                   </div>
 
                   <div className="ml-store-highlight-item">
-                    <span className="ml-store-circle-icon" aria-hidden="true">
-                      <Clock size={22} strokeWidth={1.75} />
-                    </span>
-                    <strong className="ml-store-highlight-label">JAM OPERASIONAL</strong>
+                    <div className="ml-store-highlight-head">
+                      <span className="ml-store-circle-icon" aria-hidden="true">
+                        <Clock size={20} strokeWidth={1.75} />
+                      </span>
+                      <strong className="ml-store-highlight-label">JAM OPERASIONAL</strong>
+                    </div>
                     <div className="ml-store-highlight-accent">07.00 – 21.00 WIB</div>
                     <p className="ml-store-highlight-text">
-                      Buka setiap hari · Pengantaran kurir 07.00–11.00 &amp; 13.00–16.30 WIB
+                      Buka setiap hari · Kurir 07.00–11.00 &amp; 13.00–16.30 WIB
                     </p>
                   </div>
 
-                  <div className="ml-store-highlight-item">
-                    <span className="ml-store-circle-icon" aria-hidden="true">
-                      <MessageSquare size={22} strokeWidth={1.75} />
-                    </span>
-                    <strong className="ml-store-highlight-label">KONSULTASI APOTEKER</strong>
+                  <div className="ml-store-highlight-item is-consult">
+                    <div className="ml-store-highlight-head">
+                      <span className="ml-store-circle-icon" aria-hidden="true">
+                        <MessageSquare size={20} strokeWidth={1.75} />
+                      </span>
+                      <strong className="ml-store-highlight-label">KONSULTASI APOTEKER</strong>
+                    </div>
                     <p className="ml-store-highlight-text">
                       Tanya aturan minum, ketersediaan stok, atau rekomendasi obat langsung ke apoteker.
                     </p>
@@ -1043,22 +1049,6 @@ export const DashboardUser = ({
                       <li>
                         <button type="button" onClick={() => handleQuickAction("chat")}>Konsultasi Apoteker</button>
                       </li>
-                    </ul>
-                  </div>
-
-                  <div className="ml-store-link-col">
-                    <h3 className="ml-store-col-heading">Kategori</h3>
-                    <ul className="ml-store-col-list">
-                      {categories.slice(0, 5).map((cat) => (
-                        <li key={cat.id}>
-                          <button
-                            type="button"
-                            onClick={() => goCatalog({ search: "", category: String(cat.id) })}
-                          >
-                            {cat.name}
-                          </button>
-                        </li>
-                      ))}
                     </ul>
                   </div>
 
