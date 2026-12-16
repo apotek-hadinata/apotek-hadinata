@@ -914,18 +914,20 @@ export const DashboardUser = ({
                   </button>
                 ))}
 
-                <button
-                  type="button"
-                  className="ml-cat-card"
-                  onClick={() => setShowAllCategoriesModal(true)}
-                >
-                  <div className="ml-cat-illus">
-                    <span className="ml-cat-tile is-all" aria-hidden="true">
-                      <LayoutGrid size={24} strokeWidth={1.85} />
-                    </span>
-                  </div>
-                  <span className="ml-cat-card-name">Lihat Semua</span>
-                </button>
+                {categories.length > 0 && (
+                  <button
+                    type="button"
+                    className="ml-cat-card"
+                    onClick={() => setShowAllCategoriesModal(true)}
+                  >
+                    <div className="ml-cat-illus">
+                      <span className="ml-cat-tile is-all" aria-hidden="true">
+                        <LayoutGrid size={24} strokeWidth={1.85} />
+                      </span>
+                    </div>
+                    <span className="ml-cat-card-name">Lihat Semua</span>
+                  </button>
+                )}
               </div>
             </div>
           </section>

@@ -11043,27 +11043,17 @@ textarea {
   }
 
   .ml-cat-cards-grid {
-    display: flex;
-    flex-wrap: nowrap;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px 6px;
+    padding: 2px 0;
     max-width: 100%;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    gap: 12px;
-    padding: 4px 2px;
-    scroll-snap-type: x proximity;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-
-  .ml-cat-cards-grid::-webkit-scrollbar {
-    display: none;
   }
 
   .ml-cat-card {
-    flex: 0 0 84px;
-    scroll-snap-align: start;
     padding: 4px 2px;
-    gap: 8px;
+    gap: 6px;
+    min-width: 0;
   }
 
   .ml-cat-tile {
@@ -11072,7 +11062,7 @@ textarea {
   }
 
   .ml-cat-card-name {
-    font-size: 12px;
+    font-size: 11px;
     line-height: 1.25;
   }
 }
@@ -14468,8 +14458,10 @@ textarea {
 @media (max-width: 680px) {
   .ml-product-grid {
     display: flex;
+    justify-content: flex-start;
     max-width: 100%;
     overflow-x: auto;
+    overflow-anchor: none;
     overscroll-behavior-x: contain;
     gap: 10px;
     padding: 2px 2px 8px;
