@@ -429,9 +429,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
   // Handle Create User
   const updateCourierField = (field, value) => {
     setNewUserForm((prev) => ({ ...prev, [field]: value }));
-    if (field === "password" && showCourierPwdRules && isStrongPassword(value)) {
-      setShowCourierPwdRules(false);
-    }
     setUserFormErrors((prev) => (prev[field] ? { ...prev, [field]: "" } : prev));
   };
 
@@ -1625,11 +1622,10 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                 className="form-input"
                 value={pwdForm.new_password}
                 onChange={(e) => {
-                  const val = e.target.value;
-                  setPwdForm({ ...pwdForm, new_password: val });
-                  if (showAdminPwdRules && isStrongPassword(val)) setShowAdminPwdRules(false);
+                  setPwdForm({ ...pwdForm, new_password: e.target.value });
                 }}
               />
+              <PasswordRulesAlert password={pwdForm.new_password} visible={showAdminPwdRules} />
             </div>
 
             <div className="form-group">
@@ -1643,8 +1639,6 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                 onChange={(e) => setPwdForm({ ...pwdForm, confirm_password: e.target.value })}
               />
             </div>
-
-            <PasswordRulesAlert password={pwdForm.new_password} visible={showAdminPwdRules} />
 
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "20px" }}>
               <button type="submit" className="btn btn-primary" disabled={pwdSaving}>

@@ -419,6 +419,7 @@ export const Navbar = ({
         text: res?.message || "Kata sandi berhasil diperbarui.",
       });
       setPasswordForm({ current_password: "", new_password: "", confirm_password: "" });
+      setShowPwdRules(false);
     } catch (err) {
       setProfileFeedback({ type: "error", text: err.message || "Gagal mengubah kata sandi" });
     } finally {
@@ -1142,9 +1143,7 @@ export const Navbar = ({
                           className="prof-input has-icon-right"
                           value={passwordForm.new_password}
                           onChange={(e) => {
-                            const val = e.target.value;
-                            setPasswordForm({ ...passwordForm, new_password: val });
-                            if (showPwdRules && isStrongPassword(val)) setShowPwdRules(false);
+                            setPasswordForm({ ...passwordForm, new_password: e.target.value });
                           }}
                         />
                         <button
@@ -1156,6 +1155,7 @@ export const Navbar = ({
                           {showPwd.next ? <EyeOff size={16} /> : <Eye size={16} />}
                         </button>
                       </div>
+                      <PasswordRulesAlert password={passwordForm.new_password} visible={showPwdRules} />
                     </div>
 
                     <div className="prof-field" style={{ marginBottom: 0 }}>
@@ -1184,8 +1184,6 @@ export const Navbar = ({
                         </button>
                       </div>
                     </div>
-
-                    <PasswordRulesAlert password={passwordForm.new_password} visible={showPwdRules} />
                   </div>
 
                   <div className="prof-main-footer">

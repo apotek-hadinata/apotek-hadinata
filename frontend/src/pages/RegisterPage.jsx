@@ -87,9 +87,6 @@ export const RegisterPage = () => {
     if (name === "email") val = sanitizeEmail(val);
     if (name === "phone") val = sanitizePhone(val);
     if (name === "password" || name === "confirmPassword") val = val.slice(0, 64);
-    if (name === "password" && showPwdRules && isStrongPassword(val)) {
-      setShowPwdRules(false);
-    }
     setForm((prev) => ({ ...prev, [name]: val }));
     clearFieldError(name);
   };

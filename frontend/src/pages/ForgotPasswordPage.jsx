@@ -354,7 +354,6 @@ export const ForgotPasswordPage = ({ portal }) => {
                   onChange={(e) => {
                     const nextVal = e.target.value.slice(0, 64);
                     setNewPassword(nextVal);
-                    if (showPwdRules && isStrongPassword(nextVal)) setShowPwdRules(false);
                     clearFieldError("newPassword");
                   }}
                 />
@@ -367,6 +366,7 @@ export const ForgotPasswordPage = ({ portal }) => {
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
+              <PasswordRulesAlert password={newPassword} visible={showPwdRules} />
             </div>
 
             <div className="form-group">
@@ -400,8 +400,6 @@ export const ForgotPasswordPage = ({ portal }) => {
                 </button>
               </div>
             </div>
-
-            <PasswordRulesAlert password={newPassword} visible={showPwdRules} />
 
             <button
               type="submit"

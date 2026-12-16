@@ -347,9 +347,7 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                       className="prof-input has-icon-right"
                       value={pwdForm.new_password}
                       onChange={(e) => {
-                        const val = e.target.value;
-                        setPwdForm({ ...pwdForm, new_password: val });
-                        if (showPwdRules && isStrongPassword(val)) setShowPwdRules(false);
+                        setPwdForm({ ...pwdForm, new_password: e.target.value });
                       }}
                     />
                     <button
@@ -361,6 +359,7 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                       {showPwd.next ? <EyeOff size={16} /> : <Eye size={16} />}
                     </button>
                   </div>
+                  <PasswordRulesAlert password={pwdForm.new_password} visible={showPwdRules} />
                 </div>
 
                 <div className="prof-field" style={{ marginBottom: 0 }}>
@@ -387,8 +386,6 @@ export const StaffProfileModal = ({ isOpen, onClose, user, roleLabel, onLogout }
                     </button>
                   </div>
                 </div>
-
-                <PasswordRulesAlert password={pwdForm.new_password} visible={showPwdRules} />
               </div>
 
               <div className="prof-main-footer">

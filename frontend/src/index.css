@@ -18046,19 +18046,18 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 11px 13px;
-  margin-top: 2px;
-  border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  animation: pwdRulesIn 0.2s ease forwards;
+  padding: 2px 2px 0;
+  margin-top: 8px;
+  background: transparent;
+  border: none;
+  animation: pwdRulesIn 0.18s ease forwards;
 }
 
 .pwd-rule-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.79rem;
+  font-size: 0.8rem;
   font-weight: 500;
   line-height: 1.35;
   transition: color 0.18s ease;
@@ -18070,6 +18069,7 @@ textarea {
 
 .pwd-rule-item.is-passed {
   color: #0f766e;
+  font-weight: 600;
 }
 
 .pwd-rule-icon {

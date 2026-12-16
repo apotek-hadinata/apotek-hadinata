@@ -127,12 +127,12 @@ export const getPasswordRuleChecks = (value = "") => {
     },
     {
       key: "case",
-      label: "Minimal 1 huruf besar (A–Z) dan huruf kecil (a–z)",
+      label: "Gunakan minimal 1 huruf besar (A–Z) dan huruf kecil (a–z)",
       passed: /[A-Z]/.test(s) && /[a-z]/.test(s),
     },
     {
       key: "number",
-      label: "Minimal 1 angka (0–9)",
+      label: "Gunakan minimal 1 angka (0–9)",
       passed: /[0-9]/.test(s),
     },
   ];
