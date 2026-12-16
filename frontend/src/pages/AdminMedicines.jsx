@@ -1839,7 +1839,7 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                       required
                       minLength={3}
                       maxLength={40}
-                      pattern="[A-Za-z0-9][A-Za-z0-9._-]*"
+                      pattern="[A-Za-z0-9][A-Za-z0-9._\-]*"
                       title="Gunakan 3–40 karakter huruf, angka, titik, garis bawah, atau tanda hubung tanpa spasi"
                       className="form-input"
                       value={medForm.SKU_code}
@@ -2021,7 +2021,7 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                       required
                       minLength={3}
                       maxLength={40}
-                      pattern="[A-Za-z0-9][A-Za-z0-9._-]*"
+                      pattern="[A-Za-z0-9][A-Za-z0-9._\-]*"
                       title="3–40 karakter huruf, angka, titik, garis bawah, atau tanda hubung tanpa spasi"
                       className="form-input"
                       value={batchForm.batch_number}
@@ -2399,7 +2399,7 @@ export const AdminMedicines = ({ section = "medicines" }) => {
                     required
                     minLength={3}
                     maxLength={50}
-                    pattern="[A-Za-z0-9][A-Za-z0-9\s&/,().-]*"
+                    pattern="[A-Za-z0-9][A-Za-z0-9\s&/,().\-]*"
                     title="Gunakan 3–50 karakter: huruf, angka, spasi, atau tanda baca (& / , . -)"
                     className="form-input"
                     value={catForm.name}

@@ -7,6 +7,8 @@ import {
   HelpCircle,
   X,
 } from "lucide-react";
+import { PasswordRulesAlert } from "../components/PasswordRulesAlert";
+import { isStrongPassword } from "../utils/inputSanitizers";
 
 const DialogContext = createContext(null);
 
@@ -14,6 +16,7 @@ export const DialogProvider = ({ children }) => {
   const [dialog, setDialog] = useState(null);
   const [singleVal, setSingleVal] = useState("");
   const [multiVals, setMultiVals] = useState({});
+  const [promptPwdError, setPromptPwdError] = useState(false);
   const [toasts, setToasts] = useState([]);
   const resolverRef = useRef(null);
 
@@ -36,6 +39,7 @@ export const DialogProvider = ({ children }) => {
       resolverRef.current = null;
     }
     setDialog(null);
+    setPromptPwdError(false);
   }, []);
 
   useEffect(() => {
@@ -100,6 +104,7 @@ export const DialogProvider = ({ children }) => {
         } else {
           setSingleVal(defaultValue ?? "");
         }
+        setPromptPwdError(false);
         setDialog({
           kind: "prompt",
           title,
@@ -120,6 +125,10 @@ export const DialogProvider = ({ children }) => {
     if (dialog?.fields && Array.isArray(dialog.fields)) {
       closeDialog({ ...multiVals });
     } else {
+      if (dialog?.inputType === "password" && !isStrongPassword(singleVal.trim())) {
+        setPromptPwdError(true);
+        return;
+      }
       closeDialog(singleVal);
     }
   };
@@ -281,6 +290,9 @@ export const DialogProvider = ({ children }) => {
                         onChange={(e) => setSingleVal(e.target.value)}
                         autoFocus
                       />
+                      {dialog.inputType === "password" && (
+                        <PasswordRulesAlert password={singleVal} visible={promptPwdError} />
+                      )}
                     </div>
                   )}
                 </div>

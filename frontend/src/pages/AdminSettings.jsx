@@ -731,7 +731,7 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       required
                       minLength={10}
                       maxLength={35}
-                      pattern="\d{1,6}(\.\d{1,4})?/SIPA(-[A-Z0-9]{1,10})?(/[A-Z0-9.-]{1,12}){0,2}/(19|20)\d{2}"
+                      pattern="\d{1,6}(\.\d{1,4})?/SIPA(-[A-Z0-9]{1,10})?(/[A-Z0-9.\-]{1,12}){0,2}/(19|20)\d{2}"
                       title="Format resmi SIPA, contoh: 464/SIPA-120/2026"
                       className="form-input"
                       value={settings.sipa_number ?? ""}
@@ -758,7 +758,7 @@ export const AdminSettings = ({ initialTab = "settings" }) => {
                       required
                       minLength={9}
                       maxLength={18}
-                      pattern="(\+62|62|0)[0-9\s-]{8,16}"
+                      pattern="(\+62|62|0)[0-9\s\-]{8,16}"
                       title="Contoh: +62 812-7878-5387 atau 0812xxxxxxxx"
                       className="form-input"
                       value={settings.store_phone ?? ""}
