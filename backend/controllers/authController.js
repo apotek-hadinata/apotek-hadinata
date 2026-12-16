@@ -155,20 +155,22 @@ exports.register = async (req, res, next) => {
 // 2. Login (Email atau Nomor WhatsApp + Lockout 5x salah: 5m Pelanggan / 15m Admin & Kurir)
 exports.login = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, portal } = req.body;
+    const isEmailOnlyPortal = portal === "admin" || portal === "kurir";
+    const credLabel = isEmailOnlyPortal ? "Email" : "Email/WhatsApp";
     const rawIdentifier = String(email || "").trim();
     const normalizedEmail = rawIdentifier.toLowerCase();
     const normalizedPhone = normalizeWhatsAppNumber(rawIdentifier);
     const localPhone = normalizedPhone.startsWith("62") ? `0${normalizedPhone.slice(2)}` : rawIdentifier;
 
     const candidates = [{ email: normalizedEmail }];
-    if (!rawIdentifier.includes("@")) {
+    if (!isEmailOnlyPortal && !rawIdentifier.includes("@")) {
       candidates.push({ phone: rawIdentifier }, { phone: localPhone }, { phone: normalizedPhone });
     }
 
     const user = await User.findOne({ where: { [Op.or]: candidates } });
     if (!user) {
-      return res.status(401).json({ message: "Email/WhatsApp atau password salah" });
+      return res.status(401).json({ message: `${credLabel} atau kata sandi salah.` });
     }
 
     if (user.is_active === false) {
@@ -202,7 +204,7 @@ exports.login = async (req, res, next) => {
       }
       await user.update({ failed_login_attempts: nextAttempts });
       return res.status(401).json({
-        message: `Email/WhatsApp atau password salah (${nextAttempts}/5 percobaan).`,
+        message: `${credLabel} atau kata sandi salah (${nextAttempts}/5 percobaan).`,
       });
     }
 

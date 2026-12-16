@@ -113,7 +113,7 @@ export const LoginPage = ({ portal }) => {
     setLoading(true);
 
     try {
-      const loggedUser = await login(cleanId, password);
+      const loggedUser = await login(cleanId, password, effectivePortal);
 
       // Verifikasi peran ketat sesuai portal login yang dibuka
       if (isAdmin) {

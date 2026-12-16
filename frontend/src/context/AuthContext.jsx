@@ -113,8 +113,8 @@ export const AuthProvider = ({ children }) => {
     };
   }, [token]);
 
-  const login = async (email, password) => {
-    const res = await api.login({ email, password });
+  const login = async (email, password, portal) => {
+    const res = await api.login({ email, password, portal });
     if (res?.token && res?.user) {
       try {
         sessionStorage.removeItem(SESSION_NOTICE_KEY);
