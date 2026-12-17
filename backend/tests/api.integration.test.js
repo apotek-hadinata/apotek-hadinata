@@ -141,7 +141,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     // 1. Login akun Admin & Kurir dari seeder
     const adminLogin = await apiCall("/auth/login", {
       method: "POST",
-      body: { email: "admin@apotekhadinata.com", password: "password123" },
+      body: { email: "apotekhadinata@gmail.com", password: "password123" },
     });
     assert.equal(adminLogin.status, 200);
     assert.equal(adminLogin.data.user.role, "admin");
@@ -149,7 +149,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
 
     const courierLogin = await apiCall("/auth/login", {
       method: "POST",
-      body: { email: "kurir@apotekhadinata.com", password: "password123" },
+      body: { email: "kurir.apotekhadinata@gmail.com", password: "password123" },
     });
     assert.equal(courierLogin.status, 200);
     assert.equal(courierLogin.data.user.role, "kurir");
@@ -642,7 +642,7 @@ describe("Apotek Hadinata — End-to-End Integration Test Suite (6 Modul PRD)", 
     // 3. Lupa & Reset Password wajib Nomor WhatsApp untuk seluruh 3 peran (Pelanggan, Admin & Kurir)
     const forgotEmailRejected = await apiCall("/auth/forgot-password", {
       method: "POST",
-      body: { phone: "admin@apotekhadinata.com" },
+      body: { phone: "apotekhadinata@gmail.com" },
     });
     assert.equal(forgotEmailRejected.status, 400);
 

@@ -94,6 +94,6 @@ npm run dev
 
 | Peran Sistem | URL Login Portal | Email Login | Password | Hak Akses Utama |
 | :--- | :--- | :--- | :--- | :--- |
-| **Admin Apotek** | `http://localhost:5173/admin/login` | `admin@apotekhadinata.com` | `password123` | Dashboard online auto-refresh 1m (Left Sidebar), katalog non-resep & stok FEFO, penarikan ED, ACC Shift 1/2, konfirmasi paket gagal kembali, kelola akun Kurir & blokir COD Pelanggan, riwayat aktivitas, balas & akhiri konsultasi chat, Pusat Notifikasi |
+| **Admin Apotek** | `http://localhost:5173/admin/login` | `apotekhadinata@gmail.com` | `password123` | Dashboard online auto-refresh 1m (Left Sidebar), katalog non-resep & stok FEFO, penarikan ED, ACC Shift 1/2, konfirmasi paket gagal kembali, kelola akun Kurir & blokir COD Pelanggan, riwayat aktivitas, balas & akhiri konsultasi chat, Pusat Notifikasi |
 | **Pelanggan** | `http://localhost:5173/login` | `budi@gmail.com` | `password123` | Etalase & katalog non-resep, keranjang maks 10/item, checkout radius 25 km (Midtrans/COD maks Rp 200.000), pantau status & foto bukti antar, chat Admin, Pusat Notifikasi penuh |
-| **Kurir Internal** | `http://localhost:5173/kurir/login` | `kurir@apotekhadinata.com` | `password123` | Status Belum Siap / Sudah di Apotek / Sedang di Jalan, ambil tugas Shift & rute terdekat Google Maps, upload foto bukti terima/gagal, pelunasan COD, Pusat Notifikasi |
+| **Kurir Internal** | `http://localhost:5173/kurir/login` | `kurir.apotekhadinata@gmail.com` | `password123` | Status Belum Siap / Sudah di Apotek / Sedang di Jalan, ambil tugas Shift & rute terdekat Google Maps, upload foto bukti terima/gagal, pelunasan COD, Pusat Notifikasi |

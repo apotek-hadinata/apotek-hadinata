@@ -28,7 +28,7 @@ module.exports = {
     const demoUsers = [
       {
         name: "Admin Apotek Hadinata",
-        email: "admin@apotekhadinata.com",
+        email: "apotekhadinata@gmail.com",
         phone: "081390807472",
         password: hashedPassword,
         role: "admin",
@@ -44,7 +44,7 @@ module.exports = {
       },
       {
         name: "Rizky Pratama",
-        email: "kurir@apotekhadinata.com",
+        email: "kurir.apotekhadinata@gmail.com",
         phone: "085729443310",
         password: hashedPassword,
         role: "kurir",
