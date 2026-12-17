@@ -78,6 +78,30 @@ const verifyRegisterOtp = (phone, code) => {
   return { ok: true };
 };
 
+const setExternalRegisterOtp = (phone, otpId, ttlMinutes = 2) => {
+  const key = normalizeWhatsAppNumber(phone);
+  if (!key || !otpId) {
+    return { ok: false, status: 400, message: "Data OTP eksternal tidak valid." };
+  }
+  const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000);
+  registerOtpMap.set(key, {
+    provider: "otp_id",
+    otpId: String(otpId),
+    expiresAtMs: expiresAt.getTime(),
+  });
+  return { ok: true, expiresAt, normalizedPhone: key };
+};
+
+const getRegisterOtpEntry = (phone) => {
+  const key = normalizeWhatsAppNumber(phone);
+  return registerOtpMap.get(key) || null;
+};
+
+const clearRegisterOtpEntry = (phone) => {
+  const key = normalizeWhatsAppNumber(phone);
+  registerOtpMap.delete(key);
+};
+
 const clearOtpStoreForTest = () => {
   rateBuckets.clear();
   registerOtpMap.clear();
@@ -87,5 +111,8 @@ module.exports = {
   checkRateLimit,
   createRegisterOtp,
   verifyRegisterOtp,
+  setExternalRegisterOtp,
+  getRegisterOtpEntry,
+  clearRegisterOtpEntry,
   clearOtpStoreForTest,
 };

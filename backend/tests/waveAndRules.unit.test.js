@@ -710,4 +710,72 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     assert.equal(expiredRes.statusCode, 401);
     assert.equal(expiredRes.body?.code, "SESSION_EXPIRED");
   });
+
+  it("Integrasi OTP.ID (requestOtpId & verifyOtpId) serta penyimpanan external register OTP bekerja sesuai kontrak", async () => {
+    const {
+      isOtpIdConfigured,
+      requestOtpId,
+      verifyOtpId,
+    } = require("../utils/whatsappService");
+    const {
+      setExternalRegisterOtp,
+      getRegisterOtpEntry,
+      clearRegisterOtpEntry,
+      clearOtpStoreForTest,
+    } = require("../utils/otpStore");
+
+    const prevKey = process.env.OTP_ID_API_KEY;
+    const prevFetch = global.fetch;
+    try {
+      process.env.OTP_ID_API_KEY = "otpid_test_key_123";
+      assert.equal(isOtpIdConfigured(), true);
+
+      global.fetch = async (url, opts) => {
+        const body = JSON.parse(opts.body);
+        if (url.endsWith("/v3/request")) {
+          assert.equal(body.destination, "6281390807472");
+          assert.equal(body.otp_length, 6);
+          assert.equal(body.ttl, 120);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: { otp_id: "OTP2026TEST001", expires_at: "2026-12-17 12:20:00" },
+            }),
+          };
+        }
+        if (url.endsWith("/v3/verify")) {
+          const matched = body.otp_id === "OTP2026TEST001" && body.otp === "654321";
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ success: true, data: { verified: matched } }),
+          };
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      };
+
+      const reqRes = await requestOtpId({ destination: "081390807472" });
+      assert.equal(reqRes.ok, true);
+      assert.equal(reqRes.otpId, "OTP2026TEST001");
+
+      clearOtpStoreForTest();
+      setExternalRegisterOtp("081390807472", reqRes.otpId, 2);
+      assert.equal(getRegisterOtpEntry("081390807472")?.otpId, "OTP2026TEST001");
+
+      const badVer = await verifyOtpId({ otpId: reqRes.otpId, otp: "111111" });
+      assert.equal(badVer.ok, false);
+
+      const goodVer = await verifyOtpId({ otpId: reqRes.otpId, otp: "654321" });
+      assert.equal(goodVer.ok, true);
+
+      clearRegisterOtpEntry("081390807472");
+      assert.equal(getRegisterOtpEntry("081390807472"), null);
+    } finally {
+      global.fetch = prevFetch;
+      if (prevKey === undefined) delete process.env.OTP_ID_API_KEY;
+      else process.env.OTP_ID_API_KEY = prevKey;
+    }
+  });
 });

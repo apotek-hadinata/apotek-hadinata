@@ -4,8 +4,21 @@ const { Op } = require("sequelize");
 const { User, PasswordResetToken, sequelize } = require("../models");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
-const { sendWhatsAppMessage, normalizeWhatsAppNumber } = require("../utils/whatsappService");
-const { createRegisterOtp, verifyRegisterOtp, checkRateLimit } = require("../utils/otpStore");
+const {
+  sendWhatsAppMessage,
+  normalizeWhatsAppNumber,
+  isOtpIdConfigured,
+  requestOtpId,
+  verifyOtpId,
+} = require("../utils/whatsappService");
+const {
+  createRegisterOtp,
+  verifyRegisterOtp,
+  checkRateLimit,
+  setExternalRegisterOtp,
+  getRegisterOtpEntry,
+  clearRegisterOtpEntry,
+} = require("../utils/otpStore");
 const {
   isValidPersonName,
   isValidPhone,
@@ -60,6 +73,31 @@ exports.requestRegisterOtp = async (req, res, next) => {
     if (existingPhone) {
       return res.status(409).json({
         message: "Nomor WhatsApp sudah terdaftar. Silakan masuk atau gunakan nomor lain.",
+      });
+    }
+
+    if (isOtpIdConfigured()) {
+      const rate = checkRateLimit(`register:${normalizedWa}`, 3);
+      if (!rate.allowed) {
+        return res.status(429).json({ message: rate.message });
+      }
+      const otpIdRes = await requestOtpId({
+        destination: cleanPhone,
+        brand: "Apotek Hadinata",
+        otpLength: 6,
+        ttl: 120,
+      });
+      if (!otpIdRes.ok) {
+        return res.status(otpIdRes.status || 502).json({
+          message: otpIdRes.message || "Gagal mengirim kode OTP WhatsApp.",
+        });
+      }
+      const saved = setExternalRegisterOtp(cleanPhone, otpIdRes.otpId, 2);
+      return res.status(200).json({
+        status: "success",
+        message: "Kode OTP 6 digit telah dikirim ke WhatsApp (berlaku 2 menit).",
+        expires_at: saved.expiresAt,
+        wa_mode: "otp_id",
       });
     }
 
@@ -124,7 +162,21 @@ exports.register = async (req, res, next) => {
         message: "Kode OTP WhatsApp wajib diisi. Minta kode OTP terlebih dahulu sebelum mendaftar.",
       });
     }
-    const otpCheck = verifyRegisterOtp(phone, otp_code);
+    const existingEntry = getRegisterOtpEntry(phone);
+    let otpCheck;
+    if (existingEntry?.provider === "otp_id") {
+      if (Date.now() > existingEntry.expiresAtMs) {
+        clearRegisterOtpEntry(phone);
+        otpCheck = { ok: false, message: "Kode OTP sudah kedaluwarsa (batas 2 menit)." };
+      } else {
+        otpCheck = await verifyOtpId({ otpId: existingEntry.otpId, otp: otp_code });
+        if (otpCheck.ok || otpCheck.expired) {
+          clearRegisterOtpEntry(phone);
+        }
+      }
+    } else {
+      otpCheck = verifyRegisterOtp(phone, otp_code);
+    }
     if (!otpCheck.ok) {
       return res.status(400).json({ message: otpCheck.message });
     }
@@ -415,8 +467,42 @@ exports.forgotPassword = async (req, res, next) => {
       });
     }
 
-    const token = String(crypto.randomInt(100000, 999999));
     const expiresAt = new Date(Date.now() + 2 * 60 * 1000);
+
+    if (isOtpIdConfigured()) {
+      const otpIdRes = await requestOtpId({
+        destination: user.phone || rawPhone,
+        brand: "Apotek Hadinata",
+        otpLength: 6,
+        ttl: 120,
+      });
+      if (!otpIdRes.ok) {
+        return res.status(otpIdRes.status || 502).json({
+          status: "error",
+          message: otpIdRes.message || "Gagal mengirim kode OTP WhatsApp.",
+        });
+      }
+
+      await PasswordResetToken.update(
+        { used_at: new Date() },
+        { where: { user_id: user.id, used_at: null } }
+      );
+      await PasswordResetToken.create({
+        user_id: user.id,
+        token: `otpid:${otpIdRes.otpId}`,
+        expires_at: expiresAt,
+        used_at: null,
+      });
+
+      return res.status(200).json({
+        status: "success",
+        message: "Kode OTP 6 digit telah dikirim ke WhatsApp Anda (berlaku 2 menit).",
+        expires_at: expiresAt,
+        wa_mode: "otp_id",
+      });
+    }
+
+    const token = String(crypto.randomInt(100000, 999999));
 
     // Nonaktifkan token/OTP lama yang belum digunakan
     await PasswordResetToken.update(
@@ -483,13 +569,19 @@ exports.verifyResetOtp = async (req, res, next) => {
       });
     }
 
-    const resetRecord = await PasswordResetToken.findOne({
+    let resetRecord = await PasswordResetToken.findOne({
       where: {
         user_id: user.id,
-        token,
         used_at: null,
         expires_at: { [Op.gt]: new Date() },
+        token: {
+          [Op.or]: [
+            { [Op.eq]: token },
+            { [Op.like]: "otpid:%" },
+          ],
+        },
       },
+      order: [["createdAt", "DESC"]],
     });
 
     if (!resetRecord) {
@@ -497,6 +589,23 @@ exports.verifyResetOtp = async (req, res, next) => {
         status: "error",
         message: "Kode OTP tidak valid atau sudah kedaluwarsa.",
       });
+    }
+
+    if (resetRecord.token.startsWith("otpid:")) {
+      const check = await verifyOtpId({ otpId: resetRecord.token.slice(6), otp: token });
+      if (!check.ok) {
+        return res.status(400).json({
+          status: "error",
+          message: check.message || "Kode OTP tidak valid atau sudah kedaluwarsa.",
+        });
+      }
+      // Simpan bukti OTP terverifikasi + beri waktu 5 menit untuk mengetik kata sandi baru di tahap 3
+      const step3ExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
+      await resetRecord.update({
+        token: `verified:${resetRecord.id}:${token}`,
+        expires_at: step3ExpiresAt,
+      });
+      resetRecord.expires_at = step3ExpiresAt;
     }
 
     return res.status(200).json({
@@ -545,15 +654,27 @@ exports.resetPassword = async (req, res, next) => {
       userIdFilter = phoneUser.id;
     }
 
-    const resetRecord = await PasswordResetToken.findOne({
+    let resetRecord = await PasswordResetToken.findOne({
       where: {
         ...(userIdFilter ? { user_id: userIdFilter } : {}),
-        token,
         used_at: null,
         expires_at: { [Op.gt]: new Date() },
+        [Op.or]: [
+          { token },
+          { token: { [Op.like]: `verified:%:${token}` } },
+          ...(userIdFilter ? [{ token: { [Op.like]: "otpid:%" } }] : []),
+        ],
       },
+      order: [["createdAt", "DESC"]],
       transaction: t,
     });
+
+    if (resetRecord && resetRecord.token.startsWith("otpid:")) {
+      const check = await verifyOtpId({ otpId: resetRecord.token.slice(6), otp: token });
+      if (!check.ok) {
+        resetRecord = null;
+      }
+    }
 
     if (!resetRecord) {
       await t.rollback();
