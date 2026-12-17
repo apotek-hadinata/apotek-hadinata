@@ -1,7 +1,6 @@
 "use strict";
 
 const crypto = require("crypto");
-const { getOrderCode } = require("./orderCode");
 
 /**
  * Menormalkan nomor HP Indonesia ke format 628... untuk WhatsApp Gateway (Fonnte).
@@ -81,22 +80,6 @@ const sendWhatsAppMessage = async ({ target, message }) => {
       gateway_error: err.message,
     };
   }
-};
-
-/**
- * Format pesan nota digital pesanan selesai via WhatsApp (AD-K03).
- */
-const formatReceiptWhatsAppMessage = (order, courierName = "Kurir Internal") => {
-  const total = Number(order?.total_payment || 0).toLocaleString("id-ID");
-  const recipient = order?.recipient_name || "Pelanggan";
-  const orderCode = getOrderCode(order);
-  return (
-    `*APOTEK HADINATA SAMPIT — NOTA DIGITAL*\n` +
-    `Halo ${recipient}, Pesanan *${orderCode}* telah diterima dengan baik.\n` +
-    `Total Lunas: *Rp ${total}*\n` +
-    `Diantar oleh: ${courierName}\n` +
-    `Terima kasih telah mempercayakan kebutuhan obat non-resep Anda di Apotek Hadinata.`
-  );
 };
 
 const isOtpIdConfigured = () => Boolean(String(process.env.OTP_ID_API_KEY || "").trim());
@@ -257,7 +240,6 @@ const verifyOtpId = async ({ otpId, otp }) => {
 module.exports = {
   normalizeWhatsAppNumber,
   sendWhatsAppMessage,
-  formatReceiptWhatsAppMessage,
   isOtpIdConfigured,
   requestOtpId,
   verifyOtpId,

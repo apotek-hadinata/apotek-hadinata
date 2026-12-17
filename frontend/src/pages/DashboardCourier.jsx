@@ -373,7 +373,7 @@ export const DashboardCourier = ({ activeNavTab, onSelectNavTab }) => {
       setMessage(
         res?.message ||
           (status === "delivered"
-            ? `Pengantaran ${shipOrderCode} selesai & nota digital dikirim via WhatsApp.`
+            ? `Pengantaran ${shipOrderCode} selesai & pesanan tercatat lunas.`
             : `Pengantaran ${shipOrderCode} dicatat gagal. Kembalikan paket ke Admin di apotek.`)
       );
       await loadData();

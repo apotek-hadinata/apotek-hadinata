@@ -543,7 +543,6 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
 
   it("Kode pesanan (order_code) terformat HDN-YYMMDD-0001 dan pencarian admin akurat untuk angka satuan & nomor HP", async () => {
     const { buildOrderCode, getOrderCode } = require("../utils/orderCode");
-    const { formatReceiptWhatsAppMessage } = require("../utils/whatsappService");
     const { pathToFileURL } = require("url");
     const path = require("path");
 
@@ -551,12 +550,6 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
     assert.equal(buildOrderCode(5, new Date(2026, 11, 10, 9, 30, 0)), "HDN-261210-0005");
     assert.equal(getOrderCode({ id: 12, order_code: "HDN-261210-0012" }), "HDN-261210-0012");
     assert.equal(getOrderCode({ id: 7, createdAt: new Date(2026, 11, 10, 14, 0, 0) }), "HDN-261210-0007");
-
-    const waText = formatReceiptWhatsAppMessage(
-      { id: 5, order_code: "HDN-261210-0005", recipient_name: "Budi", total_payment: 45000 },
-      "Rizal"
-    );
-    assert.ok(waText.includes("HDN-261210-0005"), "Nota WA harus memuat kode pesanan");
 
     const feOrderCodeMod = await import(
       pathToFileURL(path.resolve(__dirname, "../../frontend/src/utils/orderCode.js")).href

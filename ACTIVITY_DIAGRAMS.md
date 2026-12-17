@@ -1199,7 +1199,7 @@ flowchart TD
     ValPOD1 -- "Belum" --> ErrPOD1["Tampilkan Peringatan: Wajib Foto POD & Nama Penerima"] --> ProofCOD
     ValPOD1 -- "Lengkap" --> UploadPOD1{"Apakah Unggah Bukti Berhasil (Sinyal Aman)?"}
     UploadPOD1 -- "Gagal (Sinyal Lemah)" --> RetryPOD1["Tampilkan Pesan Gagal Unggah & Tombol 'Coba Kirim Ulang'"] --> UploadPOD1
-    UploadPOD1 -- "Berhasil" --> SaveCOD["Perbarui Status 'Selesai & Lunas' (Kode HDN), Catat ke Rekap Setoran Tunai Harian,<br>& Kirim Nota Lunas ke WA Pelanggan"]
+    UploadPOD1 -- "Berhasil" --> SaveCOD["Perbarui Status 'Selesai & Lunas' (Kode HDN), Catat ke Rekap Setoran Tunai Harian,<br>& Terbitkan Nota Lunas Digital di Web"]
     
     CheckSuccessPay -- "Midtrans (Sudah Lunas)" --> HandoverMid["Serahkan Paket Obat Bersegel Resmi kepada Penerima<br>(atau Keluarga/Tetangga Atas Izin Penerima via WA)"]
     HandoverMid --> ProofMid["Ambil Foto Bukti Terima (POD), Isi Nama Penerima, & Tekan 'Selesai Kirim'"]
@@ -1207,7 +1207,7 @@ flowchart TD
     ValPOD2 -- "Belum" --> ErrPOD2["Tampilkan Peringatan: Wajib Foto POD & Nama Penerima"] --> ProofMid
     ValPOD2 -- "Lengkap" --> UploadPOD2{"Apakah Unggah Bukti Berhasil (Sinyal Aman)?"}
     UploadPOD2 -- "Gagal (Sinyal Lemah)" --> RetryPOD2["Tampilkan Pesan Gagal Unggah & Tombol 'Coba Kirim Ulang'"] --> UploadPOD2
-    UploadPOD2 -- "Berhasil" --> SaveMid["Perbarui Status 'Selesai' & Kirim Pemberitahuan Diterima ke WA Pelanggan"]
+    UploadPOD2 -- "Berhasil" --> SaveMid["Perbarui Status 'Selesai' & Kirim Notifikasi Pesanan Diterima di Web Pelanggan"]
     
     SaveCOD & SaveMid --> CheckWaveDone
     

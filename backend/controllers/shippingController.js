@@ -19,7 +19,6 @@ const {
   recalculateCourierRouteOrder,
   formatDateLocal,
 } = require("../utils/deliveryWaveService");
-const { sendWhatsAppMessage, formatReceiptWhatsAppMessage } = require("../utils/whatsappService");
 const { getOrderCode } = require("../utils/orderCode");
 const {
   calculateShippingEstimate,
@@ -596,7 +595,7 @@ exports.pickupOrder = async (req, res, next) => {
   }
 };
 
-// 6. Memperbarui Status Pengiriman (Delivered + Foto Bukti + Nota WA / Failed + Konfirmasi Kembali oleh Admin)
+// 6. Memperbarui Status Pengiriman (Delivered + Foto Bukti / Failed + Konfirmasi Kembali oleh Admin)
 exports.updateShippingStatus = async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
@@ -718,17 +717,6 @@ exports.updateShippingStatus = async (req, res, next) => {
 
     await t.commit();
 
-    let waReceipt = null;
-    if (shipping_status === "delivered" && shipping.Order) {
-      const phone = shipping.Order.recipient_phone || shipping.Order.customer?.phone;
-      if (phone) {
-        waReceipt = await sendWhatsAppMessage({
-          target: phone,
-          message: formatReceiptWhatsAppMessage(shipping.Order, courierUser?.name || "Kurir Internal"),
-        });
-      }
-    }
-
     const orderCode = getOrderCode(shipping.Order || shipping.order_id);
 
     if (shipping.Order?.user_id) {
@@ -767,11 +755,10 @@ exports.updateShippingStatus = async (req, res, next) => {
       message:
         shipping_status === "delivered"
           ? activeShipmentsCount === 0
-            ? "Pengantaran selesai & nota dikirim via WhatsApp. Tekan 'Saya Sudah Tiba di Apotek' setibanya kembali di apotek."
-            : "Pengantaran selesai & nota digital dikirim via WhatsApp."
+            ? "Pengantaran selesai & pesanan tercatat lunas. Tekan 'Saya Sudah Tiba di Apotek' setibanya kembali di apotek."
+            : "Pengantaran selesai & pesanan tercatat lunas."
           : "Status gagal antar dicatat. Silakan serahkan paket kembali & setoran COD ke Admin di apotek.",
       data: shipping,
-      wa_receipt: waReceipt,
     });
   } catch (error) {
     await t.rollback();
