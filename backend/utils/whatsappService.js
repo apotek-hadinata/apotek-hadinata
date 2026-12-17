@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("crypto");
 const { getOrderCode } = require("./orderCode");
 
 /**
@@ -100,6 +101,20 @@ const formatReceiptWhatsAppMessage = (order, courierName = "Kurir Internal") => 
 
 const isOtpIdConfigured = () => Boolean(String(process.env.OTP_ID_API_KEY || "").trim());
 
+const OTP_ID_ERROR_MESSAGES = {
+  UNAUTHORIZED: "Konfigurasi layanan OTP belum valid. Hubungi Admin Apotek.",
+  IP_NOT_ALLOWED: "Alamat server belum diizinkan pada layanan OTP.",
+  INVALID_NUMBER: "Format nomor WhatsApp tidak valid.",
+  INSUFFICIENT_BALANCE: "Saldo layanan OTP WhatsApp apotek sedang habis. Hubungi Admin Apotek.",
+  RATE_LIMITED: "Layanan OTP sedang sibuk. Coba lagi beberapa saat.",
+  DESTINATION_RATE_LIMITED: "Terlalu banyak permintaan OTP ke nomor ini. Tunggu beberapa menit.",
+  CHANNEL_UNAVAILABLE: "Layanan pengiriman OTP WhatsApp sedang gangguan sementara.",
+  OTP_EXPIRED: "Kode OTP sudah kedaluwarsa. Silakan kirim ulang kode.",
+  TOO_MANY_ATTEMPTS: "Terlalu banyak percobaan kode salah. Silakan kirim ulang kode OTP baru.",
+  ALREADY_USED: "Kode OTP ini sudah pernah digunakan. Silakan minta kode baru.",
+  OTP_NOT_FOUND: "Sesi kode OTP tidak ditemukan atau sudah kedaluwarsa.",
+};
+
 /**
  * Meminta kode OTP 6 digit lewat API resmi OTP.ID (`POST /v3/request`, bebas scan QR).
  */
@@ -109,6 +124,7 @@ const requestOtpId = async ({
   otpLength = 6,
   ttl = 120,
   channel = String(process.env.OTP_ID_CHANNEL || "whatsapp").trim() || "whatsapp",
+  externalId = `hdn-${crypto.randomUUID()}`,
 }) => {
   const apiKey = String(process.env.OTP_ID_API_KEY || "").trim();
   const normalizedTarget = normalizeWhatsAppNumber(destination);
@@ -132,29 +148,48 @@ const requestOtpId = async ({
         brand,
         otp_length: otpLength,
         ttl,
+        external_id: externalId,
       }),
     });
     const payload = await res.json().catch(() => ({}));
-    const otpId = payload?.data?.otp_id;
+    const errCode = payload?.error?.code;
+    const data = payload?.data;
+    const otpId = data?.otp_id;
+
     if (!res.ok || !payload?.success || !otpId) {
-      console.warn("OTP.ID request error:", res.status, JSON.stringify(payload));
+      console.warn("OTP.ID request error:", res.status, errCode || "UNKNOWN");
       const errMsg =
+        OTP_ID_ERROR_MESSAGES[errCode] ||
         (typeof payload?.error === "string" ? payload.error : payload?.error?.message) ||
         payload?.message ||
         "Gagal mengirim kode OTP melalui OTP.ID.";
       return {
         ok: false,
         status: res.status >= 400 ? res.status : 502,
+        code: errCode || null,
         message: errMsg,
-        payload,
       };
+    }
+
+    if (data.status === "failed") {
+      console.warn("OTP.ID delivery failed:", data.failure?.code || "DELIVERY_FAILED");
+      return {
+        ok: false,
+        status: 400,
+        code: data.failure?.code || "DELIVERY_FAILED",
+        message: data.failure?.message || "Nomor tujuan tidak dapat menerima OTP WhatsApp.",
+      };
+    }
+
+    if (typeof data.last_balance === "number" && data.last_balance < 1000) {
+      console.warn(`[OTP.ID LOW BALANCE] Sisa kredit OTP.ID tinggal Rp ${data.last_balance}`);
     }
 
     return {
       ok: true,
       otpId: String(otpId),
-      expiresAt: payload?.data?.expires_at || null,
-      response: payload,
+      expiresAt: data.expires_at || null,
+      lastBalance: data.last_balance ?? null,
     };
   } catch (err) {
     return {
@@ -186,14 +221,34 @@ const verifyOtpId = async ({ otpId, otp }) => {
       body: JSON.stringify({ otp_id: cleanId, otp: cleanOtp }),
     });
     const payload = await res.json().catch(() => ({}));
-    const verified = payload?.data?.verified === true || payload?.verified === true;
-    if (res.ok && payload?.success !== false && verified) {
-      return { ok: true, response: payload };
+    const errCode = payload?.error?.code;
+
+    if (res.ok && payload?.success !== false && payload?.data) {
+      if (payload.data.verified === true) {
+        return { ok: true };
+      }
+      if (payload.data.verified === false) {
+        return { ok: false, reason: payload.data.reason || "mismatch", message: "Kode OTP WhatsApp tidak sesuai." };
+      }
     }
-    if (res.status === 422 || /expired|used|attempt/i.test(String(payload?.error?.message || payload?.message || ""))) {
-      return { ok: false, expired: true, message: "Kode OTP sudah kedaluwarsa atau melebihi batas percobaan." };
-    }
-    return { ok: false, message: "Kode OTP WhatsApp tidak sesuai." };
+
+    const isTerminal =
+      res.status === 422 ||
+      res.status === 404 ||
+      ["OTP_EXPIRED", "TOO_MANY_ATTEMPTS", "ALREADY_USED", "OTP_NOT_FOUND"].includes(errCode);
+
+    return {
+      ok: false,
+      expired: isTerminal,
+      code: errCode || null,
+      message:
+        OTP_ID_ERROR_MESSAGES[errCode] ||
+        payload?.error?.message ||
+        payload?.message ||
+        (isTerminal
+          ? "Kode OTP sudah kedaluwarsa atau melebihi batas percobaan."
+          : "Kode OTP WhatsApp tidak sesuai."),
+    };
   } catch (err) {
     return { ok: false, message: `Gagal memverifikasi kode OTP: ${err.message}` };
   }

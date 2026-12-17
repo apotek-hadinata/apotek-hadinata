@@ -733,28 +733,73 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
       global.fetch = async (url, opts) => {
         const body = JSON.parse(opts.body);
         if (url.endsWith("/v3/request")) {
+          if (body.destination === "6281999999999") {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                success: true,
+                data: {
+                  otp_id: "OTP2026FAIL001",
+                  status: "failed",
+                  failure: { code: "NUMBER_NOT_ON_WHATSAPP", message: "Nomor tujuan tidak terdaftar di WhatsApp" },
+                },
+              }),
+            };
+          }
+          if (body.destination === "6281888888888") {
+            return {
+              ok: false,
+              status: 402,
+              json: async () => ({
+                success: false,
+                data: null,
+                error: { code: "INSUFFICIENT_BALANCE", message: "Saldo tidak cukup" },
+              }),
+            };
+          }
           assert.equal(body.destination, "6281390807472");
           assert.equal(body.otp_length, 6);
           assert.equal(body.ttl, 120);
+          assert.ok(body.external_id && body.external_id.startsWith("hdn-"));
           return {
             ok: true,
             status: 200,
             json: async () => ({
               success: true,
-              data: { otp_id: "OTP2026TEST001", expires_at: "2026-12-17 12:20:00" },
+              data: { otp_id: "OTP2026TEST001", status: "sent", last_balance: 1650, expires_at: "2026-12-17 12:20:00" },
             }),
           };
         }
         if (url.endsWith("/v3/verify")) {
+          if (body.otp === "999999") {
+            return {
+              ok: false,
+              status: 422,
+              json: async () => ({
+                success: false,
+                data: null,
+                error: { code: "TOO_MANY_ATTEMPTS", message: "Percobaan verifikasi melebihi batas" },
+              }),
+            };
+          }
           const matched = body.otp_id === "OTP2026TEST001" && body.otp === "654321";
           return {
             ok: true,
             status: 200,
-            json: async () => ({ success: true, data: { verified: matched } }),
+            json: async () => ({ success: true, data: { verified: matched, reason: matched ? "" : "mismatch" } }),
           };
         }
         throw new Error(`Unexpected URL: ${url}`);
       };
+
+      const failDelivery = await requestOtpId({ destination: "081999999999" });
+      assert.equal(failDelivery.ok, false);
+      assert.equal(failDelivery.code, "NUMBER_NOT_ON_WHATSAPP");
+
+      const noBalance = await requestOtpId({ destination: "081888888888" });
+      assert.equal(noBalance.ok, false);
+      assert.equal(noBalance.code, "INSUFFICIENT_BALANCE");
 
       const reqRes = await requestOtpId({ destination: "081390807472" });
       assert.equal(reqRes.ok, true);
@@ -766,6 +811,12 @@ describe("Apotek Hadinata 2026 Business Rules & Schema Unit Tests (No DB Require
 
       const badVer = await verifyOtpId({ otpId: reqRes.otpId, otp: "111111" });
       assert.equal(badVer.ok, false);
+      assert.equal(badVer.expired, undefined);
+
+      const lockedVer = await verifyOtpId({ otpId: reqRes.otpId, otp: "999999" });
+      assert.equal(lockedVer.ok, false);
+      assert.equal(lockedVer.expired, true);
+      assert.equal(lockedVer.code, "TOO_MANY_ATTEMPTS");
 
       const goodVer = await verifyOtpId({ otpId: reqRes.otpId, otp: "654321" });
       assert.equal(goodVer.ok, true);
