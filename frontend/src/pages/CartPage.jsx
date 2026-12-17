@@ -237,10 +237,7 @@ export const CartPage = ({ onBackToCatalog, onCartUpdated, onNavigateToOrders })
   };
 
   const handleMapLocationSelected = ({ latitude, longitude, address, fromSearch, fromMapClick, addressOnly }) => {
-    if (!addressOnly) {
-      manualAddressEditRef.current = false;
-    }
-    if (address && (!addressOnly || !manualAddressEditRef.current)) {
+    if (address && !manualAddressEditRef.current) {
       setFormData((prev) => ({
         ...prev,
         shipping_address: address,

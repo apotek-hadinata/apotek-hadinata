@@ -116,9 +116,6 @@ export const Navbar = ({
 
   const handleSelectAddressPin = async (loc) => {
     if (!loc) return;
-    if (!loc.addressOnly) {
-      manualAddrEditRef.current = false;
-    }
     if (loc.addressOnly) {
       if (loc.address && !manualAddrEditRef.current) {
         setNewAddressForm((prev) => ({ ...prev, address: loc.address }));
@@ -129,7 +126,7 @@ export const Navbar = ({
       ...prev,
       latitude: loc.latitude,
       longitude: loc.longitude,
-      address: loc.address ? loc.address : prev.address,
+      address: loc.address && !manualAddrEditRef.current ? loc.address : prev.address,
     }));
     await requestAddressEstimate(loc.latitude, loc.longitude);
   };
@@ -155,7 +152,7 @@ export const Navbar = ({
           ...prev,
           latitude: lat,
           longitude: lng,
-          address: resolvedAddr || prev.address,
+          address: resolvedAddr && !manualAddrEditRef.current ? resolvedAddr : prev.address,
         }));
         await requestAddressEstimate(lat, lng);
         setDetectingGps(false);
@@ -976,7 +973,7 @@ export const Navbar = ({
                             className="prof-textarea"
                             value={newAddressForm.address}
                             onChange={(e) => {
-                              manualAddrEditRef.current = true;
+                              manualAddrEditRef.current = Boolean(e.target.value.trim());
                               setNewAddressForm({ ...newAddressForm, address: e.target.value });
                             }}
                           />
