@@ -209,7 +209,6 @@ exports.login = async (req, res, next) => {
   try {
     const { email, password, portal } = req.body;
     const isEmailOnlyPortal = portal === "admin" || portal === "kurir";
-    const credLabel = isEmailOnlyPortal ? "Email" : "Email/WhatsApp";
     const rawIdentifier = String(email || "").trim();
     const normalizedEmail = rawIdentifier.toLowerCase();
     const normalizedPhone = normalizeWhatsAppNumber(rawIdentifier);
@@ -222,7 +221,8 @@ exports.login = async (req, res, next) => {
 
     const user = await User.findOne({ where: { [Op.or]: candidates } });
     if (!user) {
-      return res.status(401).json({ message: `${credLabel} atau kata sandi salah.` });
+      const notFoundLabel = isEmailOnlyPortal || rawIdentifier.includes("@") ? "Email" : "Nomor WhatsApp";
+      return res.status(401).json({ message: `${notFoundLabel} tidak terdaftar.` });
     }
 
     if (user.is_active === false) {
@@ -256,7 +256,7 @@ exports.login = async (req, res, next) => {
       }
       await user.update({ failed_login_attempts: nextAttempts });
       return res.status(401).json({
-        message: `${credLabel} atau kata sandi salah (${nextAttempts}/5 percobaan).`,
+        message: `Kata sandi salah (${nextAttempts}/5 percobaan).`,
       });
     }
 
